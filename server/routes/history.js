@@ -8,6 +8,7 @@ import {
   ensureTodayLiveRows,
   localTodayYmd,
 } from "../historyStore.js";
+import { refreshAll, refreshStatus, LIVE_COMPONENTS } from "../liveRefresh.js";
 
 export const historyRouter = Router();
 
@@ -41,6 +42,7 @@ historyRouter.post("/status/ensure-today", async (req, res) => {
       "eutrophication",
       "nitrogen",
       "coliform",
+      "foam",
       "main-bod-cod",
       "streams-bod-cod",
       "drainage",
@@ -54,6 +56,16 @@ historyRouter.post("/status/ensure-today", async (req, res) => {
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
+});
+
+/** GET /api/history/live/status — server-side JalNetra refresh state */
+historyRouter.get("/live/status", (_req, res) => res.json({ ok: true, ...refreshStatus() }));
+
+/** POST /api/history/live/refresh  Body: { components?: string[] } — runs in background */
+historyRouter.post("/live/refresh", async (req, res) => {
+  const want = Array.isArray(req.body?.components) ? req.body.components : [];
+  const ids = want.filter((c) => LIVE_COMPONENTS.includes(c));
+  res.status(202).json({ ok: true, ...(await refreshAll(ids.length ? ids : LIVE_COMPONENTS)) });
 });
 
 /** GET /api/history/:component/latest — fallback when live JalNetra fails */

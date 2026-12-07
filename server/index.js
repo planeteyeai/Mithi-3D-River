@@ -12,7 +12,10 @@ import express from "express";
 import cors from "cors";
 import { ensureSchema, healthCheck, pool, dbConfigured } from "./db.js";
 import { historyRouter } from "./routes/history.js";
+import { startLiveRefreshSchedule } from "./liveRefresh.js";
+import { floodRouter } from "./routes/flood.js";
 import { mountProxies, mountSpa } from "./spaAndProxies.js";
+import { handleRainfallApi } from "../scripts/rainfallApiMiddleware.mjs";
 
 // Render injects PORT — always prefer it over local HISTORY_API_PORT.
 const PORT = Number(
@@ -39,6 +42,11 @@ app.use((req, res, next) => {
     }
   });
   next();
+});
+
+app.use(async (req, res, next) => {
+  const url = new URL(req.originalUrl || req.url || "/", "http://localhost");
+  if (!(await handleRainfallApi(req, res, url.pathname))) next();
 });
 
 app.get("/api/health", async (_req, res) => {
@@ -87,6 +95,14 @@ app.use("/api/history", (req, res, next) => {
 
 app.use("/api/history", historyRouter);
 
+app.use("/api/flood-store", (req, res, next) => {
+  if (!dbConfigured || !pool) {
+    return res.status(503).json({ ok: false, error: "database_not_configured" });
+  }
+  next();
+});
+app.use("/api/flood-store", floodRouter);
+
 mountProxies(app);
 
 const spaOn = process.env.SERVE_SPA !== "0";
@@ -101,6 +117,7 @@ async function main() {
   }
   app.listen(PORT, HOST, () => {
     console.info(`[mithi] listening on http://${HOST}:${PORT}`);
+    startLiveRefreshSchedule();
   });
 }
 

@@ -7580,7 +7580,9 @@
 }
 .poll-hud__item.poll-tone-eutro { color: #8ec8f5; }
 .poll-hud__item.poll-tone-nitrogen { color: #a6e090; }
+.poll-hud__item.poll-tone-foam { color: #e8f1f8; }
 .poll-hud__item.poll-tone-bod { color: #b89ae8; }
+.poll-hud__item.poll-tone-garbage { color: #f2a646; }
 .poll-hud__item.is-active .poll-hud__icon,
 .poll-hud__item:hover .poll-hud__icon {
   filter: drop-shadow(0 0 6px rgba(200, 235, 255, 0.35));
@@ -11811,4 +11813,18 @@ body.hydro-intel-open #dt-panel { display: none !important; }
 .gis-ui .chainage-step-hud,
 .gis-ui .chainage-ruler {
   letter-spacing: 0.02em;
+}
+
+/* Small inline loader shown while the flood API / store is being hit */
+.flood-mini-loader {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  opacity: 0.85;
+  animation: floodSpin 0.7s linear infinite;
 }

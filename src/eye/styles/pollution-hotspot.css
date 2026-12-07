@@ -1,0 +1,48 @@
+/* Mithi pollution hotspot dock — separate from silt-pro. */
+.mph-dock {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(70vh, 560px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(7, 18, 26, 0.94);
+  color: #e8f1f5;
+  border: 1px solid rgba(255, 214, 0, 0.55);
+  border-radius: 12px;
+  font: 13px/1.35 "Segoe UI", Arial, sans-serif;
+  z-index: 60;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.mph-dock[hidden] { display: none; }
+.mph-bar, .mph-nav { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; gap: 8px; }
+.mph-bar { border-bottom: 1px solid rgba(255, 255, 255, 0.12); color: #ffd600; }
+.mph-title { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.mph-period-controls { display:flex; gap:6px; }
+.mph-period-controls select { min-width:112px; min-height:32px; border:1px solid rgba(255,214,0,.35); border-radius:6px; background:#10232d; color:#e8f1f5; padding:4px 8px; }
+.mph-period-controls select:disabled { opacity:.65; }
+.mph-period-note { padding:7px 12px; color:#cfe0e8; font-size:11px; border-bottom:1px solid rgba(255,255,255,.08); }
+.mph-close { background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; line-height: 1; min-width: 32px; min-height: 32px; }
+.mph-body { padding: 10px 12px; overflow-y: auto; flex: 1; }
+.mph-nav { border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.mph-nav button { flex: 1; min-height: 34px; background: rgba(255, 214, 0, 0.12); color: #ffd600; border: 1px solid rgba(255, 214, 0, 0.4); border-radius: 8px; cursor: pointer; }
+.mph-nav button:disabled { opacity: 0.4; cursor: default; }
+.mph-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+.mph-rank { color: #ffd600; font-weight: 700; font-size: 16px; }
+.mph-name { font-weight: 600; }
+.mph-grid { display: grid; gap: 3px; }
+.mph-row { display: flex; justify-content: space-between; gap: 10px; }
+.mph-k { color: #9fb4bf; flex: none; }
+.mph-v { text-align: right; overflow-wrap: anywhere; }
+.mph-v--unavailable, .mph-v--no-pixel { color: #9fb4bf; }
+.mph-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+.mph-sec { margin: 10px 0 4px; color: #ffd600; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.mph-tag { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); font-style: normal; font-size: 10px; color: #cfe0e8; }
+.mph-note { margin: 10px 0 0; font-size: 11px; color: #9fb4bf; }
+.mph-state { padding: 12px 0; color: #cfe0e8; }
+.mph-state--error { color: #ff8a80; }
+@media (max-width: 640px) {
+  .mph-dock { left: 8px; right: 8px; width: auto; bottom: 72px; max-height: 46vh; }
+  .mph-period-controls select { min-width:0; width:50%; }
+}

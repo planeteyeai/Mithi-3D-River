@@ -1,11 +1,11 @@
 /**
- * Complete Mula–Mutha garbage / pollution visualization system.
- * Authoritative data: mula-mutha-garbage-locations.kml (bundled via Vite ?raw).
+ * Mithi garbage / pollution visualization system.
+ * Source data: Garbage location mithi.kml (bundled via Vite ?raw).
  */
 import * as THREE from "three";
 import { state } from "../../state.js";
 import { SURFACE_Y } from "../river.js";
-const garbageKmlRaw = "";
+import garbageKmlRaw from "../../../data/Garbage location mithi.kml?raw";
 import { loadGarbageKml } from "./garbageDataLoader.js";
 import { processGarbageAgainstRiver, computeGarbageDensity } from "./garbageGeoProcessor.js";
 import { createGarbageRenderer } from "./garbageRenderer.js";

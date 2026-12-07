@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { rainfallApiPlugin } from "./scripts/rainfallApiMiddleware.mjs";
 
 function createProxyErrorHandler(name) {
   return (proxy) => {
@@ -14,6 +15,7 @@ function createProxyErrorHandler(name) {
 }
 
 export default defineConfig({
+  plugins: [rainfallApiPlugin()],
   assetsInclude: ["**/*.kml", "**/*.kmz", "**/*.glb", "**/*.gltf", "**/*.dae"],
 
   server: {
@@ -49,6 +51,13 @@ export default defineConfig({
         timeout: 30000,
         configure: createProxyErrorHandler("history-api"),
       },
+      "/api/flood-store": {
+        target: "http://127.0.0.1:5181",
+        changeOrigin: true,
+        secure: false,
+        timeout: 30000,
+        configure: createProxyErrorHandler("flood-store-api"),
+      },
       "/api/health": {
         target: "http://127.0.0.1:5181",
         changeOrigin: true,
@@ -71,10 +80,20 @@ export default defineConfig({
         target: "https://jalnetra-software-production.up.railway.app",
         changeOrigin: true,
         secure: true,
-        timeout: 30000,
+        timeout: 600000,
+        proxyTimeout: 600000,
         // Client uses /jalnetra-api + /api/... → strip only the proxy prefix.
         rewrite: (path) => path.replace(/^\/jalnetra-api/, ""),
         configure: createProxyErrorHandler("jalnetra-api"),
+      },
+
+      "/naditwin-api": {
+        target: "https://naditwin-production.up.railway.app",
+        changeOrigin: true,
+        secure: true,
+        timeout: 30000,
+        rewrite: (path) => path.replace(/^\/naditwin-api/, ""),
+        configure: createProxyErrorHandler("naditwin-api"),
       },
 
       "/osm-overpass": {

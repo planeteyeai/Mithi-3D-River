@@ -8,6 +8,10 @@
       "destination": "https://mithi-3d-river.onrender.com/api/health"
     },
     {
+      "source": "/api/flood-store/:path*",
+      "destination": "https://mithi-3d-river.onrender.com/api/flood-store/:path*"
+    },
+    {
       "source": "/api/history/:path*",
       "destination": "https://mithi-3d-river.onrender.com/api/history/:path*"
     },

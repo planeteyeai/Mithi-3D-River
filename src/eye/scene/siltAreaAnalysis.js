@@ -8,19 +8,23 @@
  * Data honesty:
  *  - Classes are decoded from the overlay palette → status DERIVED (never VERIFIED).
  *  - The volume surface legend says "unit unconfirmed" → reported as a DERIVED index only;
- *    silt thickness and volume (m³) stay unavailable. Bathymetry is never used here.
+ *    silt thickness and volume (m³) stay unavailable. The Mithi relative-depth KML only positions
+ *    the visual class columns and is reported as interpolated, non-survey-grade depth context.
  */
 import { lonLatToLocal, localToLonLat } from "../geo/geoReference.js";
 import { parseOverlayKml } from "../session/liveLayers.js";
+import { SILT_CLASS_CLASSES, SILT_VOLUME_MAX } from "./hydrologyLayer.js";
+import { createMithiBathymetryIndex, sampleMithiBathymetryDepth } from "./siltModelGeometry.js";
 import {
-  SILT_CLASS_BOUNDS,
-  SILT_CLASS_CLASSES,
+  SILT_PERIOD_BOUNDS as SILT_CLASS_BOUNDS,
   SILT_CLASS_PERIODS,
-  SILT_VOLUME_MAX,
   SILT_VOLUME_PERIODS,
-} from "./hydrologyLayer.js";
+} from "../data/siltPeriods.generated.js";
+import { buildSiltPeriodCatalog } from "../data/siltPeriodCatalog.js";
 
-/** Exact Mandovi classification swatches (Low → Very High). */
+export const SILT_PERIOD_CATALOG = buildSiltPeriodCatalog(SILT_CLASS_PERIODS, SILT_VOLUME_PERIODS);
+
+/** Mithi classification swatches (Low → Very High). */
 const CLASS_RGB = [
   { r: 0, g: 255, b: 0 },
   { r: 255, g: 255, b: 0 },
@@ -36,25 +40,16 @@ const CLASS_RGB_MAX_D2 = 70 * 70 * 3;
  * @param {{x:number,z:number,depth:number}[]} pts  dataset.points
  * @returns {number|null}
  */
-function sampleBathyDepth(x, z, pts) {
-  if (!pts?.length) return null;
-  let best = null;
-  let bestD2 = Infinity;
-  const step = Math.max(1, Math.floor(pts.length / 800));
-  for (let i = 0; i < pts.length; i += step) {
-    const p = pts[i];
-    const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
-    if (d2 < bestD2) { bestD2 = d2; best = p; }
-  }
-  return best != null && Number.isFinite(best.depth) ? best.depth : null;
+function sampleBathyDepth(x, z, index) {
+  return sampleMithiBathymetryDepth(index, x, z);
 }
 
 /**
  * Sample bathymetry depth at several interior points of the polygon ring.
  * Returns { min, max, mean, samples } or null when no data.
  */
-function samplePolygonDepths(ring, pts) {
-  if (!pts?.length) return null;
+function samplePolygonDepths(ring, index) {
+  if (!index) return null;
   // centroid
   const n = ring.length;
   const cx = ring.reduce((s, p) => s + p.x, 0) / n;
@@ -65,7 +60,7 @@ function samplePolygonDepths(ring, pts) {
     const a = ring[i]; const b = ring[(i + 1) % n];
     probes.push({ x: (a.x + b.x) / 2 * 0.5 + cx * 0.5, z: (a.z + b.z) / 2 * 0.5 + cz * 0.5 });
   }
-  const depths = probes.map(p => sampleBathyDepth(p.x, p.z, pts)).filter(v => v != null);
+  const depths = probes.map(p => sampleBathyDepth(p.x, p.z, index)).filter(v => v != null);
   if (!depths.length) return null;
   const min = Math.min(...depths);
   const max = Math.max(...depths);
@@ -216,7 +211,8 @@ function buildSyntheticVolumeRamp() {
 }
 
 function periodOf(list, id) {
-  return list.find((p) => p.id === id) || list[list.length - 1];
+  if (id == null || id === "") return list[list.length - 1] || null;
+  return list.find((p) => p.id === id) || null;
 }
 
 function rgbHueSat(r, g, b) {
@@ -342,9 +338,9 @@ export async function analyzeSiltPolygon(points, opts = {}) {
   const geom = ringGeometry(ring);
   const centroidLL = localToLonLat(geom.centroid.x, geom.centroid.z);
 
-  // Always prefer the most recent Mandovi classification / volume month unless overridden.
+  // Default to the latest Mithi source month. An explicit missing month stays missing.
   const classPeriod = periodOf(SILT_CLASS_PERIODS, opts.classPeriod);
-  const volumePeriod = periodOf(SILT_VOLUME_PERIODS, opts.volumePeriod);
+  const volumePeriod = periodOf(SILT_VOLUME_PERIODS, opts.volumePeriod ?? opts.classPeriod);
 
   let classRaster = null;
   try {
@@ -363,9 +359,9 @@ export async function analyzeSiltPolygon(points, opts = {}) {
     perimeterM: geom.perimeterM,
     centroid: { ...geom.centroid, lon: centroidLL.lon, lat: centroidLL.lat },
     source: {
-      classification: `Silt Classification · ${classPeriod?.label || "latest"}`,
+      classification: classPeriod ? `Silt Classification · ${classPeriod.label}` : `Silt Classification · ${opts.classPeriod || "unavailable"}`,
       classificationPath: classPeriod?.kml || classPeriod?.overlay || null,
-      volume: `Silt Volume Surface · ${volumePeriod?.label || "latest"}`,
+      volume: volumePeriod ? `Silt Volume Surface · ${volumePeriod.label}` : `Silt Volume Surface · ${opts.volumePeriod || opts.classPeriod || "unavailable"}`,
       classPeriod: classPeriod?.id || null,
       volumePeriod: volumePeriod?.id || null,
     },
@@ -374,14 +370,18 @@ export async function analyzeSiltPolygon(points, opts = {}) {
     bathymetryDepth: null, // populated below if dataset is available
   };
 
+  if (!classPeriod) {
+    return { ...base, available: false, reason: `No Mithi classification raster for ${opts.classPeriod || "the selected period"}`, validCells: null, classes: [], coverage: null, silt: null, volumeIndex: { status: STATUS.UNAVAILABLE }, clip: null, hotspots: [], points: points.map((p, i) => pointResultUnavailable(p, i)) };
+  }
+
   // --- Bathymetry depth sampling (from CSV dataset.points) ---
-  const bathyPts = opts.dataset?.points ?? null;
-  const polyDepthStats = samplePolygonDepths(ring, bathyPts);
+  const bathyIndex = createMithiBathymetryIndex(opts.dataset);
+  const polyDepthStats = samplePolygonDepths(ring, bathyIndex);
   if (polyDepthStats) {
     base.bathymetryDepth = {
       status: STATUS.INTERPOLATED,
       ...polyDepthStats,
-      note: "Nearest-neighbour from bathymetry CSV · not a verified silt-thickness measurement",
+      note: "Interpolated from Mithi Sentinel-2 relative-depth KML (0.2–5.5 m; not survey-grade); not silt thickness",
     };
   }
 
@@ -560,7 +560,7 @@ export async function analyzeSiltPolygon(points, opts = {}) {
       total: sum,
       cells: sorted.length,
       scaleMax: SILT_VOLUME_MAX,
-      note: "Colour-decoded; unit unconfirmed in source legend",
+      note: "Index decoded from Mithi Volume Surface raster colors; source units are not documented",
     };
   }
 
@@ -592,7 +592,7 @@ export async function analyzeSiltPolygon(points, opts = {}) {
     const ll = localToLonLat(p.x, p.z);
     const ix = Math.floor(lonToPx(ll.lon)) - x0;
     const iy = Math.floor(latToPy(ll.lat)) - y0;
-    const depthAtPoint = sampleBathyDepth(p.x, p.z, bathyPts);
+    const depthAtPoint = sampleBathyDepth(p.x, p.z, bathyIndex);
     const res = { ...pointResultUnavailable(p, idx, ll), depthM: depthAtPoint };
     if (ix < 0 || iy < 0 || ix >= cw || iy >= ch) return res;
     const k = iy * cw + ix;
@@ -739,4 +739,80 @@ function findHotspots({ cw, ch, inside, clsIdx, cellA, cellInfo }) {
       totalHotspots: comps.length,
     };
   });
+}
+
+async function sampleVolumePolygon(points, period, fallbackBounds = SILT_CLASS_BOUNDS) {
+  const raster = await resolvePeriodRaster(period, fallbackBounds);
+  if (!raster?.image) return null;
+  const bitmap = await loadBitmap(raster.image);
+  const { west, east, north, south } = raster.bounds;
+  const ring = orderRing(points).ring;
+  const ringLL = ring.map((point) => localToLonLat(point.x, point.z));
+  const px = (lon) => ((lon - west) / (east - west)) * bitmap.width;
+  const py = (lat) => ((north - lat) / (north - south)) * bitmap.height;
+  const x0 = Math.max(0, Math.floor(Math.min(...ringLL.map((p) => px(p.lon)))));
+  const x1 = Math.min(bitmap.width, Math.ceil(Math.max(...ringLL.map((p) => px(p.lon)))));
+  const y0 = Math.max(0, Math.floor(Math.min(...ringLL.map((p) => py(p.lat)))));
+  const y1 = Math.min(bitmap.height, Math.ceil(Math.max(...ringLL.map((p) => py(p.lat)))));
+  if (x1 <= x0 || y1 <= y0) return null;
+  const width = x1 - x0;
+  const height = y1 - y0;
+  const data = readPixels(bitmap, x0, y0, width, height);
+  const toLocal = (x, y) => lonLatToLocal(west + (x / bitmap.width) * (east - west), north - (y / bitmap.height) * (north - south));
+  const ramp = buildSyntheticVolumeRamp();
+  const values = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (data[i + 3] < VALID_ALPHA) continue;
+      const cell = toLocal(x0 + x + 0.5, y0 + y + 0.5);
+      if (!pointInRing(cell.x, cell.z, ring)) continue;
+      const value = volumeFromRgb(ramp, data[i], data[i + 1], data[i + 2]);
+      if (value != null) values.push(value);
+    }
+  }
+  if (!values.length) return null;
+  const sorted = Float32Array.from(values).sort();
+  return { status: STATUS.DERIVED, mean: values.reduce((sum, value) => sum + value, 0) / values.length, min: sorted[0], max: sorted.at(-1), median: median(sorted), cells: values.length, scaleMax: SILT_VOLUME_MAX, note: "Mithi raster color-decoded to source index; source units are undocumented" };
+}
+
+/** Per-period summaries from the Mithi classification and volume rasters. */
+export async function buildSiltMonthlySeries(points, opts = {}) {
+  const series = [];
+
+  for (const period of SILT_PERIOD_CATALOG.periods) {
+    let analysis = null;
+    if (period.classPeriod) {
+      analysis = await analyzeSiltPolygon(points, {
+        ...opts,
+        classPeriod: period.id,
+        volumePeriod: period.id,
+      });
+    }
+    if (!period.classPeriod && !period.volumePeriod) {
+      series.push({ id: period.id, label: period.label, year: period.year, month: period.month, classAvailable: false, volumeAvailable: false, available: false, coveragePct: null, classes: [], volumeIndex: null });
+      continue;
+    }
+    const volumeStats = analysis?.volumeIndex?.status === STATUS.DERIVED
+      ? analysis.volumeIndex
+      : period.volumePeriod
+        ? await sampleVolumePolygon(points, period.volumePeriod)
+        : null;
+    series.push({
+      id: period.id,
+      label: period.label,
+      year: period.year,
+      month: period.month,
+      available: (analysis?.validCells || 0) > 0 || !!volumeStats,
+      classAvailable: !!period.classPeriod && (analysis?.validCells || 0) > 0,
+      volumeAvailable: !!volumeStats,
+      coveragePct: analysis?.coverage?.pct ?? null,
+      classes: analysis?.classes || [],
+      volumeIndex: volumeStats?.mean ?? null,
+      volumeCells: volumeStats?.cells ?? null,
+      volumeNote: volumeStats?.note ?? null,
+    });
+  }
+
+  return series;
 }

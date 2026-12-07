@@ -3,6 +3,7 @@ import "./eye/styles/gis-ui.css";
 import "./eye/weather/weather.css";
 import "./eye/styles/layers-panel.css";
 import "./eye/styles/silt-pro.css";
+import "./eye/styles/pollution-hotspot.css";
 import "./upload.css";
 
 import { createWorld } from "./eye/scene/world.js";
@@ -87,6 +88,7 @@ async function saveSession(session) {
           results: session.results,
           errors: session.errors,
           siltDateFingerprints: session.siltDateFingerprints || {},
+          resultCachedAt: session.resultCachedAt || {},
           ring: session.ring,
           line: session.line,
         },
@@ -157,6 +159,7 @@ function statusPill() {
   el.className = "jalnetra-layer-toast";
   el.setAttribute("aria-live", "polite");
   el.hidden = true;
+  el.innerHTML = '<div class="jalnetra-layer-toast__current"><span data-status-message></span><button type="button" data-status-dismiss aria-label="Hide data update status" title="Hide data update status">×</button></div><div class="jalnetra-layer-toast__saved" data-status-saved hidden></div>';
 
   // Prefer sitting above river-stage / brand telemetry once UI mounts.
   const host =
@@ -167,41 +170,29 @@ function statusPill() {
 
   const ids = jalnetraEndpointIds();
   const states = Object.fromEntries(ids.map((id) => [id, "wait"]));
-  let hideTimer = 0;
-  let flashTimer = 0;
+  const messageEl = el.querySelector("[data-status-message]");
+  const savedEl = el.querySelector("[data-status-saved]");
+  let dismissed = false;
   let currentId = null;
 
   const remaining = () =>
     ids.filter((id) => states[id] === "wait" || states[id] === "running").length;
 
-  const clearTimers = () => {
-    if (hideTimer) {
-      clearTimeout(hideTimer);
-      hideTimer = 0;
-    }
-    if (flashTimer) {
-      clearTimeout(flashTimer);
-      flashTimer = 0;
-    }
-  };
-
-  const hideSoon = (ms = 900) => {
-    if (hideTimer) clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => {
-      el.hidden = true;
-      el.classList.remove("is-fetching", "is-loaded", "is-failed");
-      el.textContent = "";
-      hideTimer = 0;
-    }, ms);
-  };
-
   const showLine = (text, mode) => {
-    clearTimers();
+    if (dismissed) return;
     el.hidden = false;
     el.classList.remove("is-fetching", "is-loaded", "is-failed");
     el.classList.add(mode);
-    el.textContent = text;
+    messageEl.textContent = text;
+    const ready = ids.filter((id) => states[id] === "ok").map(formatJalnetraLabel);
+    savedEl.hidden = ready.length === 0;
+    savedEl.textContent = ready.length ? `Ready layers: ${ready.join(" · ")}` : "";
   };
+
+  el.querySelector("[data-status-dismiss]").addEventListener("click", () => {
+    dismissed = true;
+    el.hidden = true;
+  });
 
   return {
     update(evt) {
@@ -213,9 +204,8 @@ function statusPill() {
       // Instant DB/session paint — mark ready so UI isn't stuck on "wait".
       if (evt.hydrated || (evt.ok === true && evt.fromCache && evt.state == null && !evt.live)) {
         states[id] = "ok";
-        if (!currentId) {
+        if (!currentId && !dismissed) {
           showLine(`Ready · ${formatJalnetraLabel(id)} (saved)`, "is-loaded");
-          hideSoon(700);
         }
         return;
       }
@@ -240,11 +230,6 @@ function statusPill() {
             ? `Updated · ${label}`
             : `Loaded · ${label}`;
         showLine(text, "is-loaded");
-        // Brief success flash, then clear unless another fetch starts.
-        flashTimer = setTimeout(() => {
-          flashTimer = 0;
-          if (currentId === id && states[id] === "ok") hideSoon(200);
-        }, 1000);
         return;
       }
 
@@ -252,14 +237,11 @@ function statusPill() {
         states[id] = "error";
         currentId = id;
         showLine(`Failed · ${formatJalnetraLabel(id)}`, "is-failed");
-        flashTimer = setTimeout(() => {
-          flashTimer = 0;
-          if (currentId === id && states[id] === "error") hideSoon(200);
-        }, 1100);
       }
     },
     show() {
       // Don't keep a continuous summary on screen — wait for first endpoint event.
+      dismissed = false;
       el.hidden = true;
     },
   };
@@ -442,14 +424,10 @@ async function boot() {
     const saved = await loadSaved();
     let choice = null;
 
-    if (!forceUpload) {
-      const defaultChoice = await getDefaultMandoviRiver();
-      if (defaultChoice) {
-        choice = defaultChoice;
-      } else if (saved?.kmlText) {
-        choice = { saved: true };
-      }
-    }
+    // Reuse the persisted project session first. Fetch the bundled AOI only on
+    // a first visit, so a reload does not discard its saved endpoint/KML data.
+    if (!forceUpload && saved?.kmlText) choice = { saved: true };
+    else if (!forceUpload) choice = await getDefaultMandoviRiver();
 
     if (!choice) {
       choice = await askForKml(saved);
@@ -485,6 +463,7 @@ async function boot() {
         results,
         errors,
         siltDateFingerprints: kmlChanged ? {} : { ...(saved.siltDateFingerprints || {}) },
+        resultCachedAt: kmlChanged ? {} : { ...(saved.resultCachedAt || {}) },
         fishingKmlText: kmlChanged ? "" : (saved.fishingKmlText || ""),
         pending: {},
       });

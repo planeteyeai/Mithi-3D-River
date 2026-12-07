@@ -6,8 +6,8 @@
 const STATUS = {
   river: "Loading River Data",
   terrain: "Loading Terrain",
-  flood: "Processing Flood Simulation",
-  sync: "Synchronizing Data",
+  flood: "Loading Flood Data",
+  sync: "Fetching Flood Data",
   scene: "Building Scene",
   ready: "Ready",
 };

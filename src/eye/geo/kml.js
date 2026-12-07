@@ -1,4 +1,5 @@
 /** Parse KML Polygon / LineString / Point coordinates into lon/lat. */
+import { fixLonLat } from "./kmlPlacement.js";
 
 export function parseKmlGeometry(text) {
   const polygons = [];
@@ -274,8 +275,8 @@ function parseCoords(raw) {
       const parts = tok.split(",");
       const lon = Number(parts[0]);
       const lat = Number(parts[1]);
-      if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
-      return { lon, lat };
+      const fixed = fixLonLat(lon, lat);
+      return fixed ? { lon: fixed.lon, lat: fixed.lat } : null;
     })
     .filter(Boolean);
 }

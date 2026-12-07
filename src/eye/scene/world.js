@@ -30,9 +30,11 @@ import { attachInspect } from "./inspect.js";
 import { createRiverWidthMeasure } from "./riverWidthMeasure.js";
 import { createDistanceMeasure } from "./distanceMeasure.js";
 import { createSiltAreaTool } from "./siltAreaTool.js";
+import { createPollutionHotspotLayer } from "./pollutionHotspotLayer.js";
 import { createFlowParticles } from "./flowParticles.js";
 import { createWaterEffects } from "./waterEffects.js";
 import { createRiverRain } from "./riverRain.js";
+import { createRainfallSimulationParticles } from "./rainfallSimulationParticles.js";
 import { createChainageLayer, nearestChainage } from "./chainageMarkers.js";
 import { createProjectionValidation } from "./validation.js";
 import { createCoordinateGrid, mountCoordinateLabels } from "./coordinateGrid.js";
@@ -100,7 +102,6 @@ import { createRiverJourney, CameraMode, setJourneyTarget, flushSettled } from "
 import { createAssetMarkers } from "./assetMarkers.js";
 import { createShipsLayer } from "./shipsLayer.js";
 import { createCasinoShipsLayer } from "./casinoShipsLayer.js";
-import { initDigitalTwin } from "../services/digitalTwinService.js";
 import { initHydrologyProfileService, refreshHydrologyProfile } from "../services/hydrology/hydrologyProfileService.js";
 import { hydrologyStore } from "../services/hydrology/hydrologyStore.js";
 import { hydrologyTransform, BASELINE_DEPTH_M } from "../services/hydrology/hydrologyTransform.js";
@@ -632,6 +633,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   const riverRain = createRiverRain(dataset, {
     getTerrainY: (x, z) => terrainHeightAt(x, z, dataset.corridor.stations),
   });
+  const rainfallSimParticles = createRainfallSimulationParticles(dataset);
   const chainage = createChainageLayer(dataset);
   const validation = createProjectionValidation(dataset);
   const bridges = createBridges(dataset);
@@ -688,6 +690,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   // scene.add(particles.mesh);
   scene.add(waterFx.group);
   scene.add(riverRain.group);
+  scene.add(rainfallSimParticles.group);
   scene.add(chainage.group);
   scene.add(bridges);
   scene.add(mithiBridgeDebug);
@@ -720,8 +723,11 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   let targetStationWaterY = new Float32Array(corridorStationCount).fill(SURFACE_Y);
   let currentStationWaterY = new Float32Array(corridorStationCount).fill(SURFACE_Y);
   let lastWaterYChangeTime = performance.now();
+  const RAINFALL_VISUAL_RISE_SCALE = 4;
+  const RAINFALL_VISUAL_RISE_FLOOR_M = 0.035;
   let hydrologySimulationRiseM = 0;
   let renderedHydrologySimulationRiseM = 0;
+  let renderedHydrologySimulationRiseShown = 0;
   let hydrologySimulationActive = false;
   let hydrologySimulationNeedsFinalUpdate = false;
 
@@ -766,19 +772,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     }
   });
 
-  // Bootstrap the digital twin service and wire marker updates
-  const digitalTwinReady = initDigitalTwin().then((twinState) => {
-    if (twinState?.assets) assetMarkers.update(twinState.assets);
-  }).catch((err) => console.warn("[DigitalTwin] init deferred:", err));
-  document.addEventListener("twin-state-change", (e) => {
-    if (e.detail?.assets) assetMarkers.update(e.detail.assets);
-  });
-  document.addEventListener("twin-asset-select", (e) => {
-    assetMarkers.setSelected(e.detail?.id ?? null);
-    if (e.detail?.asset?.chainage_m != null) {
-      window.__MM_SCENE__?.goToChainageView?.(e.detail.asset.chainage_m);
-    }
-  });
+  // Asset markers remain available but are not fed by a synthetic local twin.
 
   // Spectral Lithology click marker (white point + ring)
   const lithologyPick = new THREE.Group();
@@ -836,6 +830,9 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   scene.add(distanceMeasure.group);
   const siltAreaTool = createSiltAreaTool();
   scene.add(siltAreaTool.group);
+  const pollutionHotspotLayer = createPollutionHotspotLayer(dataset);
+  scene.add(pollutionHotspotLayer);
+  pollutionHotspotLayer.userData.attachPicking(canvas, getCamera);
 
   // Include live water + fill so river clicks work when the corridor mesh is hidden.
   attachInspect(
@@ -1180,7 +1177,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       })
       .catch((err) => console.warn("Fishing system load:", err.message));
 
-  const hydrologyDone = Promise.allSettled([hydrologyProfileReady, digitalTwinReady]);
+  const hydrologyDone = Promise.allSettled([hydrologyProfileReady]);
   const whenReady = Promise.allSettled([urbanDone, fishingDone, hydrologyDone, shipsLayer.ready, casinoShipsLayer.ready]);
 
   // Click a red chainage pin to select it; hover THAT pin for station/meters.
@@ -1799,12 +1796,19 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       if (!Number.isFinite(riseM) || (state.floodMode === "api" && apiFloodLayer.userData?.hasFlood)) return false;
       hydrologySimulationRiseM = riseM;
       hydrologySimulationActive = true;
+      const visualRise = Math.min(4.5, Math.max(RAINFALL_VISUAL_RISE_FLOOR_M, Math.max(0, hydrologySimulationRiseM) * RAINFALL_VISUAL_RISE_SCALE));
+      state.liveStageRiseM = visualRise;
+      liveWaterSurface?.refresh?.();
       hydrologySimulationNeedsFinalUpdate ||= !!settled;
       return true;
     },
     clearHydrologySimulation() {
       hydrologySimulationRiseM = 0;
       hydrologySimulationActive = false;
+      floodLayer.resetFloodSpread?.();
+      state.liveStageRiseM = 0;
+      liveWaterSurface?.refresh?.();
+      renderedHydrologySimulationRiseShown = 0;
       hydrologySimulationNeedsFinalUpdate = true;
     },
     cameraSystem: cam,
@@ -1812,6 +1816,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     stopCinematic: () => cinematic.finish(),
     atmosphericSky,
     riverRain,
+    rainfallSimParticles,
     bridgeLabelStates: () => bridgeLabels.items(),
     areaLabelStates: () => areaLabels.items(),
     riparianAreas: () => (riparianLayer?.userData.clusters || []).map((c) => ({
@@ -2374,6 +2379,10 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     getDistanceMeasureSnapshot() {
       return distanceMeasure.getSnapshot();
     },
+    getCamera: () => cam.camera,
+    getPollutionHotspotLayer() {
+      return pollutionHotspotLayer.userData;
+    },
     setSiltAnalysisActive(on) {
       if (on && distanceMeasure.isActive()) {
         distanceMeasure.setActive(false);
@@ -2405,6 +2414,9 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     },
     addSiltAnalysisPoint(x, z) {
       return siltAreaTool.addPoint(x, z);
+    },
+    setSiltAnalysisPeriod(periodId) {
+      return siltAreaTool.setPeriod(periodId);
     },
     selectSiltHotspot(id) {
       return siltAreaTool.selectHotspot(id);
@@ -3052,16 +3064,34 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         illustrativeRiseShown = illustrativeTarget;
       }
       if (illustrativeOn) floodRise = illustrativeRiseShown;
+      let hydrologyRiseShown = renderedHydrologySimulationRiseShown;
+      if (simulationActive) {
+        const targetRise = Math.max(0, hydrologySimulationRiseM);
+        if (Math.abs(targetRise - hydrologyRiseShown) > 0.0005) {
+          const step = Math.max(0.002, Math.abs(targetRise - hydrologyRiseShown) * 0.28) * dt;
+          hydrologyRiseShown += Math.sign(targetRise - hydrologyRiseShown) * Math.min(step, Math.abs(targetRise - hydrologyRiseShown));
+        } else {
+          hydrologyRiseShown = targetRise;
+        }
+        renderedHydrologySimulationRiseShown = hydrologyRiseShown;
+      } else if (!apiFloodActive) {
+        renderedHydrologySimulationRiseShown = hydrologyRiseShown * Math.min(1, dt * 4);
+        hydrologyRiseShown = renderedHydrologySimulationRiseShown;
+        if (hydrologyRiseShown < 0.0005) renderedHydrologySimulationRiseShown = hydrologyRiseShown = 0;
+      }
+
       const sheetRise = apiFloodActive
         ? floodRise
         : simulationActive
-          ? hydrologySimulationRiseM
+          ? Math.min(4.5, Math.max(RAINFALL_VISUAL_RISE_FLOOR_M, hydrologyRiseShown * RAINFALL_VISUAL_RISE_SCALE))
           : illustrativeRiseShown;
+      state.liveStageRiseM = simulationActive ? sheetRise : (apiFloodActive ? 0 : 0);
+      liveWaterSurface?.refresh?.();
       if (
         forceRiverRise ||
         bedExag !== lastExag ||
         state.visualMode !== lastVisual ||
-        Math.abs(sheetRise - lastFlood) > 0.015 ||
+        Math.abs(sheetRise - lastFlood) > 0.0005 ||
         hydrologySimulationNeedsFinalUpdate ||
         waterOn !== lastWaterOn ||
         riverLook !== lastRiverLook ||
@@ -3087,8 +3117,16 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         riparianLayer?.userData.syncToWater(river.mesh, sheetRise);
         if (!apiFloodActive && !simulationActive) {
           floodLayer.setFloodRise?.(floodRise);
+          floodLayer.userData?.update?.(dt);
+        } else if (simulationActive) {
+          // Rainfall simulation spreads slowly from the channel using the
+          // same DTM-aware flood plane at the real stage.
+          // Flood sheet uses the TRUE stage (not the x4 river-ribbon exaggeration) so the
+          // covered area on the map equals the flooded area reported in the panel.
+          floodLayer.setFloodRise?.(hydrologyRiseShown);
+          floodLayer.userData?.update?.(dt);
         } else {
-          // API flood water is the JalNetra extent sheet only — hide the full-scene bathtub.
+          // API flood water is the JalNetra extent sheet only.
           floodLayer.setFloodRise?.(0);
           floodLayer.visible = false;
         }
@@ -3098,6 +3136,8 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       if (state.hydrologyHidesFlood) {
         floodLayer.visible = false;
         apiFloodLayer.visible = false;
+      } else if (simulationActive && state.floodMode !== "api") {
+        floodLayer.visible = true;
       }
       // Mithi: always show observed MNDWI live water with bathymetry depth shades.
       const mndwiPrimary = !!(dataset.isMandovi && VISUAL_LOCK.river?.kmlOnlyLiveWater);
@@ -3280,6 +3320,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       if (waterFx.group.visible) waterFx.update(dt);
         riverRain.update(dt);
       }
+      rainfallSimParticles.update(dt);
       if (chainThrottle.ready(dt)) {
         chainage.update(cam.camera);
         if (state.lithologyTipActive) pinLithologyPickTip();
@@ -3287,6 +3328,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       riverWidthMeasure.update?.(cam.camera);
       distanceMeasure.update?.(cam.camera);
       siltAreaTool.update(cam.camera);
+      pollutionHotspotLayer.userData.updateScale(cam.camera);
       assetMarkers.tick(dt);
       cinematic.update(dt);
       if (fishing) fishing.update(dt, cam.camera);

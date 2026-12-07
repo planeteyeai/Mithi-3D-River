@@ -6,16 +6,19 @@
 import * as THREE from "three";
 import { SURFACE_Y } from "./river.js";
 import { state } from "../state.js";
+import { SILT_CLASS_PERIODS } from "../data/siltPeriods.generated.js";
 import { analyzeSiltPolygon } from "./siltAreaAnalysis.js";
+import { appendSiltPrism, classifiedRasterCells, decodeSiltClassAlpha, isCurrentSiltRun, revealProgress, createMithiBathymetryIndex, sampleMithiBathymetryDepth } from "./siltModelGeometry.js";
 
 /**
  * Low / Moderate / High / Very High — fraction of the local water column (bed → WSE)
  * filled by silt. Green stays near the bed; red rises from bed almost to the water top.
  */
-const SILT_SEVERITY_FACTOR = [0.16, 0.4, 0.68, 0.92];
-/** Mandovi palette: #00FF00, #FFFF00, #FFA500, #FF0000 */
+const SILT_SEVERITY_FACTOR = [0.16, 0.42, 0.72, 0.97];
+/** Mithi silt classes: low, moderate, high, and very high. */
 const SILT_CLASS_COLORS = [0x00ff00, 0xffff00, 0xffa500, 0xff0000];
 const SURFACE_CLEARANCE_M = 0.04;
+const RISE_MS = 1400;
 
 function sedimentTopY(bedY, factor) {
   const column = Math.max(0, SURFACE_Y - bedY);
@@ -151,7 +154,9 @@ export function createSiltAreaTool() {
   let active = false;
   let suspended = false;
   let result = null;
+  let selectedPeriod = SILT_CLASS_PERIODS[SILT_CLASS_PERIODS.length - 1]?.id || null;
   let runId = 0;
+  let meshDiagnostics = null;
 
   function emit(extra = {}) {
     document.dispatchEvent(new CustomEvent("silt-analysis-change", { detail: { ...snapshot(), ...extra } }));
@@ -165,6 +170,7 @@ export function createSiltAreaTool() {
       phase: !active ? "off" : points.length < MAX_POINTS ? "select" : result ? "done" : "analyzing",
       points: points.map((p, i) => ({ id: `P${i + 1}`, ...p })),
       result,
+      mesh: meshDiagnostics ? { ...meshDiagnostics, visible: !!mounds?.visible, animationProgress: mounds?.userData?.growUniform?.value ?? 0 } : null,
     };
   }
 
@@ -185,6 +191,7 @@ export function createSiltAreaTool() {
   }
 
   function clearOverlay() {
+    meshDiagnostics = null;
     try {
       window.__MM_SCENE__?.updateSiltWaterMode?.(false);
     } catch (e) {
@@ -217,22 +224,15 @@ export function createSiltAreaTool() {
   }
 
   function getDepthAt(x, z) {
-    const bathyPts = window.__MM_SCENE__?.dataset?.points ?? [];
-    if (!bathyPts.length) return 2.0;
-    
-    let best = bathyPts[0];
-    let bestD2 = Infinity;
-    // We must check a sufficient number of points without skipping the local cluster.
-    // Since this runs per vertex, we use a simple distance threshold.
-    for (let i = 0; i < bathyPts.length; i += 2) {
-      const p = bathyPts[i];
-      if (Math.abs(p.x - x) > 300 || Math.abs(p.z - z) > 300) continue;
-      const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
-      if (d2 < bestD2) { bestD2 = d2; best = p; }
-    }
-    // Fallback if absolutely no points found within 300m
-    if (bestD2 === Infinity) return 2.0;
-    return best.depth;
+    const dataset = window.__MM_SCENE__?.dataset;
+    const index = createMithiBathymetryIndex(dataset);
+    return sampleMithiBathymetryDepth(index, x, z);
+  }
+
+  function bedSceneY(x, z) {
+    const exag = Math.max(1, Number(state.depthExaggeration) || 1);
+    const depth = getDepthAt(x, z);
+    return depth == null ? null : SURFACE_Y - depth * exag;
   }
 
   function buildOverlay(clip) {
@@ -271,7 +271,6 @@ export function createSiltAreaTool() {
       for (let ix = 0; ix < cw; ix++) {
         const k = iy * cw + ix;
         const alpha = clip.data[k * 4 + 3];
-        if (alpha > 0) valid[k] = 1;
         
         const u = cw > 1 ? ix / (cw - 1) : 0;
         const v = ch > 1 ? iy / (ch - 1) : 0;
@@ -279,15 +278,16 @@ export function createSiltAreaTool() {
         const x = (1 - v) * ((1 - u) * nw.x + u * ne.x) + v * ((1 - u) * sw.x + u * se.x);
         const z = (1 - v) * ((1 - u) * nw.z + u * ne.z) + v * ((1 - u) * sw.z + u * se.z);
         
-        const bedY = SURFACE_Y - getDepthAt(x, z);
+        const bedY = bedSceneY(x, z);
         let severity = 0.0;
         let col = defaultColor;
         
-        if (alpha >= 195) {
+        if (alpha >= 200) {
           const clsIdx = Math.round((alpha - 200) / 10);
           if (clsIdx >= 0 && clsIdx <= 3) {
             severity = SILT_SEVERITY_FACTOR[clsIdx];
             col = colors[clsIdx];
+            valid[k] = 1;
           }
         }
         
@@ -303,12 +303,12 @@ export function createSiltAreaTool() {
       }
     }
     
-    // Pass 2: Smooth severity fraction & color
-    const blurRadius = 2; // Smooths the stepped pixel boundaries
+    // Match Mula–Mutha's soft class transitions while keeping the Mithi
+    // classified cells and colors tied to this river's own raster.
+    const blurRadius = 2;
     for (let iy = 0; iy < ch; iy++) {
       for (let ix = 0; ix < cw; ix++) {
         const k = iy * cw + ix;
-        
         let sumFactor = 0, sumR = 0, sumG = 0, sumB = 0, weight = 0;
         for (let dy = -blurRadius; dy <= blurRadius; dy++) {
           for (let dx = -blurRadius; dx <= blurRadius; dx++) {
@@ -330,14 +330,10 @@ export function createSiltAreaTool() {
         
         // If entirely outside valid region, weight is 0. Keep original.
         const factor = weight > 0 ? sumFactor / weight : rawFactor[k];
-        topY[k] = sedimentTopY(botY[k], factor);
-        if (weight > 0) {
-          vPos.push(ptX[k], topY[k], ptZ[k]);
-          vColor.push(sumR / weight, sumG / weight, sumB / weight);
-        } else {
-          vPos.push(ptX[k], topY[k], ptZ[k]);
-          vColor.push(rawR[k], rawG[k], rawB[k]);
-        }
+        topY[k] = sedimentTopY(botY[k], weight > 0 ? factor : 0) + (weight > 0 ? 0.04 : 0);
+        vPos.push(ptX[k], topY[k], ptZ[k]);
+        if (weight > 0) vColor.push(sumR / weight, sumG / weight, sumB / weight);
+        else vColor.push(rawR[k], rawG[k], rawB[k]);
       }
     }
     
@@ -349,7 +345,7 @@ export function createSiltAreaTool() {
         // Bottom Vertex
         vPos.push(ptX[k], botY[k], ptZ[k]);
         // Darken bottom vertices
-        vColor.push(rawR[k] * 0.4, rawG[k] * 0.4, rawB[k] * 0.4);
+        vColor.push(rawR[k] * 0.48, rawG[k] * 0.48, rawB[k] * 0.48);
       }
     }
     
@@ -405,36 +401,85 @@ export function createSiltAreaTool() {
     geo.setIndex(indices);
     geo.computeVertexNormals();
     
-    const mat = new THREE.MeshStandardMaterial({
+    const nTop = cw * ch;
+    const lift = new Float32Array(vPos.length / 3);
+    for (let i = 0; i < nTop; i++) lift[i] = Math.max(0, vPos[i * 3 + 1] - botY[i]);
+
+    geo.setAttribute("aLift", new THREE.Float32BufferAttribute(lift, 1));
+    const growUniform = { value: 0 };
+    const mat = new THREE.MeshBasicMaterial({
       vertexColors: true,
-      transparent: true,
-      opacity: 0.94,
       depthTest: true,
       depthWrite: true,
       side: THREE.DoubleSide,
-      roughness: 0.78,
-      metalness: 0.02,
-      emissive: new THREE.Color(0x111111),
-      emissiveIntensity: 0.18,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -8,
+      polygonOffsetUnits: -4,
     });
-    
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uGrow = growUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aLift;\nuniform float uGrow;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y -= aLift * (1.0 - uGrow);");
+    };
+    mat.customProgramCacheKey = () => "mithiSiltColumnGrow";
+
     mounds = new THREE.Mesh(geo, mat);
     mounds.name = "siltSedimentPrism";
     mounds.frustumCulled = false;
     mounds.renderOrder = 44;
+    mounds.userData.growUniform = growUniform;
+    mounds.userData.growStart = performance.now();
     overlay.add(mounds);
     
     group.add(overlay);
+  }
+
+  function buildSparseOverlay(clip) {
+    window.__MM_SCENE__?.updateSiltWaterMode?.(true, points);
+    overlay = new THREE.Group();
+    const { width:cw,height:ch,corners:{nw,ne,sw,se} } = clip;
+    const buffers={positions:[],colors:[],indices:[],lifts:[]}, classCounts=[0,0,0,0];
+    let skippedMissingBed=0, classifiedCells=0;
+    const at=(u,v)=>({x:(1-v)*((1-u)*nw.x+u*ne.x)+v*((1-u)*sw.x+u*se.x),z:(1-v)*((1-u)*nw.z+u*ne.z)+v*((1-u)*sw.z+u*se.z)});
+    const rgb=(hex,scale=1)=>{const c=new THREE.Color(hex);return [c.r*scale,c.g*scale,c.b*scale];};
+    // A prism per classified raster cell preserves sparse valid cells. The old
+    // builder required four adjacent classified pixels before it emitted any face.
+    for(const {x,y,classIndex:cls} of classifiedRasterCells(clip.data,cw,ch)) {
+      const corners=[at(x/cw,y/ch),at((x+1)/cw,y/ch),at((x+1)/cw,(y+1)/ch),at(x/cw,(y+1)/ch)];
+      const beds=corners.map(p=>bedSceneY(p.x,p.z));
+      if(beds.some(v=>v==null)){skippedMissingBed++;continue;}
+      const bed=beds.reduce((a,b)=>a+b,0)/4;
+      const top=sedimentTopY(bed,SILT_SEVERITY_FACTOR[cls]);
+      appendSiltPrism(buffers,corners,beds,top,rgb(SILT_CLASS_COLORS[cls]));
+      classCounts[cls]++;classifiedCells++;
+    }
+    const {positions,colors,indices,lifts}=buffers;
+    meshDiagnostics={width:cw,height:ch,classifiedCells,classCounts,skippedMissingBed,vertexCount:positions.length/3,indexCount:indices.length,period:result?.source?.classPeriod};
+    console.info("[silt-model] geometry",meshDiagnostics);
+    if(!indices.length){console.warn("[silt-model] no classified cells with nearby bathymetry",meshDiagnostics);return;}
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+    geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+    geo.setAttribute("aLift",new THREE.Float32BufferAttribute(lifts,1));geo.setIndex(indices);geo.computeVertexNormals();
+    const growUniform={value:0};
+    const mat=new THREE.MeshBasicMaterial({vertexColors:true,depthTest:true,depthWrite:true,side:THREE.DoubleSide,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-4});
+    mat.onBeforeCompile=(shader)=>{shader.uniforms.uGrow=growUniform;shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nattribute float aLift;\nuniform float uGrow;").replace("#include <begin_vertex>","#include <begin_vertex>\ntransformed.y -= aLift * (1.0 - uGrow);");};
+    mat.customProgramCacheKey=()=>"mithiSiltColumnGrow";
+    mounds=new THREE.Mesh(geo,mat);mounds.name="siltSedimentPrism";mounds.frustumCulled=false;mounds.renderOrder=44;mounds.userData.growUniform=growUniform;mounds.userData.growStart=performance.now();
+    overlay.add(mounds);group.add(overlay);
   }
 
   function buildHotspots(list) {
     for (const h of list) {
       const s = makeBadgeSprite(h.id, h.dominant === "Very High" ? "#E74C3C" : "#F39C12");
       const d = getDepthAt(h.x, h.z);
-      
+      const bedY = bedSceneY(h.x,h.z);
+      if(d==null||bedY==null){s.material.map?.dispose();s.material.dispose();continue;}
+
       const clsIdx = ["Low", "Moderate", "High", "Very High"].indexOf(h.dominant);
-      const topY = sedimentTopY(SURFACE_Y - d, SILT_SEVERITY_FACTOR[Math.max(0, clsIdx)]);
-      
+      const topY = sedimentTopY(bedY, SILT_SEVERITY_FACTOR[Math.max(0, clsIdx)]);
       s.position.set(h.x, topY + 0.3, h.z); // 0.3m visual offset
       s.userData.hotspot = h;
       s.renderOrder = 48;
@@ -445,18 +490,21 @@ export function createSiltAreaTool() {
 
   async function runAnalysis() {
     const id = ++runId;
+    clearOverlay();
+    result = null;
     emit();
     const scene = window.__MM_SCENE__;
     try {
       const res = await analyzeSiltPolygon(points, {
-        classPeriod: scene?.getSiltClassificationPeriod?.() ?? undefined,
-        volumePeriod: scene?.getSiltVolumePeriod?.() ?? undefined,
+        classPeriod: selectedPeriod,
+        volumePeriod: selectedPeriod,
         dataset: scene?.dataset ?? undefined,
       });
-      if (id !== runId || !active) return;
+      if (!isCurrentSiltRun(id, runId, active)) return;
       result = res;
       drawOutline(res.ring, true);
-      if (res.clip) buildOverlay(res.clip);
+      if (res.clip) buildSparseOverlay(res.clip);
+      console.info("[silt-model] analysis", {period:res.source?.classPeriod,raster:res.raster,insideCells:res.insideCells,classifiedCells:res.validCells,classes:res.classes?.map(c=>({label:c.label,cells:c.cells})),mesh:meshDiagnostics});
       if (res.hotspots?.length) buildHotspots(res.hotspots);
 
       // Default to underwater cutaway: camera dives into the polygon, prism stays on the bed.
@@ -474,7 +522,7 @@ export function createSiltAreaTool() {
 
       emit();
     } catch (err) {
-      if (id !== runId) return;
+      if (!isCurrentSiltRun(id, runId, active)) return;
       console.warn("[silt-analysis] failed", err);
       result = { available: false, reason: "Silt dataset unavailable", error: String(err?.message || err) };
       emit();
@@ -509,10 +557,18 @@ export function createSiltAreaTool() {
     return snapshot();
   }
 
+  async function setPeriod(periodId) {
+    if (points.length !== MAX_POINTS) return snapshot();
+    selectedPeriod = String(periodId || "");
+    await runAnalysis();
+    return snapshot();
+  }
+
   function reset({ silent = false } = {}) {
     runId++;
     points = [];
     result = null;
+    meshDiagnostics = null;
     for (const m of markers) m.visible = false;
     for (const l of labels) l.visible = false;
     edge.visible = false;
@@ -618,6 +674,7 @@ export function createSiltAreaTool() {
 
   function setHoverMarker(wx, wz) {
     const d = getDepthAt(wx, wz);
+    if (d == null) { hoverMarker.visible = false; return; }
     hoverMarker.position.set(wx, Math.min(SURFACE_Y - d + 2.0, SURFACE_Y - 0.2), wz);
     hoverMarker.visible = true;
   }
@@ -628,10 +685,11 @@ export function createSiltAreaTool() {
 
   /** Mean bathymetry depth (m) inside the selected points — used for underwater camera. */
   function meanSelectionDepth() {
-    if (!points.length) return 4;
+    if (!points.length) return null;
     let sum = 0;
-    for (const p of points) sum += Math.max(1.2, getDepthAt(p.x, p.z) || 4);
-    return sum / points.length;
+    let count=0;
+    for (const p of points) { const depth=getDepthAt(p.x,p.z); if(depth!=null){sum+=depth;count++;} }
+    return count ? sum/count : null;
   }
 
   /**
@@ -725,7 +783,9 @@ export function createSiltAreaTool() {
     const c = selectionCenter();
     const x = cx ?? c.cx;
     const z = cz ?? c.cz;
-    const depth = Math.max(2.4, meanSelectionDepth());
+    const sampledDepth = meanSelectionDepth();
+    const depth = sampledDepth == null ? null : Math.max(2.4, sampledDepth);
+    if (depth == null) { frameSurfaceCamera(); return; }
     // Sit in the upper half of the column, looking slightly down so green (bed)
     // and red (toward surface) walls of the prism read clearly underwater.
     const camY = SURFACE_Y - Math.min(Math.max(depth * 0.38, 1.4), depth * 0.52);
@@ -776,11 +836,16 @@ export function createSiltAreaTool() {
       const k = BADGE_PX * wpp * (s.userData.selected ? 1.3 : 1);
       s.scale.set(k * 2, k, 1);
       // Lift hotspots along with the block
-      const targetBaseY = Math.min(SURFACE_Y - getDepthAt(s.userData.hotspot.x, s.userData.hotspot.z) + 2.0, SURFACE_Y - 0.2);
+      const targetBaseY = Math.min(bedSceneY(s.userData.hotspot.x, s.userData.hotspot.z) + 2.0, SURFACE_Y - 0.2);
       s.position.y = targetBaseY + (overlay ? overlay.userData.popupCurrentY : 0);
     }
     
     // Animate block popup
+    const grow = mounds?.userData?.growUniform;
+    if (grow && grow.value < 1) {
+      grow.value = revealProgress(performance.now() - mounds.userData.growStart, RISE_MS);
+      if (grow.value === 1) console.info("[silt-model] reveal complete", {period:result?.source?.classPeriod,progress:grow.value,vertices:mounds.geometry.getAttribute("position")?.count,indices:mounds.geometry.index?.count,visible:mounds.visible});
+    }
     if (overlay) {
       const target = overlay.userData.popupTargetY || 0;
       let curr = overlay.userData.popupCurrentY || 0;
@@ -796,6 +861,7 @@ export function createSiltAreaTool() {
     group,
     setActive,
     addPoint,
+    setPeriod,
     reset: () => reset(),
     pickHotspot, pickVolume,
     selectHotspot,

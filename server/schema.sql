@@ -39,3 +39,37 @@ COMMENT ON TABLE component_history IS
 
 COMMENT ON COLUMN component_history.component_type IS
   'JalNetra id: lithology | bank-erosion | lulc | salinity | water-quality | water-depth | eutrophication | nitrogen | coliform | main-bod-cod | streams-bod-cod | vegetation-* | …';
+
+-- ── Flood store ─────────────────────────────────────────────────────────────
+-- JalNetra kml_ids expire and every POST reprocesses the whole window, so we keep
+-- every scene (and its overlay KML) per AOI + date. A repeated date is an upsert
+-- (hit_count++), never a duplicate, and loads from here instantly.
+CREATE TABLE IF NOT EXISTS flood_scenes (
+  id             BIGSERIAL PRIMARY KEY,
+  project_id     TEXT NOT NULL DEFAULT 'mithi',
+  aoi_hash       TEXT NOT NULL,
+  scene_date     DATE NOT NULL,
+  pre_date       DATE,
+  post_date      DATE,
+  flood_area_ha  DOUBLE PRECISION,
+  water_area_ha  DOUBLE PRECISION,
+  kml_id         TEXT,
+  meta           JSONB,
+  overlay_kml    TEXT,
+  hit_count      INTEGER NOT NULL DEFAULT 1,
+  first_seen_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT uq_flood_scene UNIQUE (project_id, aoi_hash, scene_date)
+);
+CREATE INDEX IF NOT EXISTS idx_flood_scenes_lookup
+  ON flood_scenes (project_id, aoi_hash, scene_date DESC);
+
+CREATE TABLE IF NOT EXISTS flood_catalog (
+  project_id   TEXT NOT NULL DEFAULT 'mithi',
+  aoi_hash     TEXT NOT NULL,
+  response     JSONB NOT NULL,
+  scene_count  INTEGER NOT NULL DEFAULT 0,
+  latest_date  DATE,
+  fetched_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (project_id, aoi_hash)
+);

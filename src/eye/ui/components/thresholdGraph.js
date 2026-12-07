@@ -20,7 +20,7 @@
 
 import { X } from "lucide";
 import { lucideHtml } from "../icons.js";
-import { getForecastEngine } from "../../services/forecastService.js";
+import { getStationState, getRiverStageSeries } from "../../services/hydrology/digitalTwinApi.js";
 import { isDigitalTwinActive, onDigitalTwinExit } from "../dtMode.js";
 
 // ── Threshold constants (mirrors digitalTwinService.js THRESHOLD_BY_CLASS) ──
@@ -137,18 +137,24 @@ export function mountThresholdGraph(root) {
   });
 
   // ── river-station-selected listener ──────────────────────────────────────
-  // This is the ONLY event that opens the graph.
+  // Primary hydrology experience is the 3D viz HUD — do NOT open this opaque
+  // ForecastEngine chart modal on river click. Keep as optional secondary only.
   document.addEventListener("river-station-selected", (e) => {
-    const { chainage_m, stationLabel, stationRecord, worldPosition } = e.detail ?? {};
+    const { chainage_m, stationLabel, stationRecord } = e.detail ?? {};
     if (chainage_m == null || !isDigitalTwinActive()) return;
 
-    console.log("[RiverSelection] ACTIVE STATION", {
-      chainage_m,
-      stationLabel,
-    });
-
     _currentStation = { chainage_m, stationLabel, stationRecord };
-    _openOrUpdate();
+
+    // If already explicitly opened (analytical), refresh; otherwise stay closed.
+    if (_isOpen) {
+      _openOrUpdate();
+      return;
+    }
+
+    // Digital Twin → Charts (Hydrology 3D HUD retired)
+    window.__MM_HYDRO_INTEL__?.showAnalyticalCharts?.() ||
+      window.__MM_HYDRO_INTEL__?.show?.();
+    window.__MM_SCENE__?.setHydrologyVizFocus?.(chainage_m);
   });
 
   // ── Open / Update ─────────────────────────────────────────────────────────
@@ -205,60 +211,43 @@ export function mountThresholdGraph(root) {
     if (ft && typeof ft.focus === "function") ft.focus();
   }
 
-  // ── Load forecast engine data for current station ─────────────────────────
+  // ── Load Mithi station data from NadiTwin ──────────────────────────────
   async function _loadEngineData() {
     if (!_currentStation) return;
     const { chainage_m } = _currentStation;
     try {
-      const eng = await getForecastEngine();
-      const hydraulic = eng.currentHydraulic(chainage_m);
-      const { wse, chainage_m: allChainage } = hydraulic;
-      const cell = eng.cellForChainage(chainage_m);
-
-      // Current WSE at clicked chainage
-      const wseNow = Array.isArray(wse) && wse.length > 0
-        ? (wse[cell] ?? wse[0])
-        : 0;
-
-      // +72h forecast WSE (P50) at same cell
-      const k72 = Math.min(71, 72 - 1); // 72h lead, 0-indexed
-      const [, q50_72] = eng.qQuantiles(k72, [0.1, 0.5, 0.9]);
-      const prof72 = eng.wseProfile(q50_72);
-      const wse72 = prof72[Math.max(0, Math.min(prof72.length - 1, cell))] ?? 0;
-
-      // Threshold and margin
-      const threshold = THRESHOLD_DEFAULT_M;
-      const margin = threshold - wseNow;
-      const margin72 = threshold - wse72;
-
-      // Risk score (mirrors digitalTwinService logic)
-      const nowScore  = Math.max(0, Math.min(1, (WARN_MARGIN_M - margin)   / (WARN_MARGIN_M + 2)));
-      const p72Score  = Math.max(0, Math.min(1, (WARN_MARGIN_M - margin72) / (WARN_MARGIN_M + 2)));
-      const riskScore = Math.round((nowScore * 0.6 + p72Score * 0.4) * 100);
-
-      const status = margin <= 0 ? "critical" : margin <= WARN_MARGIN_M ? "warn" : "ok";
-
-      // Full longitudinal WSE profile for profile tab
-      const allWse    = wse.slice();       // current WSE at all cells
-      const allWse72  = prof72.slice();    // +72h WSE at all cells
+      const [station, profile] = await Promise.all([
+        getStationState(chainage_m),
+        getRiverStageSeries(72, { ensureMeters: chainage_m }),
+      ]);
+      const wseNow = station?.current?.wse_m ?? null;
+      const threshold = station?.current?.threshold_m ?? null;
+      const wse72 = station?.forecast?.wse_p50_m ?? null;
+      const margin = station?.current?.margin_m ?? null;
+      const margin72 = station?.forecast?.margin_p50 ?? null;
+      const riskScore = Number.isFinite(station?.current?.risk) ? station.current.risk : null;
+      const status = station?.current?.severity ?? "unknown";
+      const allChainage = profile?.chainage_m ?? [];
+      const allWse = profile?.wse_now ?? [];
+      const allWse72 = profile?.forecast_p50 ?? [];
 
       _engineData = {
-        wseNow:    round2(wseNow),
-        wse72:     round2(wse72),
+        wseNow: round2(wseNow),
+        wse72: round2(wse72),
         threshold: round2(threshold),
-        margin:    round2(margin),
-        margin72:  round2(margin72),
-        riskScore,
+        margin: round2(margin),
+        margin72: round2(margin72),
+        riskScore: riskScore == null ? null : riskScore,
         status,
-        cell,
+        cell: null,
         allChainage,
         allWse,
         allWse72,
-        wseSource:    hydraulic.dischargeLabel ?? "Modelled",
-        wseProvenance: "LIVE",
+        wseSource: station?.provenance?.wse ?? "UNAVAILABLE",
+        wseProvenance: "NADITWIN API · MITHI",
       };
     } catch (err) {
-      console.error("[ThresholdGraph] Failed to load engine data:", err);
+      console.error("[ThresholdGraph] Failed to load NadiTwin Mithi data:", err);
       _engineData = null;
     }
   }
@@ -341,10 +330,10 @@ export function mountThresholdGraph(root) {
     }
     _setText("#tg-risk-score", String(riskScore));
 
-    // Provenance
-    _setText("#tg-val-wseprov",   wseProvenance ?? "LIVE");
-    _setText("#tg-val-thrprov",   "CLASS_DEFAULT · 2.0 m VERIFIED");
-    _setText("#tg-val-fcastprov", "LIVE FORECAST · ENSEMBLE HYDRAULIC");
+    // Provenance — secondary analytical only; not NadiTwin LIVE authority
+    _setText("#tg-val-wseprov",   wseProvenance ?? "MODELLED · NOT LIVE");
+    _setText("#tg-val-thrprov",   "CLASS_DEFAULT · 2.0 m (unverified)");
+    _setText("#tg-val-fcastprov", "MODELLED FORECAST · ForecastEngine ensemble");
   }
 
   // ── SVG graph rendering ───────────────────────────────────────────────────
@@ -780,9 +769,22 @@ export function mountThresholdGraph(root) {
 
   // ── Expose ────────────────────────────────────────────────────────────────
   onDigitalTwinExit(() => { if (_isOpen) hide(); });
-  window.__MM_THRESHOLD_GRAPH__ = { hide, isOpen: () => _isOpen };
+  /** Explicit open only — not used as primary hydrology UI. */
+  async function show(station) {
+    if (station?.chainage_m != null) {
+      _currentStation = {
+        chainage_m: station.chainage_m,
+        stationLabel: station.stationLabel,
+        stationRecord: station.stationRecord,
+      };
+    }
+    if (!_currentStation) return;
+    await _openOrUpdate();
+  }
 
-  return { hide, isOpen: () => _isOpen };
+  window.__MM_THRESHOLD_GRAPH__ = { show, hide, isOpen: () => _isOpen };
+
+  return { show, hide, isOpen: () => _isOpen };
 }
 
 function round2(v) {

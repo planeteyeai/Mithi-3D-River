@@ -497,6 +497,12 @@ export function mountFloodPlaybackControls(root, handlers = {}) {
 
   function setStatus(msg, kind = "") {
     statusEl.textContent = msg || "";
+    if (msg && kind === "loading") {
+      const spin = document.createElement("span");
+      spin.className = "flood-mini-loader";
+      spin.setAttribute("aria-hidden", "true");
+      statusEl.prepend(spin);
+    }
     statusEl.className = `flood-pb-status ${kind}`;
     statusEl.style.display = msg ? "block" : "none";
   }

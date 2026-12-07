@@ -1,0 +1,1230 @@
+/* Rainfall Simulation — native PLANET.EYE / River.EYE chrome (separate from Flood) */
+
+.rainfall-left-dock {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 88px);
+  z-index: 29;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 96px));
+  max-width: 380px;
+  pointer-events: none;
+  overflow: hidden;
+}
+.rainfall-left-dock[hidden] {
+  display: none !important;
+}
+.rainfall-left-dock > * {
+  pointer-events: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* When flood dock is also open, stack rainfall below it via JS top offset */
+.rainfall-left-dock.is-below-flood {
+  /* top set inline */
+}
+
+.rainfall-panel {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 8px;
+  border-radius: 16px;
+  overflow: hidden;
+  color: #f4fbff;
+  font: 500 11px/1.35 Inter, var(--font-ui, system-ui, sans-serif);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02) 28%),
+    linear-gradient(165deg, rgba(36, 128, 176, 0.55), rgba(8, 42, 74, 0.72));
+  border: 1px solid rgba(170, 235, 255, 0.42);
+  box-shadow:
+    0 18px 40px rgba(0, 18, 36, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+}
+
+.rainfall-mode-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.rainfall-mode-row button {
+  min-height: 28px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(120, 180, 200, 0.28);
+  background: rgba(16, 40, 52, 0.55);
+  color: #d7f3fb;
+  font: 650 10px/1.2 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.rainfall-mode-row button.is-on {
+  color: #5ee0f5;
+  border-color: rgba(94, 224, 245, 0.65);
+  background: rgba(40, 140, 170, 0.22);
+}
+.rainfall-panel__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.rainfall-panel__icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: #5ee0f5;
+  background: rgba(40, 140, 170, 0.18);
+  border: 1px solid rgba(90, 210, 230, 0.28);
+  flex: 0 0 auto;
+}
+.rainfall-panel__titles {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rainfall-panel__titles strong {
+  display: block;
+  font: 700 11px/1.2 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.06em;
+  color: #f2fbfd;
+}
+.rainfall-panel__titles small {
+  display: block;
+  margin-top: 2px;
+  font: 500 9px/1.3 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  color: rgba(160, 190, 205, 0.78);
+  text-transform: uppercase;
+}
+.rainfall-panel__actions {
+  display: inline-flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.rainfall-icon-btn {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(120, 170, 190, 0.22);
+  background: rgba(20, 40, 55, 0.45);
+  color: rgba(210, 230, 240, 0.85);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+.rainfall-icon-btn:hover {
+  border-color: rgba(90, 210, 230, 0.45);
+  color: #fff;
+  box-shadow: 0 0 10px rgba(60, 180, 210, 0.25);
+}
+
+.rainfall-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 700 9px/1 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.08em;
+  border: 1px solid rgba(80, 170, 200, 0.28);
+  background: rgba(20, 50, 65, 0.45);
+  color: #9fd8e8;
+}
+.rainfall-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 6px currentColor;
+}
+.rainfall-status[data-status="RUNNING"],
+.rainfall-status[data-status="RAINING"] { color: #5ee0f5; }
+.rainfall-status[data-status="PAUSED"] { color: #f0c14a; }
+.rainfall-status[data-status="COMPLETED"],
+.rainfall-status[data-status="STABILIZED"] { color: #6ddea0; }
+.rainfall-status[data-status="READY"] { color: #9fd8e8; }
+.rainfall-status--couple { margin-top: 4px; font-size: 9px; letter-spacing: 0.06em; }
+.rainfall-status--couple[data-status="COUPLED"] { color: #7ee0c8; }
+.rainfall-status--couple[data-status="RAINFALL"] { color: #5ee0f5; }
+.rainfall-status--couple[data-status="HYDROLOGY"] { color: #9ecbff; }
+.rainfall-status--couple[data-status="PAUSED"] { color: #f0c14a; }
+.rainfall-status[data-status="RUNOFF_ROUTING"] { color: #7ec8f0; }
+.rainfall-status[data-status="RIVER_RISING"] { color: #6de0c8; }
+.rainfall-status[data-status="PEAK_RESPONSE"] { color: #ffb45a; }
+.rainfall-status[data-status="RIVER_RECESSION"] { color: #8ec4a8; }
+.rainfall-status[data-status="HORIZON_REACHED"] { color: #e0a0a0; }
+
+.rainfall-metrics--peak .rainfall-metric strong {
+  color: #ffd08a;
+}
+
+.rainfall-speed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.rainfall-speed--compact {
+  margin-top: 6px;
+  justify-content: flex-start;
+}
+.rainfall-metrics--primary {
+  grid-template-columns: 1fr 1fr;
+}
+.rainfall-peak-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 180, 90, 0.28);
+  background: rgba(40, 28, 12, 0.35);
+}
+.rainfall-peak-line span {
+  font: 600 8px/1.2 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(220, 190, 140, 0.75);
+}
+.rainfall-peak-line strong {
+  font: 700 13px/1 var(--font-ui, system-ui, sans-serif);
+  color: #ffd08a;
+  font-variant-numeric: tabular-nums;
+}
+.rainfall-flood-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid rgba(100, 160, 180, 0.2);
+  border-radius: 7px;
+  background: rgba(10, 24, 36, 0.48);
+  font: 600 9px/1.2 var(--font-ui, system-ui, sans-serif);
+}
+.rainfall-flood-status span { color: rgba(145, 175, 190, 0.8); text-transform: uppercase; }
+.rainfall-flood-status strong { color: #d8eef5; text-align: right; }
+.rainfall-thresholds {
+  margin-top: 5px;
+  color: rgba(170, 200, 210, 0.82);
+  font: 500 9px/1.3 var(--font-ui, system-ui, sans-serif);
+}
+.rainfall-thresholds summary { cursor: pointer; color: #9ecbff; }
+.rainfall-thresholds > small { display: block; margin: 4px 0; color: rgba(145, 175, 190, 0.72); }
+.rainfall-thresholds__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.rainfall-thresholds__grid label { display: grid; gap: 2px; }
+.rainfall-thresholds__grid input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid rgba(80, 150, 175, 0.28);
+  border-radius: 5px;
+  background: rgba(12, 28, 40, 0.7);
+  color: #e8f4f8;
+}
+.rainfall-readout:has(.rainfall-readout__card:only-child) {
+  grid-template-columns: 1fr;
+}
+.rainfall-speed__btn {
+  appearance: none;
+  min-width: 36px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(80, 150, 175, 0.28);
+  background: rgba(16, 36, 48, 0.55);
+  color: rgba(190, 215, 225, 0.85);
+  font: 700 10px/1 var(--font-ui, system-ui, sans-serif);
+  cursor: pointer;
+}
+.rainfall-speed__btn.is-active,
+.rainfall-speed__btn:hover {
+  color: #7eecf8;
+  border-color: rgba(90, 210, 230, 0.5);
+  background: rgba(30, 90, 110, 0.4);
+}
+.rainfall-speed__custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+  font: 600 9px/1 var(--font-ui, system-ui, sans-serif);
+  color: rgba(150, 180, 195, 0.8);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.rainfall-speed__custom input {
+  width: 52px;
+  padding: 4px 5px;
+  border-radius: 6px;
+  border: 1px solid rgba(80, 150, 175, 0.28);
+  background: rgba(12, 28, 40, 0.65);
+  color: #d8eef5;
+  font: 700 11px/1 var(--font-ui, system-ui, sans-serif);
+}
+.rainfall-chart-legend {
+  display: flex;
+  gap: 12px;
+  margin-top: 5px;
+  font: 600 8px/1 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(150, 180, 195, 0.7);
+}
+.rainfall-chart-legend__rain::before,
+.rainfall-chart-legend__stage::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.rainfall-chart-legend__rain::before {
+  background: rgba(90, 170, 220, 0.55);
+}
+.rainfall-chart-legend__stage::before {
+  background: #5ee0f5;
+}
+.rainfall-chart-legend__q::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+  background: #7ee0a8;
+}
+
+.rainfall-section {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(100, 150, 170, 0.16);
+}
+.rainfall-section__label {
+  margin: 0 0 6px;
+  font: 700 9px/1 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.08em;
+  color: rgba(150, 185, 200, 0.8);
+  text-transform: uppercase;
+}
+
+.rainfall-field {
+  margin-bottom: 8px;
+}
+.rainfall-field__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.rainfall-field__row span {
+  color: rgba(190, 215, 225, 0.88);
+  font-size: 10px;
+}
+.rainfall-field__row b {
+  color: #6de8f8;
+  font: 700 12px/1 var(--font-ui, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+.rainfall-field input[type="range"] {
+  width: 100%;
+  accent-color: #3ec8e0;
+  height: 4px;
+}
+.rainfall-field select {
+  width: 100%;
+  min-height: 27px;
+  padding: 4px 7px;
+  border: 1px solid rgba(80, 150, 175, 0.3);
+  border-radius: 6px;
+  background: rgba(12, 28, 40, 0.78);
+  color: #d8eef5;
+  font: 600 10px/1.2 var(--font-ui, system-ui, sans-serif);
+}
+
+.rainfall-readout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+.rainfall-readout__card {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(12, 28, 40, 0.55);
+  border: 1px solid rgba(80, 160, 190, 0.18);
+}
+.rainfall-readout__card span {
+  display: block;
+  font: 600 8px/1.2 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.06em;
+  color: rgba(150, 180, 195, 0.75);
+  text-transform: uppercase;
+}
+.rainfall-readout__card strong {
+  display: block;
+  margin-top: 3px;
+  font: 700 13px/1.1 var(--font-ui, system-ui, sans-serif);
+  color: #7eecf8;
+  font-variant-numeric: tabular-nums;
+}
+
+.rainfall-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+.rainfall-btn {
+  appearance: none;
+  border-radius: 8px;
+  border: 1px solid rgba(90, 190, 215, 0.35);
+  background: rgba(30, 90, 110, 0.35);
+  color: #e8f7fc;
+  font: 700 10px/1 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.05em;
+  padding: 8px 6px;
+  cursor: pointer;
+  text-transform: uppercase;
+}
+.rainfall-btn:hover:not(:disabled) {
+  border-color: rgba(110, 230, 250, 0.55);
+  box-shadow: 0 0 12px rgba(50, 180, 210, 0.28);
+}
+.rainfall-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.rainfall-btn--primary {
+  grid-column: 1 / -1;
+  background: linear-gradient(180deg, rgba(40, 140, 165, 0.55), rgba(20, 80, 100, 0.55));
+  border-color: rgba(100, 220, 240, 0.45);
+}
+
+.rainfall-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.rainfall-metric {
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: rgba(10, 24, 36, 0.55);
+  border: 1px solid rgba(70, 140, 165, 0.16);
+}
+.rainfall-metric span {
+  display: block;
+  font: 600 8px/1.15 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.05em;
+  color: rgba(145, 175, 190, 0.72);
+  text-transform: uppercase;
+}
+.rainfall-metric strong {
+  display: block;
+  margin-top: 2px;
+  font: 700 12px/1.1 var(--font-ui, system-ui, sans-serif);
+  color: #f0fafc;
+  font-variant-numeric: tabular-nums;
+}
+.rainfall-metric strong.is-na {
+  color: rgba(160, 180, 190, 0.55);
+  font-size: 11px;
+}
+
+.rainfall-chart-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.rainfall-chart-tabs button {
+  appearance: none;
+  flex: 1;
+  border-radius: 6px;
+  border: 1px solid rgba(80, 150, 175, 0.22);
+  background: transparent;
+  color: rgba(180, 205, 215, 0.75);
+  font: 650 8px/1 var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  padding: 5px 2px;
+  cursor: pointer;
+  text-transform: uppercase;
+}
+.rainfall-chart-tabs button.is-active {
+  color: #7eecf8;
+  border-color: rgba(90, 210, 230, 0.45);
+  background: rgba(30, 90, 110, 0.35);
+}
+.rainfall-chart {
+  width: 100%;
+  height: 110px;
+  border-radius: 8px;
+  background: rgba(8, 18, 28, 0.65);
+  border: 1px solid rgba(70, 140, 165, 0.18);
+  display: block;
+}
+.rainfall-note {
+  margin: 8px 0 0;
+  font: 500 9px/1.35 var(--font-ui, system-ui, sans-serif);
+  color: rgba(140, 170, 185, 0.72);
+}
+.rainfall-info-pop {
+  margin-top: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: rgba(12, 30, 42, 0.7);
+  border: 1px solid rgba(80, 160, 190, 0.22);
+  font: 500 9px/1.4 var(--font-ui, system-ui, sans-serif);
+  color: rgba(180, 210, 220, 0.88);
+}
+.rainfall-info-pop[hidden] {
+  display: none !important;
+}
+
+.rainfall-timeline {
+  position: fixed;
+  z-index: 28;
+  left: 50%;
+  bottom: 76px;
+  transform: translateX(-50%);
+  width: min(1050px, calc(100vw - 32px));
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border: 1px solid rgba(95, 180, 205, 0.3);
+  border-radius: 10px;
+  background: rgba(6, 14, 24, 0.82);
+  color: #e8f4f8;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+}
+.rainfall-timeline[hidden] { display: none !important; }
+.rainfall-timeline__main { flex: 1 1 auto; min-width: 0; }
+.rainfall-timeline__labels,
+.rainfall-timeline__legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: rgba(190, 215, 225, 0.86);
+  font: 600 9px/1.2 var(--font-ui, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+.rainfall-timeline__track {
+  position: relative;
+  height: 14px;
+  margin: 3px 4px 1px;
+}
+.rainfall-timeline__track input {
+  position: absolute;
+  z-index: 2;
+  inset: 3px 0 auto;
+  width: 100%;
+  height: 8px;
+  margin: 0;
+  accent-color: #5ee0f5;
+}
+.rainfall-timeline__marker {
+  position: absolute;
+  z-index: 3;
+  top: 2px;
+  width: 2px;
+  height: 11px;
+  pointer-events: none;
+  background: #d8f6ff;
+}
+.rainfall-timeline__marker--rain-end { background: #9ecbff; }
+.rainfall-timeline__marker--peak-q { background: #ffd08a; }
+.rainfall-timeline__marker--peak-stage { background: #ff887f; transform: translateX(2px); }
+.rainfall-timeline__legend {
+  justify-content: flex-start;
+  gap: 14px;
+  font-size: 8px;
+  color: rgba(150, 180, 195, 0.78);
+}
+.rainfall-timeline__step {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(80, 150, 175, 0.3);
+  border-radius: 7px;
+  background: rgba(16, 36, 48, 0.65);
+  color: #cceaf2;
+  font: 700 20px/1 var(--font-ui, system-ui, sans-serif);
+  cursor: pointer;
+}
+.rainfall-timeline__step:hover { color: #7eecf8; border-color: rgba(90, 210, 230, 0.5); }
+
+/* Toolbar button */
+.rainfall-toggle-button.active,
+.rainfall-toggle-button[aria-pressed="true"] {
+  color: #5ee0f5;
+  filter: drop-shadow(0 0 8px rgba(70, 210, 235, 0.55));
+}
+.rainfall-toggle-button:hover {
+  filter: drop-shadow(0 0 6px rgba(70, 200, 230, 0.4));
+}
+
+#ui-root.gis-ui.rainfall-sim-open .fishing-panel,
+#ui-root.gis-ui.rainfall-sim-open .hud.fishing-panel {
+  display: none !important;
+}
+#ui-root.gis-ui.rainfall-sim-open .rainfall-left-dock {
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 102px);
+}
+#ui-root.gis-ui.rainfall-sim-open .rainfall-left-dock .rainfall-panel {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* River Data + hydrology H/D/W chrome are owned by gis-ui.css flood/rainfall rules */
+
+@media (max-width: 1366px) {
+  .rainfall-left-dock {
+    width: min(320px, calc(100vw - 90px));
+  }
+  .rainfall-chart {
+    height: 96px;
+  }
+  .rainfall-timeline {
+    bottom: 72px;
+    left: calc(50% + 120px);
+    width: min(850px, calc(100vw - 360px));
+  }
+}
+
+@media (max-width: 700px) {
+  .rainfall-timeline {
+    left: 50%;
+    width: calc(100vw - 20px);
+  }
+}
+
+.rainfall-head-row,
+.rainfall-panel__head,
+.rainfall-graph,
+.rainfall-dock-controls {
+  flex: 0 0 auto;
+}
+.rainfall-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-right: 2px;
+}
+.rainfall-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rainfall-head-row .rainfall-mode-row {
+  margin: 0;
+  flex: 1 1 auto;
+}
+.rainfall-head-row .rainfall-status {
+  margin: 0;
+}
+
+.rain-acc {
+  margin: 0 0 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(150, 220, 245, 0.28);
+  background: rgba(8, 32, 54, 0.28);
+  overflow: hidden;
+}
+.rain-acc[open] {
+  border-color: rgba(120, 230, 255, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(120, 230, 255, 0.16);
+}
+.rain-acc summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  list-style: none;
+  color: #f3fbff;
+  font: 700 12px/1.2 Inter, var(--font-ui, system-ui, sans-serif);
+}
+.rain-acc summary::-webkit-details-marker { display: none; }
+.rain-acc__ico {
+  display: grid;
+  place-items: center;
+  color: #8eecff;
+}
+.rain-acc__chev {
+  margin-left: auto;
+  color: #b7e7f6;
+  transition: transform 180ms ease;
+}
+.rain-acc[open] .rain-acc__chev { transform: rotate(180deg); }
+.rain-acc__body { padding: 0 10px 10px; }
+
+.rainfall-graph {
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(160, 230, 255, 0.34);
+  background: rgba(10, 36, 58, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.rainfall-graph__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.rainfall-graph__head strong {
+  display: block;
+  color: #ffffff;
+  font: 700 12px/1.2 Inter, var(--font-ui, system-ui, sans-serif);
+}
+.rainfall-graph__head small,
+.rainfall-graph__tools span {
+  color: #9adfff;
+  font: 600 10px/1.3 Inter, var(--font-ui, system-ui, sans-serif);
+}
+.rainfall-graph__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rainfall-graph__plot {
+  position: relative;
+}
+.rainfall-chart {
+  height: 112px;
+  background: transparent;
+  border: none;
+}
+.rainfall-tip {
+  position: absolute;
+  top: 8px;
+  z-index: 2;
+  padding: 3px 6px;
+  border-radius: 6px;
+  pointer-events: none;
+  color: #f4fbff;
+  background: rgba(8, 28, 46, 0.82);
+  border: 1px solid rgba(150, 220, 245, 0.35);
+  font: 650 10px/1.2 Inter, var(--font-ui, system-ui, sans-serif);
+  transform: translateX(-50%);
+}
+.rainfall-tip[hidden] { display: none !important; }
+
+.rainfall-dock-controls {
+  padding-top: 2px;
+}
+.rainfall-controls--bar {
+  grid-template-columns: 1.15fr 1fr 1fr 1fr;
+  margin-top: 0;
+}
+.rainfall-controls--bar .rainfall-btn--primary {
+  grid-column: auto;
+  background: linear-gradient(180deg, #24c77a, #14915a);
+  border-color: rgba(170, 255, 210, 0.55);
+}
+.rainfall-speed__label {
+  margin-right: 4px;
+  color: rgba(190, 220, 235, 0.75);
+  font: 700 9px/1 Inter, var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.rainfall-progress {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  color: #d7f4ff;
+  font: 650 10px/1.2 Inter, var(--font-ui, system-ui, sans-serif);
+}
+.rainfall-progress__track {
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: rgba(180, 220, 235, 0.18);
+}
+.rainfall-progress__track span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #3ec8e0, #7dffc3);
+}
+
+.rainfall-graph-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(4, 16, 28, 0.46);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.rainfall-graph-modal[hidden] { display: none !important; }
+.rainfall-graph-modal__card {
+  width: min(960px, calc(100vw - 48px));
+  height: min(680px, calc(100vh - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 18px;
+  color: #f4fbff;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03) 24%),
+    rgba(10, 42, 72, 0.72);
+  border: 1px solid rgba(170, 235, 255, 0.42);
+  box-shadow: 0 24px 60px rgba(0, 10, 24, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(22px) saturate(1.35);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+}
+.rainfall-graph__plot--max {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.rainfall-graph__plot--max .rainfall-chart {
+  width: 100%;
+  height: 100%;
+}
+
+.rainfall-chart-tabs {
+  flex-wrap: wrap;
+}
+.rainfall-chart-tabs button {
+  text-transform: none;
+  font-size: 9px;
+}
+
+/* ═══ Single-screen Rainfall & Discharge command centre (no internal scrolling) ═══ */
+.rainfall-left-dock { width: min(384px, calc(100vw - 110px)); max-width: 384px; }
+.rainfall-left-dock .rainfall-panel {
+  gap: 6px;
+  padding: 9px 10px 9px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02) 22%),
+    linear-gradient(165deg, rgba(22, 104, 146, 0.52), rgba(6, 34, 60, 0.74));
+}
+.rainfall-left-dock .rainfall-panel > * { flex: 0 0 auto; }
+.rainfall-left-dock .rainfall-panel__head { display: flex; align-items: center; gap: 8px; margin: 0; }
+.rainfall-left-dock .rainfall-panel__titles strong { font-size: 13px; letter-spacing: 0.04em; }
+.rainfall-left-dock .rainfall-panel__titles small { font-size: 10px; color: rgba(190, 225, 240, 0.78); }
+.rainfall-left-dock .rainfall-panel__actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.rainfall-left-dock .rainfall-status { margin: 0; }
+
+.rain-card {
+  border-radius: 12px;
+  border: 1px solid rgba(160, 230, 255, 0.28);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.01)), rgba(8, 34, 56, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  padding: 7px 9px;
+}
+.rain-card h3 {
+  margin: 0 0 4px;
+  color: #ffffff;
+  font: 700 12px/1.2 Inter, var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.02em;
+}
+
+/* Inputs */
+.rain-slider { margin: 2px 0 4px; }
+.rain-slider__row { display: flex; align-items: baseline; gap: 6px; color: rgba(200, 228, 240, 0.86); font-size: 11px; }
+.rain-slider__row b { margin-left: auto; color: #5ee0f5; font: 750 12px/1.2 Inter, var(--font-ui, system-ui, sans-serif); }
+.rain-slider__row small { color: rgba(170, 200, 215, 0.6); font-size: 9px; }
+.rain-slider input[type="range"] { width: 100%; height: 14px; margin: 1px 0 0; accent-color: #36d3ef; }
+.rain-selects { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 3px 0 4px; }
+.rain-selects label { display: grid; gap: 2px; color: rgba(190, 220, 235, 0.78); font-size: 9.5px; min-width: 0; }
+.rain-selects select {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 7px;
+  border: 1px solid rgba(150, 220, 245, 0.34);
+  background: rgba(6, 26, 44, 0.6);
+  color: #f2fbff;
+  font: 600 11px/1 Inter, var(--font-ui, system-ui, sans-serif);
+}
+.rain-readouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 3px; }
+.rain-readouts span {
+  display: grid;
+  gap: 1px;
+  padding: 3px 5px;
+  border-radius: 7px;
+  background: rgba(6, 26, 44, 0.38);
+  color: rgba(180, 212, 228, 0.74);
+  font-size: 8.5px;
+  min-width: 0;
+}
+.rain-readouts b { color: #e9fbff; font: 700 10.5px/1.15 Inter, var(--font-ui, system-ui, sans-serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Six KPI cards, 2 × 3 */
+.rain-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.rain-kpi {
+  display: flex !important;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 5px 7px;
+  border-radius: 9px;
+  border: 1px solid rgba(150, 220, 245, 0.2);
+  background: rgba(6, 26, 44, 0.38);
+}
+.rain-kpi__ico { flex: 0 0 auto; display: grid; place-items: center; color: #5ee0f5; }
+.rain-kpi__txt { min-width: 0; display: grid; }
+.rain-kpi__txt span { color: rgba(190, 220, 235, 0.8); font-size: 9.5px; white-space: nowrap; }
+.rain-kpi__txt strong { color: #ffffff; font: 750 15px/1.15 Inter, var(--font-ui, system-ui, sans-serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Graph fills whatever height is left */
+.rainfall-left-dock .rainfall-graph {
+  flex: 1 1 auto !important;
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+}
+.rainfall-left-dock .rainfall-graph__head { align-items: center; margin: 0 0 3px; }
+.rainfall-left-dock .rainfall-chart-tabs { display: flex; gap: 4px; margin: 0; }
+.rainfall-left-dock .rainfall-chart-tabs button { padding: 3px 9px; font-size: 10.5px; }
+.rainfall-graph__sub { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; font-size: 10px; color: #9adfff; white-space: nowrap; overflow: hidden; }
+.rainfall-graph__sub strong { color: #ffffff; font: 700 11px/1.2 Inter, var(--font-ui, system-ui, sans-serif); overflow: hidden; text-overflow: ellipsis; }
+.rainfall-graph__sub [data-el="graph-peak"] { color: #ff9b9b; }
+.rainfall-left-dock .rainfall-graph__plot { flex: 1 1 auto; min-height: 70px; }
+.rainfall-left-dock .rainfall-chart { display: block; width: 100%; height: 100%; }
+.rainfall-chart-legend { display: flex; gap: 10px; margin-top: 2px; font-size: 9.5px; color: rgba(200, 228, 240, 0.8); }
+.rainfall-chart-legend [data-el="graph-series2"]::before { content: ""; display: inline-block; width: 12px; height: 2px; margin: 0 4px 2px 0; vertical-align: middle; background: var(--c, #ccc); }
+.rainfall-chart-legend [data-el="graph-series2"][hidden] { display: none; }
+.rainfall-tip { top: 4px; padding: 5px 8px; line-height: 1.35; font-size: 10.5px; backdrop-filter: blur(8px); white-space: nowrap; }
+.rainfall-tip b { color: #5ee0f5; }
+
+/* Controls */
+.rainfall-left-dock .rainfall-dock-controls { padding: 6px 8px 7px; }
+.rainfall-left-dock .rainfall-controls--bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.rainfall-left-dock .rainfall-controls--bar .rainfall-btn { height: 28px; padding: 0 6px; font-size: 11px; }
+.rainfall-left-dock .rainfall-speed--compact { display: flex; align-items: center; gap: 4px; margin-top: 5px; flex-wrap: nowrap; }
+.rainfall-left-dock .rainfall-speed__btn { padding: 2px 7px; font-size: 10.5px; }
+.rainfall-left-dock .rainfall-progress { display: inline; margin: 0 0 0 auto; font-size: 10px; white-space: nowrap; }
+.rainfall-left-dock .rainfall-progress__track { margin-top: 5px; }
+
+/* Timeline sits between the panel and the right toolbar, above the chainage ruler */
+.rainfall-timeline {
+  left: calc(max(12px, env(safe-area-inset-left)) + min(384px, calc(100vw - 110px)) + 14px);
+  right: 92px;
+  width: auto;
+  transform: none;
+  background: rgba(8, 30, 50, 0.62);
+  border-color: rgba(160, 230, 255, 0.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+}
+
+/* Shorter screens (1366 × 768, 1600 × 900): tighten everything, the graph keeps the rest */
+@media (max-height: 960px) {
+  .rainfall-left-dock .rainfall-panel { gap: 4px; padding: 7px 8px; }
+  .rain-card { padding: 5px 8px; }
+  .rain-card h3 { margin-bottom: 2px; font-size: 11px; }
+  .rain-slider { margin: 1px 0 2px; }
+  .rain-selects { margin: 2px 0; }
+  .rain-selects select { height: 22px; }
+  .rain-kpi { padding: 3px 6px; }
+  .rain-kpi__txt strong { font-size: 13.5px; }
+  .rainfall-left-dock .rainfall-controls--bar .rainfall-btn { height: 25px; }
+  .rainfall-left-dock .rainfall-panel__titles small { display: none; }
+}
+
+/* Flood view (toolbar Flood): flood metrics + Flooded Area graph; inputs folded away */
+.rain-flood { display: none; }
+.rainfall-panel.is-flood-view .rain-flood { display: block; }
+.rainfall-panel.is-flood-view .rain-inputs { display: none; }
+.rain-flood__row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.rain-flood__row .rainfall-metric {
+  display: grid !important;
+  gap: 1px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(240, 208, 128, 0.25);
+  background: rgba(60, 44, 10, 0.22);
+  color: rgba(230, 215, 180, 0.85);
+  font-size: 9px;
+  min-width: 0;
+}
+.rain-flood__row strong { color: #ffe08a; font: 750 12px/1.15 Inter, var(--font-ui, system-ui, sans-serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rainfall-panel.is-flood-view .rain-flood h3 { color: #ffe08a; }
+
+/* Four graph tabs fit on one row */
+.rainfall-left-dock .rainfall-chart-tabs button { padding: 3px 7px; font-size: 10px; white-space: nowrap; }
+
+/* 1366 × 768: drop section headings so the graph keeps ≥ 100 px */
+@media (max-height: 960px) {
+  .rainfall-left-dock .rain-inputs h3,
+  .rainfall-left-dock .rain-results h3 { display: none; }
+  .rain-readouts span { padding: 2px 5px; }
+  .rain-kpis { gap: 4px; }
+  .rainfall-left-dock .rainfall-speed--compact { margin-top: 3px; }
+}
+
+/* Toolbar Flood button: frosted glass, cyan when Flood mode is active */
+#flood-btn.flood-toggle-button {
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+#flood-btn.flood-toggle-button .map-ctrl-svg { color: #5ee0f5; }
+#flood-btn.flood-toggle-button.active,
+#flood-btn.flood-toggle-button[aria-pressed="true"] {
+  background: linear-gradient(180deg, rgba(94, 224, 245, 0.32), rgba(20, 110, 150, 0.42));
+  border-color: rgba(120, 235, 255, 0.85);
+  box-shadow: 0 0 0 1px rgba(120, 235, 255, 0.35), 0 0 16px rgba(60, 210, 240, 0.45);
+  color: #ffffff;
+}
+#flood-btn.flood-toggle-button.active .map-ctrl-svg { color: #ffffff; }
+
+/* Four graph tabs + maximize/export on one row */
+.rainfall-left-dock .rainfall-graph__head { gap: 4px; }
+.rainfall-left-dock .rainfall-chart-tabs { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; gap: 3px; }
+.rainfall-left-dock .rainfall-chart-tabs button { flex: 1 1 auto; min-width: 0; padding: 3px 4px; font-size: 9.5px; overflow: hidden; text-overflow: ellipsis; }
+.rainfall-left-dock .rainfall-graph__tools { flex: 0 0 auto; }
+
+/* Rainfall inputs: duration + fixed uniform distribution (no period / pattern dropdowns) */
+.rain-selects { grid-template-columns: repeat(2, 1fr); }
+.rain-selects .rain-static { display: flex; align-items: center; height: 24px; padding: 0 7px; border-radius: 7px; border: 1px solid rgba(102, 226, 244, 0.22); background: rgba(8, 39, 55, 0.45); color: #e9fbff; font: 600 10.5px/1 Inter, system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.rainfall-chart-legend [data-el="graph-series3"]::before { content: ""; display: inline-block; width: 12px; height: 2px; margin: 0 4px 2px 0; vertical-align: middle; background: var(--c, #ccc); }
+.rainfall-chart-legend [data-el="graph-series3"][hidden] { display: none; }
+.rainfall-timeline__labels [data-el="sim-hour"] { white-space: nowrap; }
+
+.rainfall-expand-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(120, 230, 255, 0.45);
+  background: rgba(30, 120, 160, 0.35);
+  color: #e9fbff;
+  font: 700 10.5px/1 Inter, var(--font-ui, system-ui, sans-serif);
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.rainfall-expand-btn:hover {
+  border-color: rgba(140, 240, 255, 0.75);
+  background: rgba(40, 150, 190, 0.48);
+}
+.rainfall-expand-btn.is-expanded {
+  border-color: rgba(255, 200, 120, 0.55);
+  background: rgba(120, 80, 20, 0.35);
+}
+
+/* Fullscreen rainfall simulation — one desktop screen, no scroll, nothing clipped */
+#ui-root.gis-ui.rainfall-sim-open .rainfall-left-dock.is-expanded,
+.rainfall-left-dock.is-expanded {
+  position: fixed !important;
+  top: max(8px, env(safe-area-inset-top)) !important;
+  right: max(10px, env(safe-area-inset-right)) !important;
+  bottom: max(8px, env(safe-area-inset-bottom)) !important;
+  left: max(10px, env(safe-area-inset-left)) !important;
+  z-index: 70 !important;
+  width: auto !important;
+  max-width: none !important;
+  pointer-events: none;
+  overflow: hidden !important;
+}
+.rainfall-left-dock.is-expanded > * { pointer-events: auto; min-height: 0; }
+#ui-root.gis-ui.rainfall-sim-open .rainfall-left-dock.is-expanded .rainfall-panel,
+.rainfall-left-dock.is-expanded .rainfall-panel {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  min-height: 0 !important;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-radius: 16px;
+  overflow: hidden !important;
+  display: grid !important;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.2fr);
+  grid-template-areas:
+    "head head"
+    "inputs results"
+    "graph graph"
+    "controls controls";
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 20%),
+    linear-gradient(165deg, rgba(14, 78, 118, 0.94), rgba(4, 24, 46, 0.97));
+  box-shadow: 0 28px 70px rgba(0, 10, 24, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+.rainfall-left-dock.is-expanded .rainfall-panel__head { grid-area: head; margin: 0; }
+.rainfall-left-dock.is-expanded .rain-inputs { grid-area: inputs; min-height: 0; overflow: hidden; }
+.rainfall-left-dock.is-expanded .rain-results { grid-area: results; min-height: 0; overflow: hidden; }
+.rainfall-left-dock.is-expanded .rain-flood { grid-area: flood; min-height: 0; overflow: hidden; }
+.rainfall-left-dock.is-expanded .rainfall-panel.is-flood-view {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-areas:
+    "head head"
+    "results flood"
+    "graph graph"
+    "controls controls";
+}
+.rainfall-left-dock.is-expanded .rainfall-graph {
+  grid-area: graph;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: auto !important;
+  display: flex !important;
+  flex-direction: column;
+  overflow: hidden;
+}
+.rainfall-left-dock.is-expanded .rainfall-dock-controls {
+  grid-area: controls;
+  flex: 0 0 auto;
+  min-height: 0;
+}
+.rainfall-left-dock.is-expanded .rainfall-panel__titles strong { font-size: 15px; }
+.rainfall-left-dock.is-expanded .rainfall-panel__titles small { display: block !important; font-size: 11px; }
+.rainfall-left-dock.is-expanded .rain-card { padding: 8px 10px; }
+.rainfall-left-dock.is-expanded .rain-card h3 { display: block !important; margin-bottom: 6px; font-size: 12px; }
+.rainfall-left-dock.is-expanded .rain-slider { margin: 2px 0 4px; }
+.rainfall-left-dock.is-expanded .rain-slider__row { font-size: 11px; }
+.rainfall-left-dock.is-expanded .rain-slider__row b { font-size: 13px; }
+.rainfall-left-dock.is-expanded .rain-selects { margin: 4px 0; gap: 8px; }
+.rainfall-left-dock.is-expanded .rain-selects select,
+.rainfall-left-dock.is-expanded .rain-selects .rain-static { height: 28px; font-size: 12px; }
+.rainfall-left-dock.is-expanded .rain-readouts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+.rainfall-left-dock.is-expanded .rain-readouts span {
+  padding: 6px 8px;
+  font-size: 10px;
+}
+.rainfall-left-dock.is-expanded .rain-readouts b,
+.rainfall-left-dock.is-expanded .rain-readouts strong {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rainfall-left-dock.is-expanded .rain-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.rainfall-left-dock.is-expanded .rain-kpi { padding: 8px 10px; gap: 8px; }
+.rainfall-left-dock.is-expanded .rain-kpi__txt span { font-size: 10px; }
+.rainfall-left-dock.is-expanded .rain-kpi__txt strong {
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rainfall-left-dock.is-expanded .rain-flood__row {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.rainfall-left-dock.is-expanded .rain-flood__row .rainfall-metric { padding: 6px 8px; font-size: 10px; }
+.rainfall-left-dock.is-expanded .rain-flood__row strong {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rainfall-left-dock.is-expanded .rainfall-graph__head { flex: 0 0 auto; }
+.rainfall-left-dock.is-expanded .rainfall-graph__sub {
+  flex: 0 0 auto;
+  font-size: 11px;
+  gap: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.rainfall-left-dock.is-expanded .rainfall-graph__sub strong { font-size: 12px; }
+.rainfall-left-dock.is-expanded .rainfall-graph__plot {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: auto !important;
+  overflow: hidden;
+}
+.rainfall-left-dock.is-expanded .rainfall-chart {
+  width: 100% !important;
+  height: 100% !important;
+}
+.rainfall-left-dock.is-expanded .rainfall-chart-legend {
+  flex: 0 0 auto;
+  font-size: 11px;
+  gap: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.rainfall-left-dock.is-expanded .rainfall-chart-tabs button {
+  padding: 5px 10px;
+  font-size: 11px;
+}
+.rainfall-left-dock.is-expanded .rainfall-controls--bar .rainfall-btn {
+  height: 32px;
+  font-size: 12px;
+}
+.rainfall-left-dock.is-expanded .rainfall-speed__btn { padding: 3px 9px; font-size: 11px; }
+.rainfall-left-dock.is-expanded .rainfall-progress { font-size: 11px; }
+/* Timeline stays usable under the expanded sheet without eating panel space */
+#ui-root.gis-ui.rainfall-sim-expanded .rainfall-timeline {
+  display: none !important;
+}
+@media (max-width: 1180px) {
+  .rainfall-left-dock.is-expanded .rain-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rainfall-left-dock.is-expanded .rain-kpi__txt strong { font-size: 14px; }
+}
+@media (max-height: 900px) {
+  .rainfall-left-dock.is-expanded .rainfall-panel { gap: 6px; padding: 8px 10px 8px; }
+  .rainfall-left-dock.is-expanded .rain-card { padding: 6px 8px; }
+  .rainfall-left-dock.is-expanded .rain-card h3 { margin-bottom: 4px; font-size: 11px; }
+  .rainfall-left-dock.is-expanded .rain-kpi { padding: 6px 8px; }
+  .rainfall-left-dock.is-expanded .rain-kpi__txt strong { font-size: 14px; }
+  .rainfall-left-dock.is-expanded .rain-readouts span { padding: 4px 6px; }
+  .rainfall-left-dock.is-expanded .rainfall-controls--bar .rainfall-btn { height: 28px; font-size: 11px; }
+}
+@media (max-width: 900px) {
+  .rainfall-left-dock.is-expanded .rainfall-panel {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "head"
+      "inputs"
+      "results"
+      "graph"
+      "controls";
+    overflow: auto !important;
+  }
+}

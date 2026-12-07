@@ -140,11 +140,12 @@ export function createBridges(dataset) {
         g.bridgeType === "railway" ||
         !!g.railway ||
         /railway|harbour\s*line/i.test(g.name || ""));
+    const isWesternExpress = /western express highway|\bweh\b/i.test(g.name || "");
     const deckY = isMithiOsm
       ? Math.max(
           y0 + 1.2,
           y1 + 1.2,
-          SURFACE_Y + (isMithiRailway ? MITHI_RAIL_CLEARANCE_M : MITHI_BRIDGE_CLEARANCE_M),
+          SURFACE_Y + (isMithiRailway ? MITHI_RAIL_CLEARANCE_M : isWesternExpress ? 6.0 : MITHI_BRIDGE_CLEARANCE_M),
         )
       : deckYForBridge(g.name, y0, y1);
     g.deckY = deckY;

@@ -19,6 +19,9 @@ const JALNETRA =
 const RIVEREYE =
   process.env.RIVEREYE_UPSTREAM ||
   "https://rivereye-production.up.railway.app";
+const NADITWIN =
+  process.env.NADITWIN_UPSTREAM ||
+  "https://naditwin-production.up.railway.app";
 
 function proxy(label, target, pathRewrite) {
   return createProxyMiddleware({
@@ -50,6 +53,10 @@ export function mountProxies(app) {
   app.use(
     "/rivereye-api",
     proxy("rivereye", RIVEREYE, { "^/rivereye-api": "/api" }),
+  );
+  app.use(
+    "/naditwin-api",
+    proxy("naditwin", NADITWIN, { "^/naditwin-api": "" }),
   );
   app.use(
     "/osm-overpass",
@@ -104,6 +111,7 @@ export function mountSpa(app) {
     if (
       req.path.startsWith("/jalnetra-api") ||
       req.path.startsWith("/rivereye-api") ||
+      req.path.startsWith("/naditwin-api") ||
       req.path.startsWith("/osm-overpass")
     ) {
       return next();

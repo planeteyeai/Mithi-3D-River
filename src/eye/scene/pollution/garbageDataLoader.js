@@ -1,13 +1,13 @@
 /**
- * Load & parse mula-mutha-garbage-locations.kml (authoritative).
+ * Load & parse the Mithi garbage location KML.
  * Does not invent names, types, dates, quantities, or coordinates.
  *
  * Prefer Vite-bundled `?raw` text so we never depend on public/ + SW
  * serving SPA HTML for missing/cached paths.
  */
 
-/** Expected Point count in the authoritative KML. */
-export const EXPECTED_GARBAGE_POINTS = 67;
+/** Point count in src/data/Garbage location mithi.kml. */
+export const EXPECTED_GARBAGE_POINTS = 213;
 
 /**
  * @param {string} text
@@ -185,7 +185,8 @@ export async function loadGarbageKml(url, opts = {}) {
 function isValidLonLat(lon, lat) {
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) return false;
   if (Math.abs(lon) > 180 || Math.abs(lat) > 90) return false;
-  if (lon < 73.6 || lon > 74.2 || lat < 18.3 || lat > 18.8) return false;
+  // Mithi KML envelope, padded slightly around its observed coordinate extent.
+  if (lon < 72.83 || lon > 72.885 || lat < 19.04 || lat > 19.10) return false;
   return true;
 }
 

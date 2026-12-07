@@ -1,0 +1,20 @@
+{
+  "id": "2026-04",
+  "year": 2026,
+  "month": 4,
+  "name": "Silt Volume Surface — April 2026",
+  "bounds": {
+    "north": 19.08782672,
+    "south": 19.04514933,
+    "east": 72.87929619,
+    "west": 72.83456075
+  },
+  "source": "April_vol.kml",
+  "kind": "volume",
+  "values": [
+    144,
+    95,
+    49
+  ],
+  "sourceScaleMax": 184
+}

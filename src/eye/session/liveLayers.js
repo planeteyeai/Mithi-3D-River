@@ -10,6 +10,8 @@ import {
   kmlDownloadUrl,
 } from "./jalnetraClient.js";
 import { localKmlUrl, snapshotToPayload, FRONTEND_KML } from "./localJalnetraSnapshots.js";
+import { SILT_VOLUME_SCALE_MAX } from "../data/siltPeriods.generated.js";
+import { normalizeLatLonBox, parseKmlRotation, warnIfOffCorridor } from "../geo/kmlPlacement.js";
 import {
   extractAoiPolygonsFromKml,
   pointInAnyAoi,
@@ -35,6 +37,7 @@ const SOURCE = {
   pollution_eutrophication: { endpoint: "eutrophication", mode: "overlay" },
   pollution_nitrogen: { endpoint: "nitrogen", mode: "overlay" },
   pollution_coliform: { endpoint: "coliform", mode: "overlay" },
+  pollution_foam: { endpoint: "foam", mode: "overlay" },
   landuse_lulc: { endpoint: "lulc", mode: "years" },
   // Separate JalNetra APIs — date-wise monthly overlays for the uploaded river KML.
   silt_classification: {
@@ -64,6 +67,7 @@ const LAYER_TITLES = {
   pollution_eutrophication: "Eutrophication",
   pollution_nitrogen: "Nitrogen",
   pollution_coliform: "Coliform",
+  pollution_foam: "River Foam",
   landuse_lulc: "LULC",
   silt_classification: "Silt Classification",
   silt_volume_surface: "Silt Verification",
@@ -117,7 +121,9 @@ export function parseOverlayKml(kmlText, baseUrl) {
     const m = String(kmlText).match(new RegExp(`<(?:\\w+:)?${key}>\\s*([\\d.+-eE]+)\\s*<\\/(?:\\w+:)?${key}>`, "i"));
     if (m) box[key] = Number(m[1]);
   }
-  const hasBox = [box.north, box.south, box.east, box.west].every((n) => Number.isFinite(n));
+  const rotation = parseKmlRotation(kmlText);
+  const normBox = normalizeLatLonBox({ ...box, rotation });
+  const hasBox = !!normBox;
   const hrefM = String(kmlText).match(/<(?:\w+:)?href>\s*([^<]+?)\s*<\/(?:\w+:)?href>/i);
   let href = (hrefM?.[1] || "").replace(/<!\[CDATA\[/g, "").replace(/\]\]>/g, "").trim();
   if (/^data:/i.test(href)) href = href.replace(/\s+/g, "");
@@ -131,7 +137,7 @@ export function parseOverlayKml(kmlText, baseUrl) {
   const image = /^data:image\//i.test(href) || /^https?:/i.test(href) ? href : "";
   return {
     ground: hasBox && !!image,
-    bounds: hasBox ? box : null,
+    bounds: hasBox ? normBox : null,
     image,
     polygons: /<(?:\w+:)?Polygon[\s>]/i.test(kmlText),
   };
@@ -247,6 +253,7 @@ async function kmlForRef(endpoint, ref) {
 }
 
 function overlayDef(id, title, parsed, categories) {
+  if (parsed.bounds) warnIfOffCorridor(id, parsed.bounds);
   const depthClasses = id === "water_depth" ? WATER_DEPTH_CLASSES : classesFrom(categories);
   if (parsed.ground) {
     const landUse =
@@ -261,6 +268,7 @@ function overlayDef(id, title, parsed, categories) {
       available: true,
       type: "groundOverlay",
       bounds,
+      rotation: Number(bounds?.rotation) || 0,
       overlay: parsed.image || (id === "water_depth" ? "/data/mithi/mithi_river_depth_overlay.png" : ""),
       opacity: id.startsWith("vegetation") ? 0.72 : 0.9,
       gridSegments: 112,
@@ -427,13 +435,13 @@ const OFFLINE_SILT_CLASS = [
   { id: "high", label: "High", color: "#FFA500" },
   { id: "very_high", label: "Very High", color: "#FF0000" },
 ];
-const OFFLINE_SILT_VOLUME_MAX = 96.37;
+const OFFLINE_SILT_VOLUME_MAX = SILT_VOLUME_SCALE_MAX;
 const OFFLINE_SILT_VOLUME = [
-  { id: "v0", label: "0 m³", color: "#FFFFE5", value: 0, unit: "m³" },
-  { id: "v25", label: "24.1 m³", color: "#FEC44F", value: OFFLINE_SILT_VOLUME_MAX * 0.25, unit: "m³" },
-  { id: "v50", label: "48.2 m³", color: "#FE9929", value: OFFLINE_SILT_VOLUME_MAX * 0.5, unit: "m³" },
-  { id: "v75", label: "72.3 m³", color: "#D95F0E", value: OFFLINE_SILT_VOLUME_MAX * 0.75, unit: "m³" },
-  { id: "v100", label: "96.37 m³", color: "#662506", value: OFFLINE_SILT_VOLUME_MAX, unit: "m³" },
+  { id: "v0", label: "Index 0", color: "#FFFFE5", value: 0 },
+  { id: "v25", label: `Index ${Math.round(OFFLINE_SILT_VOLUME_MAX * 0.25)}`, color: "#FEC44F", value: OFFLINE_SILT_VOLUME_MAX * 0.25 },
+  { id: "v50", label: `Index ${Math.round(OFFLINE_SILT_VOLUME_MAX * 0.5)}`, color: "#FE9929", value: OFFLINE_SILT_VOLUME_MAX * 0.5 },
+  { id: "v75", label: `Index ${Math.round(OFFLINE_SILT_VOLUME_MAX * 0.75)}`, color: "#D95F0E", value: OFFLINE_SILT_VOLUME_MAX * 0.75 },
+  { id: "v100", label: `Index ${OFFLINE_SILT_VOLUME_MAX}`, color: "#662506", value: OFFLINE_SILT_VOLUME_MAX },
 ];
 
 function hexRgb(hex) {
@@ -838,7 +846,25 @@ async function build(id) {
     parsed.bounds = { ...MITHI_CORRIDOR_BOUNDS };
   }
   const title = LAYER_TITLES[id] || (ref.name && ref.name !== ref.path ? ref.name : id.replace(/_/g, " "));
-  return overlayDef(id, title, parsed, ref.categories || body.categories || body.legend || body.classes);
+  // /api/foam has no category list — its legend is { water_no_foam, foam } hex colours.
+  const foamClasses =
+    id === "pollution_foam"
+      ? [
+          {
+            id: "water",
+            name: "Water (no foam)",
+            color: body.legend?.water_no_foam || "#0066cc",
+            area_ha: body.water_area_ha != null ? Math.max(0, body.water_area_ha - (body.foam_area_ha || 0)) : null,
+          },
+          {
+            id: "foam",
+            name: "Foam",
+            color: body.legend?.foam || "#ffffff",
+            area_ha: body.foam_area_ha ?? null,
+          },
+        ]
+      : null;
+  return overlayDef(id, title, parsed, foamClasses || ref.categories || body.categories || body.legend || body.classes);
 }
 
 export async function ensureLiveOverlay(id) {
@@ -871,6 +897,7 @@ const ENDPOINT_LAYERS = {
   eutrophication: ["pollution_eutrophication"],
   nitrogen: ["pollution_nitrogen"],
   coliform: ["pollution_coliform"],
+  foam: ["pollution_foam"],
   lulc: ["landuse_lulc"],
   "vegetation-type": ["vegetation_extent"],
   "vegetation-health": ["vegetation_health"],

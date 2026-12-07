@@ -54,6 +54,50 @@ const REQUEST_TIMEOUT_MS = 300_000;
 /** @type {Promise<any> | null} */
 let aoiPromise = null;
 
+/** Backend flood store (Postgres): repeated dates + overlays survive JalNetra expiry. */
+const STORE_BASE = "/api/flood-store";
+let storeDown = false;
+
+async function storeFetch(path, options) {
+  if (storeDown) return null;
+  try {
+    const res = await fetch(`${STORE_BASE}${path}`, options);
+    const type = res.headers.get("content-type") || "";
+    if (res.status === 503 || /text\/html/i.test(type)) {
+      storeDown = true; // no backend here (e.g. static host) — stop retrying this session
+      return null;
+    }
+    return res.ok ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+const storeJson = (body) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+async function storeLoadCatalog(aoiHash) {
+  const res = await storeFetch(`/${aoiHash}/catalog`);
+  const j = res ? await res.json().catch(() => null) : null;
+  return j?.response ? { response: j.response, fetchedAt: Date.parse(j.fetchedAt) || Date.now() } : null;
+}
+
+function storeSaveCatalog(aoiHash, response) {
+  storeFetch(`/${aoiHash}/catalog`, storeJson({ response })).catch(() => {});
+}
+
+async function storeLoadOverlay(aoiHash, date) {
+  const res = await storeFetch(`/${aoiHash}/scene/${date}`);
+  return res ? res.text() : null;
+}
+
+function storeSaveOverlay(aoiHash, date, overlayKml) {
+  storeFetch(`/${aoiHash}/scene/${date}`, { ...storeJson({ overlayKml }), method: "PUT" }).catch(() => {});
+}
+
 const isDev = typeof import.meta !== "undefined" && !!import.meta.env?.DEV;
 
 /**
@@ -661,7 +705,19 @@ export async function fetchFloodCatalog({ force = false, onProgress } = {}) {
         return catalogMemory;
       }
     } catch {
-      /* fall through to network */
+      /* fall through to DB / network */
+    }
+    const stored = await storeLoadCatalog(aoi.aoiHash);
+    if (stored) {
+      catalogMemory = buildCatalog(stored.response, aoi.aoiHash, {
+        fetchedAt: stored.fetchedAt,
+        fromCache: true,
+      });
+      try {
+        localStorage.setItem(key, JSON.stringify(stored));
+      } catch {}
+      warmLatestScene(catalogMemory, aoi);
+      return catalogMemory;
     }
   }
 
@@ -681,7 +737,9 @@ export async function fetchFloodCatalog({ force = false, onProgress } = {}) {
     } catch (err) {
       debug("catalog cache write failed", err?.message || err);
     }
+    storeSaveCatalog(aoi.aoiHash, response);
     catalogMemory = buildCatalog(response, aoi.aoiHash, { fetchedAt, fromCache: false });
+    warmLatestScene(catalogMemory, aoi);
     debug("catalog", {
       scenes: catalogMemory.scenes.length,
       window: [catalogMemory.windowStart, catalogMemory.windowEnd],
@@ -694,11 +752,25 @@ export async function fetchFloodCatalog({ force = false, onProgress } = {}) {
   return catalogInflight;
 }
 
+/** Pre-load the newest scene in the background so opening the panel is instant. */
+function warmLatestScene(catalog, aoi) {
+  const scene = catalog?.scenes?.[catalog.scenes.length - 1];
+  if (!scene || sceneProducts.has(scene.kml_id)) return;
+  setTimeout(() => {
+    loadSceneProduct(scene, aoi, null).catch(() => {});
+  }, 0);
+}
+
 async function loadSceneProduct(scene, aoi, onProgress) {
   const cached = sceneProducts.get(scene.kml_id);
   if (cached) return cached;
-  onProgress?.(`Downloading flood extent for ${scene.date}…`);
-  const overlayKml = await downloadFloodWaterKml(scene.kml_download_url || scene.kml_id);
+  onProgress?.(`Loading saved flood extent for ${scene.date}…`);
+  let overlayKml = await storeLoadOverlay(aoi.aoiHash, scene.date);
+  if (!overlayKml) {
+    onProgress?.(`Downloading flood extent for ${scene.date}…`);
+    overlayKml = await downloadFloodWaterKml(scene.kml_download_url || scene.kml_id);
+    storeSaveOverlay(aoi.aoiHash, scene.date, overlayKml);
+  }
   onProgress?.("Building visualization…");
   const overlay = parseFloodOverlayKml(overlayKml);
   const raster = overlay.imageDataUrl

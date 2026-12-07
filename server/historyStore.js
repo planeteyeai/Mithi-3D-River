@@ -87,6 +87,7 @@ export function inferMeta(componentType, payload, opts = {}) {
     eutrophication: "eutrophication",
     nitrogen: "nitrogen",
     coliform: "coliform",
+    foam: "foam",
     "streams-bod-cod": "streams_bod_cod",
     "main-bod-cod": "main_bod_cod",
     drainage: "joining_stream", // Geology → Joining Streams

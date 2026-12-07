@@ -12,7 +12,6 @@ import { getRiverSession } from "./riverSession.js";
 import {
   storeComponentHistory,
   getLatestComponentHistory,
-  ensureTodayHistory,
 } from "../../api/historyClient.js";
 import { hydrateLocalSnapshotsIntoSession } from "./localJalnetraSnapshots.js";
 
@@ -45,6 +44,7 @@ const HISTORY_KML_TYPES = {
   eutrophication: "eutrophication",
   nitrogen: "nitrogen",
   coliform: "coliform",
+  foam: "foam",
   "streams-bod-cod": "streams_bod_cod",
   "main-bod-cod": "main_bod_cod",
   // JalNetra /api/drainage → Geology “Joining Streams”
@@ -66,6 +66,7 @@ export function historyComponentIds() {
  */
 export async function hydrateHistoryIntoSession(session) {
   if (!session?.results) return { filled: [] };
+  session.resultCachedAt ||= {};
   const filled = [];
 
   // 1) Local snapshot KMLs (versioned files in /data/mithi/jalnetra-history)
@@ -100,6 +101,7 @@ export async function hydrateHistoryIntoSession(session) {
           return;
         }
         session.results[id] = cached.payload;
+        session.resultCachedAt[id] = cached.fetchedAt || new Date().toISOString();
         delete session.errors?.[id];
         if (!filled.includes(id)) filled.push(id);
         window.dispatchEvent(
@@ -128,24 +130,6 @@ export async function hydrateHistoryIntoSession(session) {
   );
   if (filled.length) {
     console.info("[history] hydrated:", filled.join(", "));
-  }
-
-  // Make sure BOD/COD + full suite have a jalnetra-live row for local today.
-  try {
-    const ensured = await ensureTodayHistory([...HISTORY_COMPONENTS]);
-    if (ensured?.ensured?.length) {
-      const promoted = ensured.ensured.filter((r) =>
-        /promoted|updated/.test(String(r.status || "")),
-      );
-      if (promoted.length) {
-        console.info(
-          `[history] today live rows ready (${ensured.day}):`,
-          promoted.map((r) => r.componentType).join(", "),
-        );
-      }
-    }
-  } catch (err) {
-    console.warn("[history] ensure-today skipped:", err.message);
   }
 
   return { filled };
@@ -220,6 +204,7 @@ const ENDPOINTS = [
   { id: "eutrophication", path: "/api/eutrophication" },
   { id: "nitrogen", path: "/api/nitrogen" },
   { id: "coliform", path: "/api/coliform" },
+  { id: "foam", path: "/api/foam" },
   { id: "water-depth", path: "/api/water-depth" },
   // 4 Land use
   { id: "lulc", path: "/api/lulc" },
@@ -572,6 +557,8 @@ async function runOneEndpoint(spec, session, onProgress) {
     // Live wins: swap over DB/session stale body.
     if (body && typeof body === "object") body._liveOnce = true;
     session.results[spec.id] = body;
+    session.resultCachedAt ||= {};
+    session.resultCachedAt[spec.id] = new Date().toISOString();
     delete session.errors[spec.id];
     if (SILT_PRIORITY_IDS.includes(spec.id)) rememberSiltDates(spec.id, body);
     if (spec.id === "fishing-point") {
@@ -674,6 +661,23 @@ async function hasSameDayHistory(componentId) {
   }
 }
 
+const RECENT_CACHE_MS = 24 * 60 * 60 * 1000;
+function isRecentTimestamp(value) {
+  const time = Date.parse(String(value || ""));
+  const age = Date.now() - time;
+  return Number.isFinite(time) && age >= 0 && age < RECENT_CACHE_MS;
+}
+
+async function getRecentHistory(componentId) {
+  if (!HISTORY_COMPONENTS.has(componentId)) return null;
+  try {
+    const cached = await getLatestComponentHistory(componentId);
+    return cached?.payload && isRecentTimestamp(cached.fetchedAt) ? cached : null;
+  } catch {
+    return null;
+  }
+}
+
 async function markSameDayCached(spec, session, onProgress) {
   // Ensure session has the today's live payload (not only a progress ping).
   if (!session.results?.[spec.id]) {
@@ -711,8 +715,15 @@ export function runJalNetra(onProgress) {
   running = (async () => {
     const todo = [];
     for (const spec of ENDPOINTS) {
+      if (session.results?.[spec.id] && isRecentTimestamp(session.resultCachedAt?.[spec.id])) {
+        await markSameDayCached(spec, session, onProgress);
+        continue;
+      }
       // Already fetched+stored today → skip live JalNetra.
-      if (await hasSameDayHistory(spec.id)) {
+      const recentHistory = await getRecentHistory(spec.id);
+      if (recentHistory) {
+        session.results[spec.id] = recentHistory.payload;
+        session.resultCachedAt[spec.id] = recentHistory.fetchedAt;
         await markSameDayCached(spec, session, onProgress);
         continue;
       }
@@ -797,6 +808,8 @@ export async function fetchEndpointNow(id, opts = {}) {
     const body = await postEndpoint(spec, session);
     if (body && typeof body === "object") body._liveOnce = true;
     session.results[id] = body;
+    session.resultCachedAt ||= {};
+    session.resultCachedAt[id] = new Date().toISOString();
     delete session.errors[id];
     if (SILT_PRIORITY_IDS.includes(id)) rememberSiltDates(id, body);
     if (id === "streams-bod-cod") {

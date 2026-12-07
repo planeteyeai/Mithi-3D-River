@@ -9,11 +9,13 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { lonLatToLocal, localToLonLat } from "../geo/geoReference.js";
 import { parseClassedPolygonKml } from "../geo/kml.js";
+import { rotateAboutCentre } from "../geo/kmlPlacement.js";
 import { overlayBoxToLocalBounds } from "../utils/floodGeometry.js";
 import { terrainHeightAt } from "./terrain.js";
 import { SURFACE_Y } from "./river.js";
 import { applyDrapeDepth } from "./drapeDepth.js";
 import { createPollutionGarbageLayer } from "./pollutionGarbageLayer.js";
+import mithiTssProxyKmlUrl from "../../data/Turbidity  TSS Proxy.kml?url";
 /** Bundled asset — Vite always serves this (public/data new files can 404 as HTML). */
 import bankErosionOverlayUrl from "../assets/hydrology/bank_erosion_overlay.png";
 import bankErosionLegendUrl from "../assets/hydrology/bank_erosion_legend.png";
@@ -22,6 +24,7 @@ import mandoviTssKmlUrl from "../assets/mithi-wq/tss.kml?url";
 import mandoviChlorophyllKmlUrl from "../assets/mithi-wq/chlorophyll.kml?url";
 /** Mandovi salinity smoothed classes — same KML as Google Earth “Mandovi Salinity (smoothed classes)”. */
 import mandoviSalinityKmlUrl from "../assets/mithi-wq/salinity.kml?url";
+import { SILT_VOLUME_SCALE_MAX } from "../data/siltPeriods.generated.js";
 import { LITHOLOGY_CLASSES } from "../ui/components/geologyWorkspace.js";
 import {
   createBankErosionMaterial,
@@ -64,6 +67,13 @@ const POLYGON_LAYER_IDS = new Set([
   "pollution_nitrogen",
   "pollution_coliform",
   "landuse_lulc",
+]);
+
+const POLLUTION_RASTER_IDS = new Set([
+  "pollution_eutrophication",
+  "pollution_nitrogen",
+  "pollution_coliform",
+  "pollution_foam",
 ]);
 
 const DRAPED_CLASS_LAYER_IDS = new Set([
@@ -211,7 +221,7 @@ const LULC_YEARS = [2021, 2022, 2023, 2024, 2025, 2026].map((year) => ({
 
 export const SILT_CLASS_BOUNDS = { ...MITHI_CORRIDOR_BOUNDS };
 
-/** Mandovi silt classification palette (matches Classification/*.kml descriptions). */
+/** Mithi silt classification palette (derived from Classification/*.kml polygon values). */
 export const SILT_CLASS_CLASSES = [
   { id: "low", label: "Low", color: "#00FF00", kmlClass: "stable" },
   { id: "moderate", label: "Moderate", color: "#FFFF00", kmlClass: "deposition" },
@@ -245,19 +255,19 @@ export const SILT_CLASS_PERIODS = localKmlPeriods(CLASSIFICATION_KMLS, [
   ["Aug_class.kml", 8], ["Oct_class.kml", 10],
 ], "Classification");
 
-/** Continuous silt volume surface (YlOrBr, fixed 0–96.37 scale). Same LatLonBox as classification. */
+/** Mithi volume surface index scale, generated from the observed Volume/*.kml values. */
 const SILT_VOLUME_BOUNDS = { ...SILT_CLASS_BOUNDS };
 
-/** Continuous silt volume ramp (YlOrBr). `value` is the scale endpoint for hover sampling. */
-export const SILT_VOLUME_MAX = 96.37;
+/** Continuous Mithi source index ramp. Units are undocumented; do not label as m³. */
+export const SILT_VOLUME_MAX = SILT_VOLUME_SCALE_MAX;
 const SILT_VOLUME_CLASSES = [
-  { id: "v0", label: "0 m³", color: "#FFFFE5", value: 0, tag: "low", unit: "m³", kmlClass: "stable" },
-  { id: "v25", label: "24.1 m³", color: "#FEC44F", value: SILT_VOLUME_MAX * 0.25, tag: "", unit: "m³" },
-  { id: "v50", label: "48.2 m³", color: "#FE9929", value: SILT_VOLUME_MAX * 0.5, tag: "", unit: "m³", kmlClass: "deposition" },
-  { id: "v75", label: "72.3 m³", color: "#D95F0E", value: SILT_VOLUME_MAX * 0.75, tag: "", unit: "m³", kmlClass: "moderate" },
-  { id: "v100", label: "96.37 m³", color: "#662506", value: SILT_VOLUME_MAX, tag: "high", unit: "m³", kmlClass: "erosion" },
-  { id: "low", label: "Low", color: "#FFFFE5", value: 0, unit: "m³", kmlClass: "low" },
-  { id: "high", label: "High", color: "#662506", value: SILT_VOLUME_MAX, unit: "m³", kmlClass: "high" },
+  { id: "v0", label: "Index 0", color: "#FFFFE5", value: 0, tag: "low", kmlClass: "stable" },
+  { id: "v25", label: `Index ${Math.round(SILT_VOLUME_MAX * 0.25)}`, color: "#FEC44F", value: SILT_VOLUME_MAX * 0.25, tag: "" },
+  { id: "v50", label: `Index ${Math.round(SILT_VOLUME_MAX * 0.5)}`, color: "#FE9929", value: SILT_VOLUME_MAX * 0.5, tag: "", kmlClass: "deposition" },
+  { id: "v75", label: `Index ${Math.round(SILT_VOLUME_MAX * 0.75)}`, color: "#D95F0E", value: SILT_VOLUME_MAX * 0.75, tag: "", kmlClass: "moderate" },
+  { id: "v100", label: `Index ${SILT_VOLUME_MAX}`, color: "#662506", value: SILT_VOLUME_MAX, tag: "high", kmlClass: "erosion" },
+  { id: "low", label: "Low", color: "#FFFFE5", value: 0, kmlClass: "low" },
+  { id: "high", label: "High", color: "#662506", value: SILT_VOLUME_MAX, kmlClass: "high" },
 ];
 
 export const SILT_VOLUME_PERIODS = [
@@ -291,6 +301,15 @@ async function loadSiltKmlGroundOverlay(period) {
 
 /** Hardcoded fallbacks so Bank Erosion / Silt / Chlorophyll work even if an old config is cached. */
 const BUILTIN_LAYER_DEFS = {
+  pollution: {
+    id: "pollution",
+    name: "Garbage locations",
+    available: true,
+    type: "garbagePoints",
+    data: "/data/mithi/garbage-locations.kml",
+    legendTitle: "Garbage locations",
+    legendSubtitle: "Mithi KML survey points",
+  },
   water_quality_ndci: {
     id: "water_quality_ndci",
     name: "Chlorophyll-a",
@@ -351,11 +370,7 @@ const BUILTIN_LAYER_DEFS = {
     available: true,
     type: "groundOverlay",
     crs: "EPSG:4326",
-    kmlUrl: "/data/mithi/jalnetra-history/water-quality1_21-10-2026__18-11-2026.kml",
-    kmlUrlFallbacks: [
-      "/data/mithi/water_quality.kml",
-      mandoviTssKmlUrl,
-    ],
+    kmlUrl: mithiTssProxyKmlUrl,
     bounds: { ...MANDOVI_POLLUTION_BOUNDS },
     overlay: "",
     opacity: 0.92,
@@ -2089,18 +2104,42 @@ export function createHydrologyLayer(dataset) {
       id === "bank_erosion" ||
       id === "water_depth" ||
       id === "vegetation_health" ||
-      id === "salinity" ||
       id === "water_quality_tss" ||
-      id === "water_quality_ndci" ||
-      id === "pollution_eutrophication" ||
-      id === "pollution_nitrogen" ||
-      id === "pollution_coliform";
-    if (!localMandoviBundle) await ensureLiveOverlay(id);
+      id === "water_quality_ndci";
+    if (!localMandoviBundle) {
+      await ensureLiveOverlay(id);
+    } else if (!liveLayerDef(id)) {
+      // Local bundle layers still need their live def (built from session/history results)
+      // or show() reports "loading / unavailable" before the endpoint event has fired.
+      await Promise.race([
+        ensureLiveOverlay(id).catch(() => null),
+        new Promise((r) => setTimeout(r, 8000)),
+      ]);
+    }
     await ensureConfig();
     if (pendingShowId !== id) return { ok: false, id, available: false, superseded: true };
 
     let def = layerDef(id);
-    if (!def) return { ok: false, id, available: false, message: "Unknown hydrology layer" };
+    if (!def && !POLLUTION_RASTER_IDS.has(id)) {
+      return { ok: false, id, available: false, message: "Unknown hydrology layer" };
+    }
+
+    // Pollution suite: the bundled polygons are straight placeholder bands that do not follow
+    // the Mithi channel. Only the live JalNetra raster (exact LatLonBox) is trustworthy.
+    if (POLLUTION_RASTER_IDS.has(id) && def?.type !== "groundOverlay") {
+      if (pendingShowId !== id) return { ok: false, id, available: false, superseded: true };
+      clearActiveMeshes();
+      activeId = id;
+      group.visible = false;
+      const err = typeof window !== "undefined" ? window.__RIVER_SESSION__?.errors?.[id] : null;
+      return {
+        ok: true,
+        id,
+        available: false,
+        message: err ? `JalNetra ${id.replace("pollution_", "")} unavailable: ${err}` : "DATA UNAVAILABLE",
+        legend: null,
+      };
+    }
 
     // Salinity: prefer LatLonBox GroundOverlay (exact KML footprint). Polygon zones are fallback only.
     if (id === "salinity" && BUILTIN_LAYER_DEFS.salinity) {
@@ -2172,6 +2211,22 @@ export function createHydrologyLayer(dataset) {
             id === "silt_volume_surface")
         ) {
           def = { ...def, bounds: { ...MITHI_CORRIDOR_BOUNDS } };
+        }
+        // Clip the satellite raster to the river KML so classes only paint on water.
+        if (POLLUTION_RASTER_IDS.has(id) && def.overlay && !def.aoiMasked) {
+          const sessionKml =
+            (typeof window !== "undefined" && window.__RIVER_SESSION__?.kmlText) || "";
+          if (sessionKml) {
+            try {
+              def = {
+                ...def,
+                overlay: await maskOverlayImageToRiverAoi(def.overlay, def.bounds, sessionKml),
+                aoiMasked: true,
+              };
+            } catch (err) {
+              console.warn(`[${id}] AOI mask skipped`, err?.message || err);
+            }
+          }
         }
         await loadDrapedOverlay(def);
         if (pendingShowId !== id) {
@@ -3297,8 +3352,10 @@ async function buildDrapedGridMesh({
     const lat = north - tv * latSpan;
     for (let ix = 0; ix <= segs; ix++) {
       const tu = ix / segs;
-      const lon = west + tu * lonSpan;
-      const p = lonLatToLocal(lon, lat);
+      const lon0 = west + tu * lonSpan;
+      const rot = rotateAboutCentre(lon0, lat, { north, south, east, west }, Number(def.rotation) || 0);
+      const lon = rot.lon;
+      const p = lonLatToLocal(lon, rot.lat);
       const y = sampleHydroY(p.x, p.z, stations, lift);
       positions[vi * 3] = p.x;
       positions[vi * 3 + 1] = y;

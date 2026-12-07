@@ -17,6 +17,7 @@ import { mountWaterFlowControl } from "./components/waterFlowControl.js";
 import { mountChainageRuler } from "./components/chainageRuler.js";
 import { mountMap2dDataPanel } from "./components/map2dDataPanel.js";
 import { mountSiltAnalysisOverlay } from "./components/siltAnalysisOverlay.js";
+import { mountPollutionHotspotPanel } from "./components/pollutionHotspotPanel.js";
 import { mountJoiningStreamsNav } from "./components/joiningStreamsNav.js";
 import { mountChainageStepHud } from "./components/chainageStepHud.js";
 import { mountChainagePanel } from "./components/chainagePanel.js";
@@ -24,6 +25,7 @@ import { mountFloodResultPanel } from "./floodResultPanel.js";
 import { mountFloodPlaybackControls } from "./floodPlaybackControls.js";
 import { mountFloodComparePanel } from "./components/floodComparePanel.js";
 import { mountFloodListPanel } from "./components/floodListPanel.js";
+import { mountRainfallSimulationPanel } from "./components/rainfallSimulationPanel.js";
 import { validYmd, validNumber, fmtYmd, fmtHa, joinValid } from "./floodFieldFormat.js";
 import { mountTwinAnalyticsDock } from "./components/twinAnalyticsDock.js";
 import { mountCrossSectionModal } from "./components/crossSectionModal.js";
@@ -469,6 +471,7 @@ export function createTooltip(root) {
               pollution_eutrophication: "EUTROPHICATION",
               pollution_nitrogen: "NITROGEN",
               pollution_coliform: "COLIFORM",
+              pollution_foam: "RIVER FOAM",
             }[info.layer] || "WATER QUALITY");
         const swatch = info.color
           ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${info.color};border:1px solid rgba(255,255,255,.35);margin-right:6px;vertical-align:middle"></span>`
@@ -867,6 +870,8 @@ export function mountUI(root, {
   const floodCompare = mountFloodComparePanel(floodDock, { dataset });
   // FLOODS (1, 2, 3…): detected flood areas, directly below FLOOD COMPARE.
   mountFloodListPanel(floodDock);
+  const rainfallPanel = mountRainfallSimulationPanel(root);
+  rainfallPanel.onClose = () => toggleRainfallBar(false);
   /**
    * Raise river water to the flood product's water_rise (mm→m × progress).
    * Does not move camera or chainage — only the water surface rises, then holds.
@@ -1074,6 +1079,7 @@ export function mountUI(root, {
     floodPlayback.setProcessing(ymd, true);
     floodPlayback.setBusy(true);
     state.apiFlood.status = "loading";
+    floodPlayback.setStatus(`Loading ${ymd} flood data…`, "loading");
     state.floodSimStatus = "loading";
     setLpFloodStatus("Running", "loading");
     showLoader("flood", { message: LOADER_STATUS.flood, progress: null });
@@ -1300,6 +1306,7 @@ export function mountUI(root, {
   }
 
   let chainPanel = null;
+  let hotspotPanel = null;
   const nav = mountNavigationControls(root, {
     onOverview: () => {
       map2dData?.leave();
@@ -1347,16 +1354,19 @@ export function mountUI(root, {
         siltAnalysis?.open?.();
       }
     },
+    onPollutionHotspotToggle: () => hotspotPanel?.toggle?.(),
     onLayersToggle: () => toggleLayers(),
     onDrainageToggle: () => toggleDrainage(),
     onSettingsToggle: () => toggleSettings(),
     onFloodToggle: () => toggleFloodBar(),
+    onRainfallToggle: () => toggleRainfallBar(),
   });
   window.__MM_NAV__ = { enter3D: (opts) => nav.enter3D(opts), view3DPose: VIEW_3D_POSE };
   nav.setLayersPressed(state.showLayers);
   nav.setDrainagePressed?.(state.showDrainage);
   nav.setSettingsPressed?.(state.showSettings);
   nav.setFloodPressed?.(state.showFloodBar);
+  nav.setRainfallPressed?.(state.showRainfallBar);
   // Default load is 3D overview — analytics on, 2D analysis rows off.
   setViewModeChrome(
     state.cameraMode === "aerial" || state.cameraMode === "top" || state.cameraMode === "2d"
@@ -1367,6 +1377,7 @@ export function mountUI(root, {
   const chainRuler = mountChainageRuler(root, dataset);
   const map2dData = mountMap2dDataPanel(leftStack, riverData);
   const siltAnalysis = mountSiltAnalysisOverlay(root, dataset);
+  hotspotPanel = mountPollutionHotspotPanel(root, { getLayer: () => window.__MM_SCENE__?.getPollutionHotspotLayer?.() });
   const chainStepHud = mountChainageStepHud(root, dataset);
   mountJoiningStreamsNav(root);
   chainPanel = mountChainagePanel(root, dataset);
@@ -1508,6 +1519,7 @@ export function mountUI(root, {
   function toggleFloodBar(force) {
     const open = force ?? !state.showFloodBar;
     state.showFloodBar = open;
+    rainfallPanel.setFloodView?.(open && state.showRainfallBar);
     nav.setFloodPressed?.(open);
     root.classList.toggle("flood-sim-open", !!open);
     syncFloodDockVisibility();
@@ -1530,6 +1542,22 @@ export function mountUI(root, {
 
     if (!open && state.floodMode !== "api") {
       root.classList.remove("api-flood-mode");
+    }
+    rainfallPanel.placeRelativeToFlood?.();
+    requestAnimationFrame(() => rainfallPanel.placeRelativeToFlood?.());
+  }
+
+  function toggleRainfallBar(force) {
+    const open = force ?? !state.showRainfallBar;
+    state.showRainfallBar = open;
+    rainfallPanel.setFloodView?.(open && state.showFloodBar);
+    nav.setRainfallPressed?.(open);
+    root.classList.toggle("rainfall-sim-open", open);
+    if (open) {
+      rainfallPanel.show();
+      rainfallPanel.placeRelativeToFlood?.();
+    } else {
+      rainfallPanel.hide();
     }
   }
 

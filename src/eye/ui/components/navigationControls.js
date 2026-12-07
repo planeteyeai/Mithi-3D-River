@@ -1,4 +1,4 @@
-import { MapPinned, Layers, Settings, Ruler, Plane } from "lucide";
+import { MapPinned, Layers, Settings, Ruler, Plane, CloudDrizzle, Waves, Flame } from "lucide";
 import { state } from "../../state.js";
 import { lucideHtml } from "../icons.js";
 
@@ -13,9 +13,11 @@ export function mountNavigationControls(root, {
   onRiverSide,
   on3D,
   onSiltToggle,
+  onPollutionHotspotToggle,
   onLayersToggle,
   onSettingsToggle,
-  onFloodToggle: _onFloodToggle,
+  onFloodToggle,
+  onRainfallToggle,
 }) {
   let stack = root.querySelector(".gis-tools-stack");
   if (!stack) {
@@ -47,6 +49,10 @@ export function mountNavigationControls(root, {
       <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Ruler, { size: 20, className: "map-ctrl-svg" })}</span>
       <span class="map-ctrl-label">Silt</span>
     </button>
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button pollution-hotspot-toggle-button" id="mph-btn" aria-label="Pollution Hotspots" aria-pressed="false" title="Pollution Hotspots" data-tip="Pollution Hotspots">
+      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Flame, { size: 20, className: "map-ctrl-svg" })}</span>
+      <span class="map-ctrl-label">Hotspots</span>
+    </button>
     <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button layers-toggle-button" id="layers-btn" aria-label="Layers" aria-pressed="false">
       <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Layers, { size: 20, className: "map-ctrl-svg" })}</span>
       <span class="map-ctrl-label">Layers</span>
@@ -54,6 +60,14 @@ export function mountNavigationControls(root, {
     <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button settings-toggle-button" id="settings-btn" aria-label="Settings" aria-pressed="false">
       <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Settings, { size: 20, className: "map-ctrl-svg" })}</span>
       <span class="map-ctrl-label">Settings</span>
+    </button>
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button flood-toggle-button" id="flood-btn" aria-label="Flood Simulation" aria-pressed="false" title="Flood Simulation" data-tip="Flood Simulation">
+      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Waves, { size: 20, className: "map-ctrl-svg" })}</span>
+      <span class="map-ctrl-label">Flood</span>
+    </button>
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button rainfall-toggle-button" id="rainfall-btn" aria-label="Rainfall Simulation" aria-pressed="false" title="Rainfall Simulation" data-tip="Rainfall Simulation">
+      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(CloudDrizzle, { size: 20, className: "map-ctrl-svg" })}</span>
+      <span class="map-ctrl-label">Rain</span>
     </button>
   `;
   stack.appendChild(modes);
@@ -63,8 +77,11 @@ export function mountNavigationControls(root, {
   const view2dBtn = modes.querySelector("#nav-2d");
   const view3dBtn = modes.querySelector("#nav-3d");
   const siltBtn = modes.querySelector("#silt-btn");
+  const hotspotBtn = modes.querySelector("#mph-btn");
   const layersBtn = modes.querySelector("#layers-btn");
   const settingsBtn = modes.querySelector("#settings-btn");
+  const floodBtn = modes.querySelector("#flood-btn");
+  const rainfallBtn = modes.querySelector("#rainfall-btn");
 
   const clearRiverMeasure = () => {
     document.dispatchEvent(new CustomEvent("river-measure-clear"));
@@ -100,6 +117,15 @@ export function mountNavigationControls(root, {
     if (state.cinematicActive) return;
     onSiltToggle?.();
   });
+  hotspotBtn.addEventListener("click", () => {
+    if (state.cinematicActive) return;
+    onPollutionHotspotToggle?.();
+  });
+  document.addEventListener("mithi-pollution-hotspot-toggle", (e) => {
+    const on = !!e.detail?.open;
+    hotspotBtn.classList.toggle("active", on);
+    hotspotBtn.setAttribute("aria-pressed", String(on));
+  });
   layersBtn.addEventListener("click", () => {
     if (state.cinematicActive) return;
     clearRiverMeasure();
@@ -109,6 +135,16 @@ export function mountNavigationControls(root, {
     if (state.cinematicActive) return;
     clearRiverMeasure();
     onSettingsToggle?.();
+  });
+  floodBtn.addEventListener("click", () => {
+    if (state.cinematicActive) return;
+    clearRiverMeasure();
+    onFloodToggle?.();
+  });
+  rainfallBtn.addEventListener("click", () => {
+    if (state.cinematicActive) return;
+    clearRiverMeasure();
+    onRainfallToggle?.();
   });
   document.addEventListener("silt-analysis-ui-open", () => {
     siltBtn.classList.add("active");
@@ -139,14 +175,20 @@ export function mountNavigationControls(root, {
     settingsBtn.classList.toggle("active", !!open);
   }
 
+  function setFloodPressed(open) {
+    floodBtn.setAttribute("aria-pressed", open ? "true" : "false");
+    floodBtn.classList.toggle("active", !!open);
+  }
+
+  function setRainfallPressed(open) {
+    rainfallBtn.setAttribute("aria-pressed", open ? "true" : "false");
+    rainfallBtn.classList.toggle("active", !!open);
+  }
+
   function setDrainagePressed() {
     /* Drainage toolbar icon removed — Layers / Geology still control drainage. */
   }
 
-  function setFloodPressed() {
-    /* Flood button removed from this project. */
-  }
-
   syncActive();
-  return { wrap: modes, syncActive, setLayersPressed, setSettingsPressed, setDrainagePressed, setFloodPressed };
+  return { wrap: modes, syncActive, setLayersPressed, setSettingsPressed, setDrainagePressed, setFloodPressed, setRainfallPressed };
 }

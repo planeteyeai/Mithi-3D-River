@@ -1,0 +1,1463 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2" xmlns:kml="http://www.opengis.net/kml/2.2" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:ex="http://earth.google.com/kml/ext">
+<Document>
+	<ex:extension>base64;CooBCoEBCn8KAggBEnkKdwokCiAKAwjQDxoHCNLtZRD_ASEAAAAAAADwPykAAAAAAAAAABgAEg8KCAitgO8HEP8BEKAfGAAaGgoHCP___wcQQBIICK2A7wcQ_wEYoB8gACgAIgkIARIFCP___wcqFwgBEggI____BxD_ARkAAAAAAADwPyAAEgQIARAA</ex:extension>
+	<name>Mithi_river_joiningstream_ordered</name>
+	<description>Joining streams grouped by folder; lines numbered upstream (1st) -&gt; downstream (last); all lines digitised in the flow direction toward the Mithi River.</description>
+	<Folder id="08C7303A0E4385E497DE">
+		<name>00_Mithi_River_(OSM river)</name>
+		<Placemark id="1399D378974385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.16
+length_m: 363.9</description>
+			<Style>
+				<LineStyle>
+					<color>ff0000ff</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84162120000001,19.0505086,0 72.8410193,19.05035,0 72.84045209999999,19.050016,0 72.8401574,19.0496808,0 72.84004470000001,19.0492937,0 72.84002049999999,19.0488438,0 72.8400412,19.0480714,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="257BBA85374385E497DE">
+			<name>1st (only line)</name>
+			<description>OSM river line, kept as digitised
+source: drainage2.16
+length_m: 363.9
+direction: start(upstream) -&gt; end(downstream)
+full_id: w420108355
+osm_id: 420108355
+osm_type: way
+waterway: river
+name_mr: मिठी नदी
+name_en: Mithi River</description>
+			<Style>
+				<LineStyle>
+					<color>ff0000ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>00_Mithi_River_(OSM river)</value>
+				</Data>
+				<Data name="order">
+					<value>1st (only line)</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.16</value>
+				</Data>
+				<Data name="full_id">
+					<value>w420108355</value>
+				</Data>
+				<Data name="osm_id">
+					<value>420108355</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>river</value>
+				</Data>
+				<Data name="name_mr">
+					<value>मिठी नदी</value>
+				</Data>
+				<Data name="name_en">
+					<value>Mithi River</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84162120000001,19.0505086,0 72.8410193,19.05035,0 72.84045209999999,19.050016,0 72.8401574,19.0496808,0 72.84004470000001,19.0492937,0 72.84002049999999,19.0488438,0 72.8400412,19.0480714,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+	<Folder id="30F8C774474385E497DE">
+		<name>Stream_01_(1 line)</name>
+		<Placemark id="44061B2B1C4385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.48
+length_m: 434.7</description>
+			<Style>
+				<LineStyle>
+					<color>ff00a5ff</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8752040824758,19.0857322672457,0 72.87529414592289,19.0854725493981,0 72.8753423193947,19.0853929584448,0 72.87547008381971,19.0851688470762,0 72.87556224176571,19.0849614916978,0 72.875614604235,19.084858861258,0 72.8757256126699,19.0848106877863,0 72.8758596605912,19.08480440429,0 72.8759518185372,19.0847960262949,0 72.8760523544782,19.0846347498895,0 72.87621572538239,19.0842849685947,0 72.8764366950027,19.083851407349,0 72.8769404219573,19.0832199159694,0 72.8771153126047,19.0831434667642,0 72.87756906612751,19.0827423538862,0 72.8775818294794,19.0827309486859,0 72.8775864664215,19.0827294923547,0 72.8775871107254,19.082729363494,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="51673246D04385E497DE">
+			<name>1st (only line)</name>
+			<description>main flow line
+source: drainage2.48
+length_m: 434.7
+direction: start(upstream) -&gt; end(downstream)</description>
+			<Style>
+				<LineStyle>
+					<color>ff00a5ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_01_(1 line)</value>
+				</Data>
+				<Data name="order">
+					<value>1st (only line)</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.48</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8752040824758,19.0857322672457,0 72.87529414592289,19.0854725493981,0 72.8753423193947,19.0853929584448,0 72.87547008381971,19.0851688470762,0 72.87556224176571,19.0849614916978,0 72.875614604235,19.084858861258,0 72.8757256126699,19.0848106877863,0 72.8758596605912,19.08480440429,0 72.8759518185372,19.0847960262949,0 72.8760523544782,19.0846347498895,0 72.87621572538239,19.0842849685947,0 72.8764366950027,19.083851407349,0 72.8769404219573,19.0832199159694,0 72.8771153126047,19.0831434667642,0 72.87756906612751,19.0827423538862,0 72.8775818294794,19.0827309486859,0 72.8775864664215,19.0827294923547,0 72.8775871107254,19.082729363494,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+	<Folder id="63BC3BA13F4385E497DE">
+		<name>Stream_02_(1 line)</name>
+		<Placemark id="7DF8CAAD464385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.47
+length_m: 260.8</description>
+			<Style>
+				<LineStyle>
+					<color>ff00ff00</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8794208986472,19.0781698481758,0 72.87932865181889,19.0781408075076,0 72.87923128016681,19.0781100585649,0 72.8790297037642,19.0780793096221,0 72.8788725425011,19.0780793096221,0 72.8786043433892,19.0780605186015,0 72.87831052015819,19.0781493488806,0 72.8779022425292,19.0783799659514,0 72.87739659324809,19.0786703726331,0 72.8772278,19.0788773,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="8175507E934385E497DE">
+			<name>1st (only line)</name>
+			<description>main flow line
+source: drainage2.47
+length_m: 260.8
+direction: start(upstream) -&gt; end(downstream)</description>
+			<Style>
+				<LineStyle>
+					<color>ff00ff00</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_02_(1 line)</value>
+				</Data>
+				<Data name="order">
+					<value>1st (only line)</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.47</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8794208986472,19.0781698481758,0 72.87932865181889,19.0781408075076,0 72.87923128016681,19.0781100585649,0 72.8790297037642,19.0780793096221,0 72.8788725425011,19.0780793096221,0 72.8786043433892,19.0780605186015,0 72.87831052015819,19.0781493488806,0 72.8779022425292,19.0783799659514,0 72.87739659324809,19.0786703726331,0 72.8772278,19.0788773,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+	<Folder id="978CE4B9294385E497DE">
+		<name>Stream_03_(1 line)</name>
+		<Placemark id="A1CDB91CF54385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.53
+length_m: 148.9</description>
+			<Style>
+				<LineStyle>
+					<color>ffff0000</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8739964080483,19.0720346272004,0 72.87389288028091,19.0720640378619,0 72.8738832891576,19.0720667182055,0 72.87387369154681,19.0720694003042,0 72.8738627725656,19.0720734164941,0 72.87385458867629,19.0720761129243,0 72.8738451785878,19.0720814859543,0 72.8738370799143,19.0720868273358,0 72.8737344322671,19.072131477805,0 72.87335881320401,19.0722351675593,0 72.8733531111973,19.0722365856978,0 72.8733402646003,19.0722393986956,0 72.87333311657871,19.0722407678862,0 72.87332739009101,19.0722407597816,0 72.8731999128931,19.0722522114573,0 72.87319274311309,19.0722522333482,0 72.8731841386726,19.0722522596908,0 72.8731769679041,19.0722522816097,0 72.87316978633611,19.0722536779443,0 72.87316692109771,19.072253671755,0 72.87293847764209,19.0722612051313,0 72.8729283556417,19.0722626369992,0 72.8729254806355,19.0722626440117,0 72.8729111050006,19.0722626789093,0 72.8729024790846,19.0722626998924,0 72.87289241499251,19.0722627243268,0 72.8728823503548,19.0722627488025,0 72.8728765988815,19.0722627627858,0 72.8726203601601,19.0722884179037,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="BE1CF2381E4385E497DE">
+			<name>1st (only line)</name>
+			<description>main flow line
+source: drainage2.53
+length_m: 148.9
+direction: start(upstream) -&gt; end(downstream)</description>
+			<Style>
+				<LineStyle>
+					<color>ffff0000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_03_(1 line)</value>
+				</Data>
+				<Data name="order">
+					<value>1st (only line)</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.53</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8739964080483,19.0720346272004,0 72.87389288028091,19.0720640378619,0 72.8738832891576,19.0720667182055,0 72.87387369154681,19.0720694003042,0 72.8738627725656,19.0720734164941,0 72.87385458867629,19.0720761129243,0 72.8738451785878,19.0720814859543,0 72.8738370799143,19.0720868273358,0 72.8737344322671,19.072131477805,0 72.87335881320401,19.0722351675593,0 72.8733531111973,19.0722365856978,0 72.8733402646003,19.0722393986956,0 72.87333311657871,19.0722407678862,0 72.87332739009101,19.0722407597816,0 72.8731999128931,19.0722522114573,0 72.87319274311309,19.0722522333482,0 72.8731841386726,19.0722522596908,0 72.8731769679041,19.0722522816097,0 72.87316978633611,19.0722536779443,0 72.87316692109771,19.072253671755,0 72.87293847764209,19.0722612051313,0 72.8729283556417,19.0722626369992,0 72.8729254806355,19.0722626440117,0 72.8729111050006,19.0722626789093,0 72.8729024790846,19.0722626998924,0 72.87289241499251,19.0722627243268,0 72.8728823503548,19.0722627488025,0 72.8728765988815,19.0722627627858,0 72.8726203601601,19.0722884179037,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+	<Folder id="CA83AE03E74385E497DE">
+		<name>Stream_04_(1 line)</name>
+		<Placemark id="DB8CC2637E4385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.37
+length_m: 666.9</description>
+			<Style>
+				<LineStyle>
+					<color>ffff00ff</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8763395,19.0789818,0 72.8759663,19.0791682,0 72.874306,19.0799312,0 72.8734584,19.0802836,0 72.8706421,19.081622,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="E2DC2115954385E497DE">
+			<name>1st (only line)</name>
+			<description>main flow line
+source: drainage2.37
+length_m: 666.9
+direction: start(upstream) -&gt; end(downstream)
+full_id: w436370694
+osm_id: 436370694
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ffff00ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_04_(1 line)</value>
+				</Data>
+				<Data name="order">
+					<value>1st (only line)</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.37</value>
+				</Data>
+				<Data name="full_id">
+					<value>w436370694</value>
+				</Data>
+				<Data name="osm_id">
+					<value>436370694</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8763395,19.0789818,0 72.8759663,19.0791682,0 72.874306,19.0799312,0 72.8734584,19.0802836,0 72.8706421,19.081622,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+	<Folder id="F8BC9C000A4385E497DE">
+		<name>Stream_05_(1 line)</name>
+		<Placemark id="10CA956023E4385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.54
+length_m: 135.2</description>
+			<Style>
+				<LineStyle>
+					<color>ff00ffff</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8696835519968,19.0568395986343,0 72.869680115092,19.0568413682626,0 72.86967323747881,19.0568449097799,0 72.86960202511381,19.0568753427381,0 72.8695881637048,19.0568808325092,0 72.8695777015697,19.0568845110776,0 72.8695635778725,19.0568882215772,0 72.86955648353781,19.0568900644858,0 72.8695493848422,19.0568919085615,0 72.86939114793149,19.0569500340301,0 72.8693838411197,19.0569501611447,0 72.86938018669009,19.0569502248155,0 72.8693243055363,19.0569587181544,0 72.8693133430347,19.0569589580524,0 72.8693042013592,19.0569591581557,0 72.8692917194638,19.0569631282597,0 72.86928638583289,19.0569650959083,0 72.8691954501567,19.0569835533513,0 72.86918799157159,19.0569836492032,0 72.8691733497872,19.0569875783789,0 72.869164140659,19.0569895565352,0 72.86915666696621,19.0569896526815,0 72.869143705132,19.0569916796727,0 72.8691363444544,19.0569936360277,0 72.869125352098,19.0569975043996,0 72.86911610296811,19.0569994894274,0 72.8691089497156,19.0570051829497,0 72.8690995701088,19.0570053062444,0 72.86896941095389,19.0570409333073,0 72.8689486960312,19.0570449350615,0 72.86893551817219,19.0570470588588,0 72.868924393851,19.0570512749173,0 72.86891504375841,19.0570534955232,0 72.8689000914943,19.0570578360274,0 72.86889070615101,19.0570600655351,0 72.8688778277867,19.0570702300747,0 72.8687326453974,19.0570994828202,0 72.8687191493546,19.0571014590339,0 72.8686960098962,19.0571072320823,0 72.86866893813669,19.0571090053108,0 72.8686592739207,19.0571108327817,0 72.86865347071409,19.0571124893177,0 72.8686399348519,19.057115724714,0 72.86863220456731,19.057117303231,0 72.8686167555235,19.0571204578289,0 72.8685110372386,19.0571525868945,0 72.868459807363,19.0571808862303,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="11C2A268AA44385E497DE">
+			<name>1st (only line)</name>
+			<description>main flow line
+source: drainage2.54
+length_m: 135.2
+direction: start(upstream) -&gt; end(downstream)</description>
+			<Style>
+				<LineStyle>
+					<color>ff00ffff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_05_(1 line)</value>
+				</Data>
+				<Data name="order">
+					<value>1st (only line)</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.54</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8696835519968,19.0568395986343,0 72.869680115092,19.0568413682626,0 72.86967323747881,19.0568449097799,0 72.86960202511381,19.0568753427381,0 72.8695881637048,19.0568808325092,0 72.8695777015697,19.0568845110776,0 72.8695635778725,19.0568882215772,0 72.86955648353781,19.0568900644858,0 72.8695493848422,19.0568919085615,0 72.86939114793149,19.0569500340301,0 72.8693838411197,19.0569501611447,0 72.86938018669009,19.0569502248155,0 72.8693243055363,19.0569587181544,0 72.8693133430347,19.0569589580524,0 72.8693042013592,19.0569591581557,0 72.8692917194638,19.0569631282597,0 72.86928638583289,19.0569650959083,0 72.8691954501567,19.0569835533513,0 72.86918799157159,19.0569836492032,0 72.8691733497872,19.0569875783789,0 72.869164140659,19.0569895565352,0 72.86915666696621,19.0569896526815,0 72.869143705132,19.0569916796727,0 72.8691363444544,19.0569936360277,0 72.869125352098,19.0569975043996,0 72.86911610296811,19.0569994894274,0 72.8691089497156,19.0570051829497,0 72.8690995701088,19.0570053062444,0 72.86896941095389,19.0570409333073,0 72.8689486960312,19.0570449350615,0 72.86893551817219,19.0570470588588,0 72.868924393851,19.0570512749173,0 72.86891504375841,19.0570534955232,0 72.8689000914943,19.0570578360274,0 72.86889070615101,19.0570600655351,0 72.8688778277867,19.0570702300747,0 72.8687326453974,19.0570994828202,0 72.8687191493546,19.0571014590339,0 72.8686960098962,19.0571072320823,0 72.86866893813669,19.0571090053108,0 72.8686592739207,19.0571108327817,0 72.86865347071409,19.0571124893177,0 72.8686399348519,19.057115724714,0 72.86863220456731,19.057117303231,0 72.8686167555235,19.0571204578289,0 72.8685110372386,19.0571525868945,0 72.868459807363,19.0571808862303,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+	<Folder id="12A25D47AF74385E497DE">
+		<name>Stream_06_(1 line)</name>
+		<Placemark id="136433EF6674385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.2
+length_m: 1268.7</description>
+			<Style>
+				<LineStyle>
+					<color>ff80ff00</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8525365176592,19.0672474861857,0 72.85307589999999,19.0662225,0 72.8541352,19.0653553,0 72.857573,19.0595016,0 72.8575945,19.058883,0 72.857219,19.0582543,0 72.857101,19.0573112,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="142BFA5986D4385E497DE">
+			<name>1st (only line)</name>
+			<description>main flow line
+source: drainage2.2
+length_m: 1268.7
+direction: start(upstream) -&gt; end(downstream)
+full_id: w49055889
+osm_id: 49055889
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff80ff00</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_06_(1 line)</value>
+				</Data>
+				<Data name="order">
+					<value>1st (only line)</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.2</value>
+				</Data>
+				<Data name="full_id">
+					<value>w49055889</value>
+				</Data>
+				<Data name="osm_id">
+					<value>49055889</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8525365176592,19.0672474861857,0 72.85307589999999,19.0662225,0 72.8541352,19.0653553,0 72.857573,19.0595016,0 72.8575945,19.058883,0 72.857219,19.0582543,0 72.857101,19.0573112,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+	<Folder id="153B4C10A3D4385E497DE">
+		<name>Stream_07_(7 lines)</name>
+		<Placemark id="16DB73491EC4385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.8, drainage2.11, drainage2.7, drainage2.26, drainage2.28
+length_m: 3303.8</description>
+			<Style>
+				<LineStyle>
+					<color>ffff8000</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8622129635349,19.0470368590392,0 72.86447819999999,19.0504296,0 72.8648852,19.0510036,0 72.8662478,19.0530365,0 72.866523,19.053511,0 72.8666394,19.0538742,0 72.8666992,19.0543946,0 72.8663169,19.0544797,0 72.86475590000001,19.0542271,0 72.86314900000001,19.0539468,0 72.85869479999999,19.0529645,0 72.85809140000001,19.0528783,0 72.8577816,19.052891,0 72.8571005,19.052929,0 72.8558792,19.0531681,0 72.8553505,19.0530904,0 72.8549191,19.0529367,0 72.8547428,19.0526774,0 72.8546594,19.0524458,0 72.8545424,19.0523348,0 72.8537171,19.0520746,0 72.8534646,19.0520053,0 72.8532345,19.0519941,0 72.852808,19.0520206,0 72.8522734,19.0521085,0 72.852135,19.0521404,0 72.8518102,19.0522152,0 72.8519744,19.05204,0 72.8521178,19.051924,0 72.85228069999999,19.051334,0 72.85235779999999,19.0510775,0 72.85247870000001,19.0507805,0 72.8525281,19.0507142,0 72.8525975,19.0506006,0 72.8527862,19.0503208,0 72.85308449999999,19.0499911,0 72.8535019,19.0493784,0 72.8538765,19.0488823,0 72.85373250000001,19.0488196,0 72.85361469999999,19.04876,0 72.8534968,19.0486263,0 72.853132,19.0483575,0 72.85251510000001,19.0478885,0 72.85239249999999,19.0477756,0 72.8522064,19.0474928,0 72.8520462,19.0474143,0 72.8519099,19.0474005,0 72.85179979999999,19.0474354,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="17898BB5D294385E497DE">
+			<name>1st</name>
+			<description>main flow line
+source: drainage2.8
+length_m: 787.7
+direction: start(upstream) -&gt; end(downstream)
+full_id: w219943423
+osm_id: 219943423
+osm_type: way
+waterway: drain
+tunnel: yes
+layer: -1</description>
+			<Style>
+				<LineStyle>
+					<color>ffff8000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_07_(7 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>1st</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.8</value>
+				</Data>
+				<Data name="full_id">
+					<value>w219943423</value>
+				</Data>
+				<Data name="osm_id">
+					<value>219943423</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+				<Data name="tunnel">
+					<value>yes</value>
+				</Data>
+				<Data name="layer">
+					<value>-1</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8622129635349,19.0470368590392,0 72.86447819999999,19.0504296,0 72.8648852,19.0510036,0 72.8662478,19.0530365,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="1854025C8E14385E497DE">
+			<name>2nd</name>
+			<description>main flow line
+source: drainage2.11
+length_m: 159.8
+direction: start(upstream) -&gt; end(downstream)
+full_id: w257412667
+osm_id: 257412667
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ffff8000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_07_(7 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>2nd</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.11</value>
+				</Data>
+				<Data name="full_id">
+					<value>w257412667</value>
+				</Data>
+				<Data name="osm_id">
+					<value>257412667</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8662478,19.0530365,0 72.866523,19.053511,0 72.8666394,19.0538742,0 72.8666992,19.0543946,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="190BEE02C144385E497DE">
+			<name>3rd</name>
+			<description>main flow line
+source: drainage2.7
+length_m: 1639.7
+direction: start(upstream) -&gt; end(downstream)
+full_id: w219943420
+osm_id: 219943420
+osm_type: way
+waterway: stream</description>
+			<Style>
+				<LineStyle>
+					<color>ffff8000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_07_(7 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>3rd</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.7</value>
+				</Data>
+				<Data name="full_id">
+					<value>w219943420</value>
+				</Data>
+				<Data name="osm_id">
+					<value>219943420</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>stream</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8666992,19.0543946,0 72.8663169,19.0544797,0 72.86475590000001,19.0542271,0 72.86314900000001,19.0539468,0 72.85869479999999,19.0529645,0 72.85809140000001,19.0528783,0 72.8577816,19.052891,0 72.8571005,19.052929,0 72.8558792,19.0531681,0 72.8553505,19.0530904,0 72.8549191,19.0529367,0 72.8547428,19.0526774,0 72.8546594,19.0524458,0 72.8545424,19.0523348,0 72.8537171,19.0520746,0 72.8534646,19.0520053,0 72.8532345,19.0519941,0 72.852808,19.0520206,0 72.8522734,19.0521085,0 72.852135,19.0521404,0 72.8518102,19.0522152,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="1A5145074034385E497DE">
+			<name>4th</name>
+			<description>main flow line
+source: drainage2.26
+length_m: 434.6
+direction: start(upstream) -&gt; end(downstream)
+full_id: w420108373
+osm_id: 420108373
+osm_type: way
+waterway: stream</description>
+			<Style>
+				<LineStyle>
+					<color>ffff8000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_07_(7 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>4th</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.26</value>
+				</Data>
+				<Data name="full_id">
+					<value>w420108373</value>
+				</Data>
+				<Data name="osm_id">
+					<value>420108373</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>stream</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8518102,19.0522152,0 72.8519744,19.05204,0 72.8521178,19.051924,0 72.85228069999999,19.051334,0 72.85235779999999,19.0510775,0 72.85247870000001,19.0507805,0 72.8525281,19.0507142,0 72.8525975,19.0506006,0 72.8527862,19.0503208,0 72.85308449999999,19.0499911,0 72.8535019,19.0493784,0 72.8538765,19.0488823,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="1B55B2BCC444385E497DE">
+			<name>last</name>
+			<description>main flow line
+source: drainage2.28
+length_m: 282.1
+direction: start(upstream) -&gt; end(downstream)
+full_id: w420108376
+osm_id: 420108376
+osm_type: way
+waterway: stream</description>
+			<Style>
+				<LineStyle>
+					<color>ffff8000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_07_(7 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>last</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.28</value>
+				</Data>
+				<Data name="full_id">
+					<value>w420108376</value>
+				</Data>
+				<Data name="osm_id">
+					<value>420108376</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>stream</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8538765,19.0488823,0 72.85373250000001,19.0488196,0 72.85361469999999,19.04876,0 72.8534968,19.0486263,0 72.853132,19.0483575,0 72.85251510000001,19.0478885,0 72.85239249999999,19.0477756,0 72.8522064,19.0474928,0 72.8520462,19.0474143,0 72.8519099,19.0474005,0 72.85179979999999,19.0474354,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="1CF1B0B99D14385E497DE">
+			<name>Branch-1</name>
+			<description>joins main line at 4th/last
+source: drainage2.18
+length_m: 728.7
+direction: start(upstream) -&gt; end(downstream)
+full_id: w420108362
+osm_id: 420108362
+osm_type: way
+waterway: stream</description>
+			<Style>
+				<LineStyle>
+					<color>ffff8000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_07_(7 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>Branch-1</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.18</value>
+				</Data>
+				<Data name="full_id">
+					<value>w420108362</value>
+				</Data>
+				<Data name="osm_id">
+					<value>420108362</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>stream</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.85809140000001,19.0528783,0 72.85767559999999,19.0524597,0 72.8572545,19.0521301,0 72.85655920000001,19.0518934,0 72.8562889,19.0517206,0 72.8560234,19.051367,0 72.85570420000001,19.0508472,0 72.85571160000001,19.0507601,0 72.8559664,19.0505902,0 72.8561193,19.0504508,0 72.8561682,19.0502337,0 72.85605289999999,19.0499903,0 72.8558196,19.0497875,0 72.8555192,19.0496594,0 72.8550659,19.0495048,0 72.8548921,19.0493983,0 72.8542005,19.0489823,0 72.8540732,19.0489449,0 72.853977,19.0489093,0 72.8538765,19.0488823,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="1D54B3CF2964385E497DE">
+			<name>Branch-2</name>
+			<description>tributary, joins Branch-1 (T-junction)
+source: drainage2.55
+length_m: 116.8
+direction: start(upstream) -&gt; end(downstream)</description>
+			<Style>
+				<LineStyle>
+					<color>ffff8000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_07_(7 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>Branch-2</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.55</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8567350110341,19.0491446171289,0 72.8565292199096,19.0493041482304,0 72.8565241194279,19.0493094307855,0 72.8563792156876,19.049426885327,0 72.85637264151509,19.0494304935626,0 72.8561949310872,19.0495981289668,0 72.85619146190361,19.0496027837293,0 72.8560546149361,19.0497658993553,0 72.8559281650171,19.0498642530046,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+	<Folder id="1EC7E31A4674385E497DE">
+		<name>Stream_08_(1 line)</name>
+		<Placemark id="1F41DFA2E234385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.56
+length_m: 472.0</description>
+			<Style>
+				<LineStyle>
+					<color>ff8000ff</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84659470075781,19.0429859750313,0 72.84655452332321,19.0431571123042,0 72.8465494734167,19.0431793827115,0 72.8465497992547,19.0431905349836,0 72.8463978325304,19.0435842293181,0 72.8462091725668,19.0440772908121,0 72.84584232232319,19.0449671133794,0 72.8458295135118,19.0449912338354,0 72.8458167010931,19.0450395395607,0 72.845778266189,19.0450998288921,0 72.8452908271873,19.0455821346141,0 72.84527794925791,19.0456062554357,0 72.84522652240641,19.0456544695828,0 72.84520077441969,19.0456906607203,0 72.8448018361763,19.0462837277329,0 72.8445068783042,19.0466964054339,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="20E509BBD964385E497DE">
+			<name>1st (only line)</name>
+			<description>main flow line
+source: drainage2.56
+length_m: 472.0
+direction: start(upstream) -&gt; end(downstream)</description>
+			<Style>
+				<LineStyle>
+					<color>ff8000ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_08_(1 line)</value>
+				</Data>
+				<Data name="order">
+					<value>1st (only line)</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.56</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84659470075781,19.0429859750313,0 72.84655452332321,19.0431571123042,0 72.8465494734167,19.0431793827115,0 72.8465497992547,19.0431905349836,0 72.8463978325304,19.0435842293181,0 72.8462091725668,19.0440772908121,0 72.84584232232319,19.0449671133794,0 72.8458295135118,19.0449912338354,0 72.8458167010931,19.0450395395607,0 72.845778266189,19.0450998288921,0 72.8452908271873,19.0455821346141,0 72.84527794925791,19.0456062554357,0 72.84522652240641,19.0456544695828,0 72.84520077441969,19.0456906607203,0 72.8448018361763,19.0462837277329,0 72.8445068783042,19.0466964054339,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+	<Folder id="21A3749917D4385E497DE">
+		<name>Stream_09_(8 lines)</name>
+		<Placemark id="22AC05C45F04385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.31, drainage2.42, drainage2.41, drainage2.44, drainage2.43, drainage2.9
+length_m: 817.7</description>
+			<Style>
+				<LineStyle>
+					<color>ff0080ff</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84157536595031,19.0578852117706,0 72.8415837,19.0573847,0 72.8415542,19.0569436,0 72.84156470000001,19.0564935,0 72.8415691,19.0564222,0 72.8416374,19.0558737,0 72.8417956,19.0557926,0 72.84195920000001,19.055425,0 72.8422355,19.0546543,0 72.8423246,19.0542246,0 72.8423928,19.0537252,0 72.84279309999999,19.0526921,0 72.8429338,19.0524572,0 72.8431911,19.0523574,0 72.8442819,19.0527586,0 72.844471,19.0527981,0 72.8445418,19.0526999,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="23F5137F1044385E497DE">
+			<name>1st</name>
+			<description>main flow line
+source: drainage2.31
+length_m: 55.4
+direction: start(upstream) -&gt; end(downstream)
+full_id: w434887994
+osm_id: 434887994
+osm_type: way
+waterway: drain
+tunnel: yes</description>
+			<Style>
+				<LineStyle>
+					<color>ff0080ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_09_(8 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>1st</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.31</value>
+				</Data>
+				<Data name="full_id">
+					<value>w434887994</value>
+				</Data>
+				<Data name="osm_id">
+					<value>434887994</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+				<Data name="tunnel">
+					<value>yes</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84157536595031,19.0578852117706,0 72.8415837,19.0573847,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="2437C89E5B54385E497DE">
+			<name>2nd</name>
+			<description>main flow line
+source: drainage2.42
+length_m: 98.7
+direction: start(upstream) -&gt; end(downstream)
+full_id: w786167566
+osm_id: 786167566
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff0080ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_09_(8 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>2nd</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.42</value>
+				</Data>
+				<Data name="full_id">
+					<value>w786167566</value>
+				</Data>
+				<Data name="osm_id">
+					<value>786167566</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8415837,19.0573847,0 72.8415542,19.0569436,0 72.84156470000001,19.0564935,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="2542D99EE7E4385E497DE">
+			<name>3rd</name>
+			<description>main flow line
+source: drainage2.41
+length_m: 7.9
+direction: start(upstream) -&gt; end(downstream)
+full_id: w786167565
+osm_id: 786167565
+osm_type: way
+waterway: drain
+tunnel: culvert
+layer: -1</description>
+			<Style>
+				<LineStyle>
+					<color>ff0080ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_09_(8 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>3rd</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.41</value>
+				</Data>
+				<Data name="full_id">
+					<value>w786167565</value>
+				</Data>
+				<Data name="osm_id">
+					<value>786167565</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+				<Data name="tunnel">
+					<value>culvert</value>
+				</Data>
+				<Data name="layer">
+					<value>-1</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84156470000001,19.0564935,0 72.8415691,19.0564222,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="26D2A309D364385E497DE">
+			<name>4th</name>
+			<description>main flow line
+source: drainage2.44
+length_m: 214.2
+direction: start(upstream) -&gt; end(downstream)
+full_id: w1170043415
+osm_id: 1170043415
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff0080ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_09_(8 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>4th</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.44</value>
+				</Data>
+				<Data name="full_id">
+					<value>w1170043415</value>
+				</Data>
+				<Data name="osm_id">
+					<value>1170043415</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8415691,19.0564222,0 72.8416374,19.0558737,0 72.8417956,19.0557926,0 72.84195920000001,19.055425,0 72.8422355,19.0546543,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="27F318BF36F4385E497DE">
+			<name>5th</name>
+			<description>main flow line
+source: drainage2.43
+length_m: 48.4
+direction: start(upstream) -&gt; end(downstream)
+full_id: w1170043414
+osm_id: 1170043414
+osm_type: way
+waterway: drain
+tunnel: culvert</description>
+			<Style>
+				<LineStyle>
+					<color>ff0080ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_09_(8 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>5th</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.43</value>
+				</Data>
+				<Data name="full_id">
+					<value>w1170043414</value>
+				</Data>
+				<Data name="osm_id">
+					<value>1170043414</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+				<Data name="tunnel">
+					<value>culvert</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8422355,19.0546543,0 72.8423246,19.0542246,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="28BFA1F308D4385E497DE">
+			<name>last</name>
+			<description>main flow line
+source: drainage2.9
+length_m: 393.2
+direction: start(upstream) -&gt; end(downstream)
+full_id: w235500048
+osm_id: 235500048
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff0080ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_09_(8 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>last</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.9</value>
+				</Data>
+				<Data name="full_id">
+					<value>w235500048</value>
+				</Data>
+				<Data name="osm_id">
+					<value>235500048</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8423246,19.0542246,0 72.8423928,19.0537252,0 72.84279309999999,19.0526921,0 72.8429338,19.0524572,0 72.8431911,19.0523574,0 72.8442819,19.0527586,0 72.844471,19.0527981,0 72.8445418,19.0526999,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="299DFBB29FE4385E497DE">
+			<name>Branch-1</name>
+			<description>joins main line at junction
+source: drainage2.39
+length_m: 64.7
+direction: start(upstream) -&gt; end(downstream)
+full_id: w786149540
+osm_id: 786149540
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff0080ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_09_(8 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>Branch-1</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.39</value>
+				</Data>
+				<Data name="full_id">
+					<value>w786149540</value>
+				</Data>
+				<Data name="osm_id">
+					<value>786149540</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84342460000001,19.0558352,0 72.8435897,19.0552714,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="2ACA9166D764385E497DE">
+			<name>Branch-2</name>
+			<description>joins main line at last
+source: drainage2.40
+length_m: 274.4
+direction: start(upstream) -&gt; end(downstream)
+full_id: w786149541
+osm_id: 786149541
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff0080ff</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_09_(8 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>Branch-2</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.40</value>
+				</Data>
+				<Data name="full_id">
+					<value>w786149541</value>
+				</Data>
+				<Data name="osm_id">
+					<value>786149541</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.843631,19.0551413,0 72.8439982,19.0538707,0 72.8441741,19.0534279,0 72.844471,19.0527981,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+	<Folder id="2B87BE6AD914385E497DE">
+		<name>Stream_10_(5 lines)</name>
+		<Placemark id="2C23B831C4A4385E497DE">
+			<name>MERGED (1st to last)</name>
+			<description>Single merged line, upstream -&gt; downstream
+lines: drainage2.25, drainage2.19, drainage2.21, drainage2.27
+length_m: 1788.7</description>
+			<Style>
+				<LineStyle>
+					<color>ff808000</color>
+					<width>5</width>
+				</LineStyle>
+			</Style>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84759889999999,19.0516978,0 72.84787230000001,19.0514386,0 72.8484066,19.0507496,0 72.84880769999999,19.0503232,0 72.8506677,19.0478137,0 72.85041289999999,19.0467084,0 72.8485031,19.0462976,0 72.84806140000001,19.0461603,0 72.8476354,19.0461661,0 72.8469676,19.046052,0 72.84643920000001,19.0459759,0 72.8461978,19.0460216,0 72.84586520000001,19.0461407,0 72.84552189999999,19.0463207,0 72.84539580000001,19.0464298,0 72.8436933,19.0506886,0 72.84368910000001,19.0508198,0 72.84375919999999,19.0513328,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="2DA44B5C2574385E497DE">
+			<name>1st</name>
+			<description>main flow line
+source: drainage2.25
+length_m: 538.1
+direction: start(upstream) -&gt; end(downstream)
+full_id: w420108372
+osm_id: 420108372
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff808000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_10_(5 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>1st</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.25</value>
+				</Data>
+				<Data name="full_id">
+					<value>w420108372</value>
+				</Data>
+				<Data name="osm_id">
+					<value>420108372</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84759889999999,19.0516978,0 72.84787230000001,19.0514386,0 72.8484066,19.0507496,0 72.84880769999999,19.0503232,0 72.8506677,19.0478137,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="2E5EAF948C64385E497DE">
+			<name>2nd</name>
+			<description>main flow line
+source: drainage2.19
+length_m: 125.1
+direction: start(upstream) -&gt; end(downstream)
+full_id: w420108363
+osm_id: 420108363
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff808000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_10_(5 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>2nd</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.19</value>
+				</Data>
+				<Data name="full_id">
+					<value>w420108363</value>
+				</Data>
+				<Data name="osm_id">
+					<value>420108363</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.8506677,19.0478137,0 72.85041289999999,19.0467084,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="2FAEF61CAED4385E497DE">
+			<name>3rd</name>
+			<description>main flow line
+source: drainage2.21
+length_m: 254.9
+direction: start(upstream) -&gt; end(downstream)
+full_id: w420108367
+osm_id: 420108367
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff808000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_10_(5 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>3rd</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.21</value>
+				</Data>
+				<Data name="full_id">
+					<value>w420108367</value>
+				</Data>
+				<Data name="osm_id">
+					<value>420108367</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.85041289999999,19.0467084,0 72.8485031,19.0462976,0 72.84806140000001,19.0461603,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="30F6A5CB3ED4385E497DE">
+			<name>last</name>
+			<description>main flow line
+source: drainage2.27
+length_m: 870.5
+direction: start(upstream) -&gt; end(downstream)
+full_id: w420108375
+osm_id: 420108375
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff808000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_10_(5 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>last</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.27</value>
+				</Data>
+				<Data name="full_id">
+					<value>w420108375</value>
+				</Data>
+				<Data name="osm_id">
+					<value>420108375</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.84806140000001,19.0461603,0 72.8476354,19.0461661,0 72.8469676,19.046052,0 72.84643920000001,19.0459759,0 72.8461978,19.0460216,0 72.84586520000001,19.0461407,0 72.84552189999999,19.0463207,0 72.84539580000001,19.0464298,0 72.8436933,19.0506886,0 72.84368910000001,19.0508198,0 72.84375919999999,19.0513328,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+		<Placemark id="31A5347470F4385E497DE">
+			<name>Branch-1</name>
+			<description>joins main line at 3rd/last
+source: drainage2.34
+length_m: 739.3
+direction: start(upstream) -&gt; end(downstream)
+full_id: w434908168
+osm_id: 434908168
+osm_type: way
+waterway: drain</description>
+			<Style>
+				<LineStyle>
+					<color>ff808000</color>
+					<width>3</width>
+				</LineStyle>
+			</Style>
+			<ExtendedData>
+				<Data name="stream">
+					<value>Stream_10_(5 lines)</value>
+				</Data>
+				<Data name="order">
+					<value>Branch-1</value>
+				</Data>
+				<Data name="src_id">
+					<value>drainage2.34</value>
+				</Data>
+				<Data name="full_id">
+					<value>w434908168</value>
+				</Data>
+				<Data name="osm_id">
+					<value>434908168</value>
+				</Data>
+				<Data name="osm_type">
+					<value>way</value>
+				</Data>
+				<Data name="waterway">
+					<value>drain</value>
+				</Data>
+			</ExtendedData>
+			<LineString>
+				<tessellate>1</tessellate>
+				<coordinates>
+					72.85090152219161,19.0402635764433,0 72.850881,19.040314,0 72.8500092,19.041293,0 72.8491561,19.0421899,0 72.84882899999999,19.0426971,0 72.84866049999999,19.0431751,0 72.8485582,19.0436764,0 72.8480742,19.0460361,0 72.84806140000001,19.0461603,0 
+				</coordinates>
+			</LineString>
+		</Placemark>
+	</Folder>
+</Document>
+</kml>

@@ -1,0 +1,20 @@
+{
+  "id": "2026-07",
+  "year": 2026,
+  "month": 7,
+  "name": "Silt Classification — July 2026",
+  "bounds": {
+    "north": 19.08782672,
+    "south": 19.04514933,
+    "east": 72.87929619,
+    "west": 72.83456075
+  },
+  "source": "July_class.kml",
+  "kind": "classification",
+  "values": [
+    160,
+    105,
+    55
+  ],
+  "sourceScaleMax": 184
+}

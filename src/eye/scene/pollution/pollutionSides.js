@@ -1,18 +1,19 @@
 /**
- * Six named pollution corridor sides (west → east).
+ * Six named Mithi River pollution corridor sides (upstream → downstream).
  * Every garbage KML site is assigned to the nearest side so arrow
  * navigation covers the full set.
  */
 export const POLLUTION_KEY_SIDES = [
-  { id: "sangam", index: 1, name: "Sangam side", lon: 73.8598, lat: 18.5316 },
-  { id: "sangamwadi", index: 2, name: "Sangamwadi side", lon: 73.8620, lat: 18.5345 },
-  { id: "bund_garden", index: 3, name: "Bund Garden side", lon: 73.8831, lat: 18.5430 },
-  { id: "mundhwa", index: 4, name: "Mundhwa side", lon: 73.9398, lat: 18.5366 },
-  { id: "kharadi", index: 5, name: "Kharadi side", lon: 73.9493, lat: 18.5455 },
-  { id: "manjari", index: 6, name: "Manjari side", lon: 73.9831, lat: 18.5298 },
+  // Mithi River reaches, upstream -> downstream (points sampled from the Mithi chainage KML).
+  { id: "kalina", index: 1, name: "Kalina side", lon: 72.8789, lat: 19.0877 },
+  { id: "kurla", index: 2, name: "Kurla side", lon: 72.8718, lat: 19.0744 },
+  { id: "bkc", index: 3, name: "Bandra Kurla Complex side", lon: 72.8718, lat: 19.0639 },
+  { id: "dharavi", index: 4, name: "Dharavi side", lon: 72.8653, lat: 19.0555 },
+  { id: "mahim_creek", index: 5, name: "Mahim Creek side", lon: 72.8451, lat: 19.0517 },
+  { id: "mahim_bay", index: 6, name: "Mahim Bay side", lon: 72.8356, lat: 19.0486 },
 ];
 
-/** Squared lon/lat distance — fine for local Pune AOI ranking. */
+/** Squared lon/lat distance — fine for the local Mithi AOI ranking. */
 export function nearestPollutionSide(lon, lat, sides = POLLUTION_KEY_SIDES) {
   let best = sides[0];
   let bestD = Infinity;

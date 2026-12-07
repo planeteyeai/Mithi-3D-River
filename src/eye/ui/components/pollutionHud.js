@@ -1,4 +1,4 @@
-import { Atom, Fish, Hexagon } from "lucide";
+import { Atom, Cloud, Fish, Hexagon, Trash2 } from "lucide";
 import { lucideHtml } from "../icons.js";
 
 /**
@@ -22,11 +22,25 @@ export const POLLUTION_OPTIONS = [
     layerId: "pollution_nitrogen",
   },
   {
+    id: "foam",
+    tip: "River Foam",
+    icon: Cloud,
+    tone: "poll-tone-foam",
+    layerId: "pollution_foam",
+  },
+  {
     id: "bod_cod",
     tip: "BOD–COD",
     icon: Hexagon,
     tone: "poll-tone-bod",
     layerId: "bod_cod",
+  },
+  {
+    id: "garbage",
+    tip: "Garbage locations",
+    icon: Trash2,
+    tone: "poll-tone-garbage",
+    layerId: "pollution",
   },
 ];
 

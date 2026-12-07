@@ -39,6 +39,7 @@ export const state = {
   showWaterDebug: false,
   /** Metres above normal river surface (SURFACE_Y) — illustrative bathtub only. */
   floodRiseM: 0,
+  liveStageRiseM: 0,
   /** Saved bathtub stage while MODE A (API flood) is active. */
   savedFloodRiseM: null,
   /**
@@ -49,6 +50,8 @@ export const state = {
   floodMode: "illustrative",
   /** Top Flood Simulation toolbar visibility (toggled from Flood map control). */
   showFloodBar: false,
+  /** Rainfall scenario panel visibility. */
+  showRainfallBar: false,
   /** JalNetra API flood simulation state (MODE A). */
   apiFlood: {
     status: "idle", // idle|loading|running|ready|complete|empty|error

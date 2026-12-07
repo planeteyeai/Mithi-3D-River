@@ -4,6 +4,7 @@ import {
   FlaskConical,
   Sprout,
   Sun,
+  Activity,
 } from "lucide";
 import { lucideHtml } from "../icons.js";
 import { mountGeologyWorkspace } from "./geologyWorkspace.js";
@@ -39,7 +40,7 @@ const HYDROLOGY_CATEGORIES = [
 
 /** Icon-only transparent toolbar — independent analytics buttons. */
 const NAV_ITEMS = [
-  // Digital Twin button hidden from front-end (ops still available via code paths).
+  { icon: Activity, tip: "3D Digital Twin", name: "Digital Twin", type: "digital_twin", tone: "dt-mode-toggle", badge: null },
   { icon: Mountain, tip: "Geology", name: "Geology", type: "vehicle", tone: "tone-mountain", badge: null },
   { icon: Droplets, tip: "Water Quality", name: "Water Quality", type: "Water Quality", tone: "tone-droplet", badge: null },
   { icon: FlaskConical, tip: "Pollution", name: "Pollution", type: "Pollution", tone: "tone-drill", badge: null },
@@ -577,7 +578,7 @@ export function mountAnalyticsControls(root, dataset) {
   function isPollutionRasterLegend(leg) {
     if (!leg || leg.type !== "classes") return false;
     const id = String(leg.layerId || "");
-    return id === "pollution_eutrophication" || id === "pollution_nitrogen";
+    return id === "pollution_eutrophication" || id === "pollution_nitrogen" || id === "pollution_foam";
   }
 
   function isPollutionThemeLegend(leg) {

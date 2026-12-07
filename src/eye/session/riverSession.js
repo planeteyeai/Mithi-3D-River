@@ -18,6 +18,8 @@ const session = {
   pending: {},
   /** endpointId → "YYYY-MM|YYYY-MM|…" so same silt dates skip refetch */
   siltDateFingerprints: {},
+  /** endpointId -> local ISO timestamp for the last successfully cached body */
+  resultCachedAt: {},
 };
 
 export function getRiverSession() {
@@ -40,6 +42,7 @@ export function bindRiverSession(next) {
     errors: next.errors || {},
     pending: next.pending || {},
     siltDateFingerprints: next.siltDateFingerprints || {},
+    resultCachedAt: next.resultCachedAt || {},
   });
   window.__RIVER_SESSION__ = session;
   return session;
