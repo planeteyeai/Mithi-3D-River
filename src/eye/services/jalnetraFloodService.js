@@ -98,6 +98,44 @@ function storeSaveOverlay(aoiHash, date, overlayKml) {
   storeFetch(`/${aoiHash}/scene/${date}`, { ...storeJson({ overlayKml }), method: "PUT" }).catch(() => {});
 }
 
+/** Which dates already have their KML saved in the database. */
+async function storeStoredDates(aoiHash) {
+  const res = await storeFetch(`/${aoiHash}/scenes`);
+  const j = res ? await res.json().catch(() => null) : null;
+  return new Set((j?.items || []).filter((x) => x.has_overlay).map((x) => x.scene_date));
+}
+
+let archiving = null;
+/**
+ * JalNetra deletes generated flood KMLs after a while. While the ids in a fresh catalog are valid,
+ * download every scene once and keep it in the database so playback never depends on JalNetra again.
+ */
+function archiveCatalogScenes(catalog, aoiHash) {
+  if (storeDown || archiving || !catalog?.scenes?.length) return;
+  archiving = (async () => {
+    const have = await storeStoredDates(aoiHash);
+    const todo = catalog.scenes.filter((sc) => !have.has(sc.date)).reverse(); // newest first
+    let next = 0;
+    const worker = async () => {
+      while (next < todo.length && !storeDown) {
+        const sc = todo[next++];
+        try {
+          const kml = await downloadFloodWaterKml(sc.kml_download_url || sc.kml_id);
+          await storeFetch(`/${aoiHash}/scene/${sc.date}`, {
+            ...storeJson({ overlayKml: kml }),
+            method: "PUT",
+          });
+        } catch {
+          /* expired or transient — the next fresh catalog retries */
+        }
+      }
+    };
+    await Promise.all([worker(), worker()]);
+  })().finally(() => {
+    archiving = null;
+  });
+}
+
 const isDev = typeof import.meta !== "undefined" && !!import.meta.env?.DEV;
 
 /**
@@ -739,6 +777,7 @@ export async function fetchFloodCatalog({ force = false, onProgress } = {}) {
     }
     storeSaveCatalog(aoi.aoiHash, response);
     catalogMemory = buildCatalog(response, aoi.aoiHash, { fetchedAt, fromCache: false });
+    archiveCatalogScenes(catalogMemory, aoi.aoiHash);
     warmLatestScene(catalogMemory, aoi);
     debug("catalog", {
       scenes: catalogMemory.scenes.length,
@@ -768,7 +807,17 @@ async function loadSceneProduct(scene, aoi, onProgress) {
   let overlayKml = await storeLoadOverlay(aoi.aoiHash, scene.date);
   if (!overlayKml) {
     onProgress?.(`Downloading flood extent for ${scene.date}…`);
-    overlayKml = await downloadFloodWaterKml(scene.kml_download_url || scene.kml_id);
+    try {
+      overlayKml = await downloadFloodWaterKml(scene.kml_download_url || scene.kml_id);
+    } catch (err) {
+      if (err?.code !== "EXPIRED") throw err;
+      // Stale ids: re-run JalNetra once, then fetch the date with its fresh id (and archive the rest).
+      onProgress?.(`Refreshing flood products for ${scene.date}…`);
+      const fresh = await fetchFloodCatalog({ force: true });
+      const again = fresh.scenes.find((x) => x.date === scene.date);
+      if (!again) throw err;
+      overlayKml = await downloadFloodWaterKml(again.kml_download_url || again.kml_id);
+    }
     storeSaveOverlay(aoi.aoiHash, scene.date, overlayKml);
   }
   onProgress?.("Building visualization…");
