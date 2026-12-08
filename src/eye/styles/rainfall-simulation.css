@@ -505,9 +505,9 @@
   position: fixed;
   z-index: 28;
   left: 50%;
-  bottom: 76px;
+  bottom: 98px;
   transform: translateX(-50%);
-  width: min(1050px, calc(100vw - 32px));
+  width: min(880px, calc(100vw - 460px));
   min-height: 48px;
   display: flex;
   align-items: center;
@@ -593,7 +593,7 @@
   display: none !important;
 }
 #ui-root.gis-ui.rainfall-sim-open .rainfall-left-dock {
-  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 102px);
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 108px);
 }
 #ui-root.gis-ui.rainfall-sim-open .rainfall-left-dock .rainfall-panel {
   overflow-x: hidden;
@@ -612,9 +612,9 @@
     height: 96px;
   }
   .rainfall-timeline {
-    bottom: 72px;
-    left: calc(50% + 120px);
-    width: min(850px, calc(100vw - 360px));
+    bottom: 94px;
+    left: calc(50% + 140px);
+    width: min(760px, calc(100vw - 440px));
   }
 }
 

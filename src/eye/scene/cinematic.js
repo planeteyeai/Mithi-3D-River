@@ -681,13 +681,43 @@ export function createCameraSystem(canvas, dataset) {
    */
   function startDrainageFlight(toP, toL, opts = {}) {
     if (state.cinematicActive) return;
+    // Must be read BEFORE cameraMode is touched, otherwise 2D is never detected.
+    const was2D = isMap2D();
     state.playing = false;
-    state.visualMode = "landscape";
-    state.cameraMode = "orbit";
     // Cancel competing river/chainage/local flies
     localTransition = null;
     zoomTransition = null;
     orientTransition = null;
+
+    if (was2D) {
+      // Stay in the true top-down 2D view; just pan to the target.
+      if (!toP || !toL) return;
+      const height = Math.max(activeCamera.position.y, mapLookY + 400);
+      tmpP.set(toL.x, height, toL.z);
+      tmpL.set(toL.x, mapLookY, toL.z);
+      controls.enabled = false;
+      localTransition = {
+        fromP: activeCamera.position.clone(),
+        fromL: controls.target.clone(),
+        fromUp: activeCamera.up.clone().normalize(),
+        toP: tmpP.clone(),
+        toL: tmpL.clone(),
+        toUp: activeCamera.up.clone().normalize(),
+        fromZoom: orthoCamera.zoom,
+        toZoom: THREE.MathUtils.clamp(
+          Number.isFinite(opts.zoom2d) ? opts.zoom2d : 6,
+          controls.minZoom,
+          controls.maxZoom,
+        ),
+        t: 0,
+        dur: (opts.durMs ?? 900) / 1000,
+        releaseMode: "aerial",
+      };
+      return;
+    }
+
+    state.visualMode = "landscape";
+    state.cameraMode = "orbit";
 
     controls.minPolarAngle = 0;
     controls.maxPolarAngle = Math.PI * 0.495;
@@ -696,25 +726,6 @@ export function createCameraSystem(canvas, dataset) {
     controls.enabled = false;
 
     if (!toP || !toL) return;
-
-    if (isMap2D()) {
-      // 2D: pan only to drainage / garbage target
-      const height = Math.max(activeCamera.position.y, mapLookY + 400);
-      tmpP.set(toL.x, height, toL.z);
-      tmpL.set(toL.x, mapLookY, toL.z);
-      localTransition = {
-        fromP: activeCamera.position.clone(),
-        fromL: controls.target.clone(),
-        fromUp: activeCamera.up.clone().normalize(),
-        toP: tmpP.clone(),
-        toL: tmpL.clone(),
-        toUp: activeCamera.up.clone().normalize(),
-        t: 0,
-        dur: (opts.durMs ?? 900) / 1000,
-        releaseMode: "aerial",
-      };
-      return;
-    }
 
     if (activeCamera.isPerspectiveCamera && Number.isFinite(opts.fov)) {
       activeCamera.fov = opts.fov;

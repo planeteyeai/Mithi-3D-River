@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { SURFACE_Y } from "./river.js";
 
-/** Keep volume top well below the waving sheet — prevents z-fight “shake”. */
-const TOP_Y = SURFACE_Y - 1.15;
+/** Keep volume top just under the waving sheet (SURFACE_Y + 0.15) and below dry banks (SURFACE_Y + 0.25). */
+const TOP_Y = SURFACE_Y + 0.05;
 /** Bed floor of the water column — matches deepened DTM carve. */
-const DTM_FLOOR_Y = SURFACE_Y - 8.2;
+const DTM_FLOOR_Y = SURFACE_Y - 8.5;
 
 /**
  * Water column under the surface sheet so low-angle views see a filled channel
@@ -20,6 +20,8 @@ export function createWaterFill(_terrainMesh, river, _dataset, _landCover, _osmW
   if (!sAttr || !index) return null;
 
   const sPos = sAttr.array;
+  const aAttr = surfGeo?.attributes?.across;
+  const aArr = aAttr?.array;
   const bPos = bedGeo?.attributes?.position?.array;
   const idx = index.array;
   const n = sAttr.count;
@@ -27,25 +29,30 @@ export function createWaterFill(_terrainMesh, river, _dataset, _landCover, _osmW
 
   const pos = new Float32Array(n * 6);
   const col = new Float32Array(n * 6);
+  const baseTopY = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const x = sPos[i * 3];
     const z = sPos[i * 3 + 2];
+    const acrossV = aArr ? Number(aArr[i]) : 0.5;
+    const edgeDrop = Number.isFinite(acrossV) && acrossV < 0.12 ? (1 - acrossV / 0.12) * 0.3 : 0;
+    const topY = TOP_Y - edgeDrop;
+    baseTopY[i] = topY;
     let bed = bPos && bPos.length >= (i + 1) * 3 ? bPos[i * 3 + 1] : DTM_FLOOR_Y;
     if (!Number.isFinite(bed)) bed = DTM_FLOOR_Y;
     const bot = Math.min(bed - 0.2, DTM_FLOOR_Y);
     pos[i * 3] = x;
-    pos[i * 3 + 1] = TOP_Y;
+    pos[i * 3 + 1] = topY;
     pos[i * 3 + 2] = z;
     pos[(n + i) * 3] = x;
     pos[(n + i) * 3 + 1] = bot;
     pos[(n + i) * 3 + 2] = z;
-    // Cerulean surface → navy deep volume.
-    col[i * 3] = 0.31;
-    col[i * 3 + 1] = 0.78;
-    col[i * 3 + 2] = 0.92;
-    col[(n + i) * 3] = 0.04;
-    col[(n + i) * 3 + 1] = 0.18;
-    col[(n + i) * 3 + 2] = 0.42;
+    // Natural river blue-teal surface → deep navy bed volume (no bright halo).
+    col[i * 3] = 0.14;
+    col[i * 3 + 1] = 0.44;
+    col[i * 3 + 2] = 0.65;
+    col[(n + i) * 3] = 0.08;
+    col[(n + i) * 3 + 1] = 0.28;
+    col[(n + i) * 3 + 2] = 0.48;
   }
 
   const tris = [];
@@ -83,16 +90,28 @@ export function createWaterFill(_terrainMesh, river, _dataset, _landCover, _osmW
   const mat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.78,
     side: THREE.DoubleSide,
-    depthWrite: false,
+    depthWrite: true,
     toneMapped: false,
     fog: false,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = "riverWaterVolume";
-  mesh.renderOrder = 3;
+  mesh.renderOrder = 2;
   mesh.frustumCulled = false;
+  let lastRise = 0;
+  mesh.userData.setRise = (rise = 0) => {
+    const r = Number.isFinite(Number(rise)) ? Number(rise) : 0;
+    if (Math.abs(r - lastRise) < 1e-4) return;
+    lastRise = r;
+    const posAttr = geo.attributes.position;
+    const arr = posAttr.array;
+    for (let i = 0; i < n; i++) {
+      arr[i * 3 + 1] = baseTopY[i] + r;
+    }
+    posAttr.needsUpdate = true;
+  };
   console.info("[water-fill] column under water surface", {
     verts: n,
     tris: tris.length / 3,

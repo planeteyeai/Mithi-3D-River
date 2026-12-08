@@ -46,3 +46,204 @@
   .mph-dock { left: 8px; right: 8px; width: auto; bottom: 72px; max-height: 46vh; }
   .mph-period-controls select { min-width:0; width:50%; }
 }
+
+/* ── Hotspot callout card / nearby-area labels + bottom dock (ported from the Mula–Mutha twin) ── */
+.hotspot-neighborhood-label-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  overflow: hidden;
+  pointer-events: none;
+}
+.hotspot-neighborhood-label-layer[hidden],
+.hotspot-neighborhood-label[hidden] {
+  display: none;
+}
+.hotspot-neighborhood-label {
+  position: absolute;
+  max-width: min(210px, 28vw);
+  box-sizing: border-box;
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 6px;
+  background: rgba(5, 16, 24, 0.82);
+  color: #fff;
+  font-family: Inter, system-ui, sans-serif;
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.85);
+  transform: translate(-50%, -50%);
+  transform-origin: center;
+  transition: transform 120ms ease-out;
+}
+.hotspot-neighborhood-label__arrow {
+  position: absolute;
+  top: 50%;
+  left: -22px;
+  color: #9de7ff;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+.hotspot-neighborhood-label--left .hotspot-neighborhood-label__arrow {
+  right: -22px;
+  left: auto;
+}
+.hotspot-neighborhood-label--right .hotspot-neighborhood-label__arrow {
+  right: auto;
+  left: -22px;
+}
+.hotspot-neighborhood-label--offscreen {
+  border-color: rgba(157, 231, 255, 0.6);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.55);
+}
+.hotspot-neighborhood-label__name {
+  display: block;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hotspot-neighborhood-label__distance {
+  display: block;
+  margin-top: 1px;
+  color: #9de7ff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .hotspot-neighborhood-label {
+    max-width: min(165px, 32vw);
+  }
+  .hotspot-neighborhood-label__name {
+    font-size: 12px;
+  }
+  .hotspot-neighborhood-label__distance {
+    font-size: 10px;
+  }
+}
+
+.poll-hotspot-panel,
+.poll-hotspot-panel[hidden],
+.php-dock[hidden] { display: none !important; }
+.php-dock {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 108px;
+  z-index: 1050;
+  height: 112px;
+  display: flex;
+  align-items: stretch;
+  padding: 0 8px;
+  border-radius: 14px;
+  border: 1px solid #16D9E8;
+  background: rgba(7, 25, 35, 0.92);
+  color: #EAF7FA;
+  pointer-events: auto;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+.php-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 12px;
+  border-left: 1px solid rgba(22, 217, 232, 0.28);
+}
+.php-nav { flex: 0 0 auto; border-left: 0; padding-left: 6px; }
+.php-measure { flex: 1 1 150px; }
+.php-class { flex: 1.15 1 168px; }
+.php-badge {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  background: #3d151b;
+  color: #ff5c54;
+}
+.php-badge svg { width: 22px; height: 22px; }
+.php-nav-copy { min-width: 0; }
+.php-nav-copy strong {
+  display: block;
+  font: 750 16px/1.15 system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.php-nav-copy em {
+  display: block;
+  margin-top: 3px;
+  font: 550 12px/1 system-ui, sans-serif;
+  font-style: normal;
+  color: #8CA6B1;
+}
+.php-steps { display: flex; gap: 6px; margin-left: auto; }
+.php-step {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(22, 217, 232, 0.75);
+  background: rgba(8, 24, 34, 0.85);
+  color: #EAF7FA;
+  cursor: pointer;
+  font: 600 18px/1 system-ui, sans-serif;
+}
+.php-step:hover { border-color: #16D9E8; }
+.php-ico { width: 26px; height: 26px; color: #16D9E8; flex: 0 0 auto; }
+.php-ico svg { width: 26px; height: 26px; display: block; }
+.php-ico.is-algae { color: #3DDC97; }
+.php-ico.is-nitro { color: #FF8A3D; }
+.php-ico.is-coli { color: #FF6B6B; }
+.php-label {
+  display: block;
+  margin-bottom: 5px;
+  font: 600 12px/1 system-ui, sans-serif;
+  color: #8CA6B1;
+}
+.php-value {
+  display: block;
+  font: 750 26px/1 system-ui, sans-serif;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.php-value small {
+  margin-left: 3px;
+  font: 600 12px/1 system-ui, sans-serif;
+  color: #8CA6B1;
+}
+.php-pill {
+  display: inline-block;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font: 700 13px/1.2 system-ui, sans-serif;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.php-pill.is-hot, .php-pill.is-live { background: #E53935; }
+.php-pill.is-high { background: #EF6C00; }
+.php-pill.is-mid { background: #F9A825; color: #1a1204; }
+.php-pill.is-ok { background: #2E7D32; }
+.php-pill.is-na { background: transparent; color: #8CA6B1; border: 1px solid rgba(140, 166, 177, 0.5); }
+.php-empty { margin: 0; align-self: center; color: #8CA6B1; font: 600 13px/1.3 system-ui, sans-serif; }
+@media (max-width: 1600px) {
+  .php-dock { height: 108px; }
+  .php-value { font-size: 22px; }
+  .php-pill { font-size: 12px; }
+}
+@media (max-width: 1366px) {
+  .php-dock { height: 100px; bottom: 112px; padding: 0 4px; }
+  .php-cell { gap: 6px; padding: 0 8px; }
+  .php-nav-copy strong { font-size: 14px; }
+  .php-value { font-size: 18px; }
+  .php-badge { width: 34px; height: 34px; }
+  .php-pill { font-size: 11px; padding: 4px 7px; }
+  .php-label { font-size: 11px; }
+}

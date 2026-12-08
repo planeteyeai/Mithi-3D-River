@@ -78,11 +78,14 @@ export async function addLiveWaterSurfaceLayer(scene, opts = {}) {
     setVisible(v) {
       group.visible = !!v;
     },
-    refresh() {
+    refresh(riseOverride = null) {
       const y = getSurfaceY();
       const rise =
-        (state.floodMode === "api" ? Number(state.floodRiseM) || 0 : 0) +
-        (Number(state.liveStageRiseM) || 0);
+        riseOverride != null && Number.isFinite(Number(riseOverride))
+          ? Number(riseOverride)
+          : state.floodMode === "api"
+            ? Number(state.floodRiseM) || 0
+            : Math.max(Number(state.floodRiseM) || 0, Number(state.liveStageRiseM) || 0);
       group.position.y = y - SURFACE_Y + rise;
       if (material?.uniforms) {
         if (material.uniforms.uTime) material.uniforms.uTime.value = state.elapsed || 0;
@@ -487,9 +490,10 @@ function buildStrictKmlWaterMesh(mask, dataset, surfaceY, sharedMaterial = null)
       const acrossVal = THREE.MathUtils.clamp(toDry / 10, 0, 1) * 0.5;
 
       indexOf[row * cols + col] = vi++;
-      // Slightly above carved bed so terrain never peeks through the sheet.
-      // Match corridor ribbon lift (SURFACE_Y + 0.55) — no extra vertical offset.
-      positions.push(w.x, surfaceY + 0.55, w.z);
+      // Keep water just below dry bank floor (SURFACE_Y + 0.25) and tuck shoreline into the bank
+      // so edges meet the terrain cleanly instead of floating in air.
+      const edgeTuck = toDry < 2 ? (1 - toDry / 2) * 0.3 : 0;
+      positions.push(w.x, surfaceY + 0.15 - edgeTuck, w.z);
       depths.push(d);
       along.push(THREE.MathUtils.clamp(near.st?.t ?? u, 0, 1));
       across.push(acrossVal);

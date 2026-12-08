@@ -1809,6 +1809,8 @@
 }
 #ui-root.gis-ui.api-flood-mode .river-data-panel,
 #ui-root.gis-ui.api-flood-mode .river-data-fab,
+#ui-root.gis-ui.rainfall-sim-open .river-data-panel,
+#ui-root.gis-ui.rainfall-sim-open .river-data-fab,
 #ui-root.gis-ui.flood-sim-open .left-ui-stack,
 #ui-root.gis-ui.api-flood-mode .left-ui-stack {
   display: none !important;
@@ -10813,7 +10815,9 @@
 #ui-root.gis-ui .river-data-row[data-m2d][hidden] { display: none !important; }
 
 /* One Hydrology UI at a time: the detailed modal (state.hydrologyViewState = "detailed") replaces Current Hydrology. */
-body.hydro-intel-open #dt-panel { display: none !important; }
+body.hydro-intel-open #dt-panel,
+body.hydro-intel-open .poll-hud,
+body.hydro-intel-open #pollution-hud { display: none !important; }
 
 /* ── Premium Historical Flood Timeline ── */
 .flood-timeline-panel {

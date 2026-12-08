@@ -47,12 +47,15 @@ export function createFloodLayer(dataset) {
     thickness: 1.2,
     ior: 1.33,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
     side: THREE.DoubleSide,
   });
 
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = "floodInundation";
-  mesh.renderOrder = 3;
+  mesh.renderOrder = 26;
   mesh.visible = false;
   mesh.frustumCulled = false;
 
@@ -60,6 +63,7 @@ export function createFloodLayer(dataset) {
   let currentRise = 0;
   let revealDistance = 28;
   let lastCurrentRise = -1;
+  let lastPaintedReveal = -1;
 
   const riverPoints = [];
   for (let i = 0; i + 3 < pos.count && riverPoints.length < 360; i += 1) {
@@ -211,11 +215,12 @@ export function createFloodLayer(dataset) {
     const floodY = SURFACE_Y + currentRise;
     const attr = mesh.geometry.attributes.position;
     const stats = solveFlood(floodY, revealDistance);
+    lastPaintedReveal = revealDistance;
 
     for (let i = 0; i < attr.count; i++) {
       const gy = groundY[i];
       if (mask[i]) {
-        attr.setY(i, floodY + 0.06);
+        attr.setY(i, floodY + 0.14);
         depthColor(Math.max(0, floodY - gy), _c);
         colorAttr.setXYZ(i, _c.r, _c.g, _c.b);
       } else {
@@ -275,7 +280,12 @@ export function createFloodLayer(dataset) {
       revealDistance = targetSpread;
     }
 
-    if (Math.abs(currentRise - lastCurrentRise) > 1e-4 || targetRise === 0) {
+    // Repaint when the stage OR the spreading front moved (front grows at constant stage too).
+    if (
+      Math.abs(currentRise - lastCurrentRise) > 1e-4 ||
+      Math.abs(revealDistance - lastPaintedReveal) > 0.75 ||
+      targetRise === 0
+    ) {
       lastCurrentRise = currentRise;
       paintFlood();
     }

@@ -8,7 +8,7 @@
  * projected screen position is untouched.
  */
 
-export const DRAPE_DEPTH_PULL_M = 2.5;
+export const DRAPE_DEPTH_PULL_M = 4.5;
 
 /** Above every draped overlay's renderOrder, so roads draw after them. */
 export const OSM_ROADS_RENDER_ORDER = 60;
@@ -21,6 +21,9 @@ export const OSM_ROADS_RENDER_ORDER = 60;
 export function applyDrapeDepth(material, pullM = DRAPE_DEPTH_PULL_M) {
   material.depthTest = true;
   material.depthWrite = false;
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = -3;
+  material.polygonOffsetUnits = -3;
   const pull = Number(pullM).toFixed(3);
   const prev = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {

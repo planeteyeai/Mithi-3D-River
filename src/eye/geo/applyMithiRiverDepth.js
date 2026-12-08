@@ -36,13 +36,22 @@ const GYOR = [
 ];
 
 /**
- * Green→Yellow→Orange→Red pixel → depth metres.
+ * Green→Yellow→Orange→Red OR Light-Blue→Dark-Navy pixel → depth metres.
  * @returns {number|null}
  */
 export function gyorPixelToDepth(r, g, b, a, minM = MITHI_DEPTH_MIN_M, maxM = MITHI_DEPTH_MAX_M) {
   if (a < 16) return null;
-  // Pure blue live-water pixels are not depth — skip.
-  if (b > r + 50 && b > g + 30 && r < 70) return null;
+  const span = Math.max(0.05, maxM - minM);
+
+  // Light Blue → Dark Navy bathymetry ramp (WATER DEPTH MITHI.kml):
+  // brightest light blue ≈ [79, 201, 246] (shallow), darkest navy ≈ [0, 42, 78] (deep).
+  if (b >= r && b >= g && (b - r >= 20 || b > g + 15)) {
+    // Pure flat MNDWI blue (0, 0, 255) has no luminance variation — skip only if pure saturated #0000ff.
+    if (r === 0 && g === 0 && b >= 250) return null;
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    const t = Math.max(0, Math.min(1, (0.67 - lum) / (0.67 - 0.13)));
+    return minM + t * span;
+  }
 
   let bestT = 0.5;
   let bestD = Infinity;
@@ -71,14 +80,25 @@ export function gyorPixelToDepth(r, g, b, a, minM = MITHI_DEPTH_MIN_M, maxM = MI
     else bestT = 0.45;
   }
 
-  const span = Math.max(0.05, maxM - minM);
   return minM + Math.max(0, Math.min(1, bestT)) * span;
 }
 
 /**
  * Load depth raster + bounds/meta for always-on sampling.
  */
-export async function loadMithiDepthRaster() {
+let _depthRasterPromise = null;
+/** Memoised so boot can start the download early and the scene build reuses it. */
+export function loadMithiDepthRaster() {
+  if (!_depthRasterPromise) {
+    _depthRasterPromise = loadMithiDepthRasterUncached().catch((err) => {
+      _depthRasterPromise = null;
+      throw err;
+    });
+  }
+  return _depthRasterPromise;
+}
+
+async function loadMithiDepthRasterUncached() {
   let minM = MITHI_DEPTH_MIN_M;
   let maxM = MITHI_DEPTH_MAX_M;
   let bounds = { ...MITHI_DEPTH_BOUNDS };
@@ -101,7 +121,7 @@ export async function loadMithiDepthRaster() {
     /* defaults */
   }
 
-  const res = await fetch(`${MITHI_DEPTH_OVERLAY_URL}?v=mithi-depth-always-on`, {
+  const res = await fetch(`${MITHI_DEPTH_OVERLAY_URL}?v=mithi-depth-2026-12-07`, {
     cache: "force-cache",
   });
   if (!res.ok) throw new Error(`depth overlay ${res.status}`);
@@ -146,7 +166,7 @@ export async function loadMithiDepthRaster() {
     max_m: maxM,
     sampleAtLonLat,
     sampleAtLocal,
-    source: "mithi_river_depth.kml",
+    source: "WATER DEPTH MITHI.kml",
   };
 }
 

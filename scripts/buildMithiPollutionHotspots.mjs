@@ -15,6 +15,10 @@ import {
   RANKING,
   parseBodCodPixelKml,
   rankHotspots,
+  rankByComposite,
+  compositeScore,
+  classSeverity,
+  typicalSeverity,
   roundHotspot,
   classifyAtPoint,
   classAreasHa,
@@ -25,13 +29,19 @@ import { readGroundOverlay } from "./lib/pngDecode.mjs";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = path.join(root, "public/data/mithi");
 const inputsDir = path.join(dataDir, "pollution-inputs");
-const CLASS_RADIUS_M = 40;
+// ~3 Landsat BOD/COD pixels: the class rasters are Sentinel-2 masked to open water (~22 ha), so a
+// tight radius leaves most hotspots with no class. 100 m still means the same stretch of river.
+const CLASS_RADIUS_M = 100;
 
 const kmlPath = path.join(dataDir, "main_bod_cod_pixels.kml");
 const kmlText = fs.readFileSync(kmlPath, "utf8");
 const parsed = parseBodCodPixelKml(kmlText);
 if (parsed.pixels.length < 50) throw new Error(`Only ${parsed.pixels.length} valid BOD/COD pixels — refusing to rank`);
-const ranked = rankHotspots(parsed.pixels);
+// Wider candidate pool first; the class layers then decide the final order (see hotspotModel.js).
+const ranked = rankHotspots(parsed.pixels, {
+  minScore: RANKING.candidateMinScore,
+  maxHotspots: RANKING.candidatePool,
+});
 
 const LAYERS = {
   eutrophication: { label: "Eutrophication", endpoint: "/api/eutrophication" },
@@ -68,6 +78,7 @@ for (const [id, def] of Object.entries(LAYERS)) {
     classifiedWaterAreaHa: meta.classified_water_area_ha ?? null,
     analysisAreaHa: meta.analysis_area_ha ?? null,
     classes,
+    classAreasHa: apiAreas,
     disclaimer: meta.disclaimer || null,
     sampling: `worst class within ${CLASS_RADIUS_M} m of the hotspot pixel; null when no classified pixel is inside that radius`,
     file: `pollution-inputs/${id}.kml`,
@@ -80,11 +91,40 @@ for (const [id, def] of Object.entries(LAYERS)) {
   };
 }
 
-const hotspots = ranked.hotspots.map((h) => {
+const candidates = ranked.hotspots.map((h) => {
   const out = roundHotspot(h);
   for (const id of Object.keys(LAYERS)) {
     out[id] = rasters[id] ? classifyAtPoint(rasters[id], h.lon, h.lat, CLASS_RADIUS_M) : null;
+    if (out[id]) out[id].severity = classSeverity(out[id].classId, rasters[id].classes);
   }
+  const typical = Object.fromEntries(
+    Object.keys(LAYERS).map((id) => [
+      id,
+      layerMeta[id].available
+        ? typicalSeverity(layerMeta[id].classes.map((c) => ({ ...c, area_ha: layerMeta[id].classAreasHa?.[c.id] })))
+        : null,
+    ]),
+  );
+  const comp = compositeScore({
+    organic: h.peakScore,
+    eutrophication: out.eutrophication?.severity,
+    nitrogen: out.nitrogen?.severity,
+    coliform: out.coliform?.severity,
+  }, typical);
+  out.compositeScore = comp.score == null ? null : Math.round(comp.score * 10000) / 10000;
+  out.componentScores = {
+    organic: Math.round(h.peakScore * 10000) / 10000,
+    eutrophication: out.eutrophication?.severity ?? null,
+    nitrogen: out.nitrogen?.severity ?? null,
+    coliform: out.coliform?.severity ?? null,
+  };
+  out.componentsUsed = comp.used;
+  out.componentsImputed = comp.imputed;
+  out.componentsMissing = comp.missing;
+  return out;
+});
+
+const hotspots = rankByComposite(candidates, RANKING.maxHotspots).map((out) => {
   out.dataQuality = {
     bodCod: "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
     classifications: Object.fromEntries(
@@ -104,13 +144,15 @@ const result = {
   generated: new Date().toISOString(),
   method: {
     summary:
-      "Rank = relative organic load. Each BOD/COD pixel scores mean(percentile of BOD, percentile of COD) within the Mithi pixel set; pixels at/above the minimum score within the link distance form a hotspot; hotspots are ranked by peak score, then max BOD, then max COD. Eutrophication, nitrogen and coliform classes are displayed as context and are NOT part of the score.",
+      "Rank = combined pollution score. Organic load = mean(percentile of BOD, percentile of COD) within the Mithi pixel set; candidate hotspots are clusters of pixels at/above the candidate score within the link distance. Each candidate also gets a 0-1 severity from its eutrophication, nitrogen-risk and coliform class (class position in the legend). Composite = equal-weight mean of the components that exist at that site (a missing layer is left out, never counted as 0). Ranked by composite, then organic load, then max BOD, then max COD. Severity: Extreme >= 0.85, High >= 0.70, Moderate >= 0.50, else Low.",
     scoreName: RANKING.scoreName,
     minScore: RANKING.minScore,
     linkDistanceM: RANKING.linkM,
     maxHotspots: RANKING.maxHotspots,
-    weights: null,
-    weightsNote: "No weighted blend: Mithi has no data/methodology supporting class weights.",
+    candidateMinScore: RANKING.candidateMinScore,
+    weights: "equal",
+    weightsNote: "Equal weights: Mithi has no data/methodology supporting unequal class weights.",
+    severityBands: { extreme: 0.85, high: 0.7, moderate: 0.5 },
     tssUsed: false,
     classRadiusM: CLASS_RADIUS_M,
     caveats: [

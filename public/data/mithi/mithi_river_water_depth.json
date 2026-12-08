@@ -11,8 +11,8 @@
   "waterOverlay": "/data/mithi/mithi_river_water_overlay.png",
   "waterKml": "/data/mithi/mithi_river_water.kml",
   "source": {
-    "depth": "src/data/mithi_river_depth.kml (Water Depth - 2026-11-12)",
-    "water": "src/data/mithi_river_water.kml (Live Water - 2026-11-12)"
+    "depth": "WATER DEPTH MITHI.kml (Water Depth - 2026-12-07)",
+    "water": "LIVE WATER MITTHI.kml (Live Water - 2026-12-07)"
   },
   "minDepth": 0.2,
   "maxDepth": 5.5,
@@ -49,5 +49,5 @@
     }
   ],
   "alwaysOn": true,
-  "updatedAt": "2026-11-16"
+  "updatedAt": "2026-12-08"
 }

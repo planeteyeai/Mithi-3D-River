@@ -5,13 +5,18 @@
  *
  * Inputs that exist in this project:
  *   - BOD / COD pixels (satellite-derived, JalNetra main-bod-cod) → used for the RANK
- *   - Eutrophication / nitrogen / coliform class rasters (JalNetra, Sentinel-2) → shown as
- *     context only; never part of the score (coverage is partial and nitrogen may be missing)
+ *   - Eutrophication / nitrogen / coliform class rasters (JalNetra, Sentinel-2) → each gives a
+ *     0–1 severity from its class position (1st class = 0 … last class = 1)
  *
- * Ranking method (transparent, no external thresholds):
- *   score(pixel) = mean( percentile(BOD), percentile(COD) )   — percentile within Mithi pixels
- *   hotspot      = cluster of pixels with score >= MIN_SCORE linked within LINK_M metres
- *   hotspot rank = cluster peak score desc → max BOD desc → max COD desc → id asc
+ * Ranking method (transparent, equal weights, no external thresholds):
+ *   organic(pixel)   = mean( percentile(BOD), percentile(COD) )   — percentile within Mithi pixels
+ *   candidate        = cluster of pixels with organic >= candidateMinScore linked within LINK_M metres
+ *   composite        = equal-weight mean of {organic, eutrophication, nitrogen, coliform}. Where a class
+ *                      layer has no classified pixel near the site, that layer's river-wide typical
+ *                      severity (area-weighted from the layer's own class areas) stands in and the
+ *                      layer is listed as imputed — never 0, never hidden.
+ *   hotspot rank     = composite desc → organic desc → max BOD desc → max COD desc → id asc
+ *   severity         = Extreme >= 0.85 · High >= 0.70 · Moderate >= 0.50 · Low
  */
 
 export const MITHI_PLAUSIBLE_BOUNDS = { west: 72.75, east: 73.0, south: 18.95, north: 19.2 };
@@ -19,9 +24,78 @@ export const MITHI_PLAUSIBLE_BOUNDS = { west: 72.75, east: 73.0, south: 18.95, n
 export const RANKING = Object.freeze({
   scoreName: "relative organic-load percentile",
   minScore: 0.9,
+  /** Broader net for the combined ranking; class layers then decide the final order. */
+  candidateMinScore: 0.75,
+  candidatePool: 40,
   linkM: 60,
-  maxHotspots: 10,
+  maxHotspots: 12,
 });
+
+export const SEVERITY_BANDS = Object.freeze([
+  { min: 0.85, label: "Extreme" },
+  { min: 0.7, label: "High" },
+  { min: 0.5, label: "Moderate" },
+  { min: 0, label: "Low" },
+]);
+
+export function severityLabel(score) {
+  if (!Number.isFinite(score)) return null;
+  return SEVERITY_BANDS.find((b) => score >= b.min)?.label || "Low";
+}
+
+/** 0–1 severity of a class from its position in the (ascending-severity) legend. */
+export function classSeverity(classId, classes) {
+  const ids = (classes || []).map((c) => Number(c.id)).filter(Number.isFinite).sort((a, b) => a - b);
+  const idx = ids.indexOf(Number(classId));
+  if (idx < 0 || ids.length < 2) return null;
+  return idx / (ids.length - 1);
+}
+
+/** River-wide typical severity of a class layer: area-weighted mean of class severities. */
+export function typicalSeverity(categories) {
+  const cats = (categories || []).filter((c) => Number.isFinite(Number(c.area_ha)));
+  const total = cats.reduce((s, c) => s + Number(c.area_ha), 0);
+  if (!(total > 0)) return null;
+  const sev = cats.reduce((s, c) => s + (classSeverity(c.id, categories) ?? 0) * Number(c.area_ha), 0);
+  return sev / total;
+}
+
+/**
+ * Equal-weight mean of the components. `fallbacks` supplies a stand-in for a missing class layer
+ * (see typicalSeverity). Returns { score, used, imputed, missing } — missing = no value at all.
+ * components: { organic, eutrophication, nitrogen, coliform } (each 0–1 or null/undefined)
+ */
+export function compositeScore(components, fallbacks = {}) {
+  const used = [];
+  const imputed = [];
+  const missing = [];
+  const vals = [];
+  for (const [k, v] of Object.entries(components || {})) {
+    if (Number.isFinite(v)) {
+      used.push(k);
+      vals.push(v);
+    } else if (Number.isFinite(fallbacks[k])) {
+      imputed.push(k);
+      vals.push(fallbacks[k]);
+    } else {
+      missing.push(k);
+    }
+  }
+  return { score: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null, used, imputed, missing };
+}
+
+/** Order by composite, then organic load, then BOD/COD; assign rank + severity. */
+export function rankByComposite(hotspots, maxHotspots = RANKING.maxHotspots) {
+  const sorted = [...hotspots].sort(
+    (a, b) =>
+      (b.compositeScore ?? -1) - (a.compositeScore ?? -1) ||
+      b.peakScore - a.peakScore ||
+      b.maxBod - a.maxBod ||
+      b.maxCod - a.maxCod ||
+      (a.id < b.id ? -1 : 1),
+  );
+  return sorted.slice(0, maxHotspots).map((h, i) => ({ ...h, rank: i + 1, severity: severityLabel(h.compositeScore) }));
+}
 
 const M_PER_DEG_LAT = 111_320;
 

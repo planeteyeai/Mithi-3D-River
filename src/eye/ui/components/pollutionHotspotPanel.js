@@ -56,34 +56,57 @@ export function renderDockHtml({ status, error, dataset, hotspot, total, emptyPe
     <p class="mph-note">Rank = relative organic-load percentile (BOD &amp; COD). It orders Mithi pixels against each other; it is not a regulatory limit.</p>`;
 }
 
+const BUG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.2l1.7 2.9h3.4v3.4L20 10.2 18.8 12 20 13.8l-2.9 1.7v3.4h-3.4L12 21.8l-1.7-2.9H6.9v-3.4L4 13.8 5.2 12 4 10.2l2.9-1.7V5.1h3.4L12 2.2zM12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z"/></svg>`;
+const FLASK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 2h6v2h-1v5.1l4.6 7.6A3.2 3.2 0 0 1 15.9 22H8.1a3.2 3.2 0 0 1-2.7-5.3L10 9.1V4H9V2z"/></svg>`;
+const LEAF = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 19c8-.8 13-7.2 14-15.2C11 5 6.2 10.2 5 19zm2.4-2.1C8.6 12.4 12.2 8.6 16.8 7 15.2 11.2 12.2 14.6 7.4 16.9z"/></svg>`;
+const ATOM = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM12 3c2.8 3.2 4.2 6.2 4.2 9S14.8 17.8 12 21c-2.8-3.2-4.2-6.2-4.2-9S9.2 6.2 12 3zm0 0c3.2 2.8 6.2 4.2 9 4.2S15.2 9.2 12 12c-3.2-2.8-6.2-4.2-9-4.2S8.8 5.8 12 3z"/></svg>`;
+const TUBE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 2h2.2v10.2a4.2 4.2 0 1 0 3.6 0V2H16v10.6a6.2 6.2 0 1 1-8 0V2z"/></svg>`;
+
+const mg = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(2) : "N/A");
+
+function tone(kind, text) {
+  const t = String(text || "").toLowerCase();
+  if (!text || t === "n/a") return "is-na";
+  if (/hyper|extreme|highly|severe/.test(t)) return "is-hot";
+  if (kind === "nitrogen" && /high/.test(t)) return "is-high";
+  if (/high/.test(t)) return "is-hot";
+  if (/moderate|medium|meso/.test(t)) return "is-mid";
+  if (/low|good|oligo/.test(t)) return "is-ok";
+  return "is-mid";
+}
+
+/** Compact bottom bar for the selected hotspot (BOD/COD + context classes). Missing values stay "N/A". */
+export function renderBottomDockHtml({ dataset, hotspot, total }) {
+  const v = hotspotView(dataset, hotspot, total);
+  const pill = (kind, label, icon, cls, suffix) => {
+    const raw = v.classes[kind]?.text || "N/A";
+    const text = raw === "N/A" || !suffix || new RegExp(suffix, "i").test(raw) ? raw : `${raw} ${suffix}`;
+    return `<div class="php-cell php-class"><span class="php-ico ${cls}" aria-hidden="true">${icon}</span><div><span class="php-label">${label}</span><b class="php-pill ${tone(kind, text)}"${v.classes[kind]?.reason ? ` title="${esc(v.classes[kind].reason)}"` : ""}>${esc(text)}</b></div></div>`;
+  };
+  return `
+    <div class="php-cell php-nav">
+      <span class="php-badge" aria-hidden="true">${BUG}</span>
+      <div class="php-nav-copy"><strong>RANK ${esc(hotspot.rank)} / ${esc(total)}</strong><em>${esc(total)} Sites</em></div>
+      <div class="php-steps">
+        <button type="button" class="php-step" data-step="-1" aria-label="Previous hotspot">‹</button>
+        <button type="button" class="php-step" data-step="1" aria-label="Next hotspot">›</button>
+      </div>
+    </div>
+    <div class="php-cell php-measure"><span class="php-ico" aria-hidden="true">${FLASK}</span><div><span class="php-label">BOD</span><span class="php-value">${mg(hotspot.maxBod)} <small>mg/L</small></span></div></div>
+    <div class="php-cell php-measure"><span class="php-ico" aria-hidden="true">${FLASK}</span><div><span class="php-label">COD</span><span class="php-value">${mg(hotspot.maxCod)} <small>mg/L</small></span></div></div>
+    ${pill("eutrophication", "Eutrophication", LEAF, "is-algae", "")}
+    ${pill("nitrogen", "Nitrogen Risk", ATOM, "is-nitro", "nitrogen risk")}
+    ${pill("coliform", "Coliform Risk", TUBE, "is-coli", "coliform")}`;
+}
+
 export function mountPollutionHotspotPanel(root, { getLayer, onVisibilityChange } = {}) {
-  const dock = document.createElement("aside");
-  dock.className = "mph-dock";
+  const dock = document.createElement("section");
+  dock.className = "php-dock map-chrome";
   dock.id = "mph-dock";
   dock.hidden = true;
-  dock.setAttribute("aria-label", "Mithi pollution hotspots");
-  dock.innerHTML = `
-    <div class="mph-bar">
-      <div class="mph-title"><strong>Pollution hotspots</strong><div class="mph-period-controls" aria-label="Pollution observation period">
-        <select class="mph-year" aria-label="Pollution year" disabled><option value="">Year unavailable</option></select>
-        <select class="mph-month" aria-label="Pollution month" disabled><option value="">Month unavailable</option></select>
-      </div></div>
-      <button type="button" class="mph-close" aria-label="Close pollution hotspots">×</button>
-    </div>
-    <div class="mph-period-note" role="status"></div>
-    <div class="mph-body"></div>
-    <div class="mph-nav">
-      <button type="button" class="mph-prev" aria-label="Previous hotspot">‹ Prev</button>
-      <button type="button" class="mph-next" aria-label="Next hotspot">Next ›</button>
-    </div>`;
+  dock.setAttribute("aria-label", "Selected pollution hotspot");
   root.appendChild(dock);
-  const body = dock.querySelector(".mph-body");
-  const prev = dock.querySelector(".mph-prev");
-  const next = dock.querySelector(".mph-next");
-  const yearSelect = dock.querySelector(".mph-year");
-  const monthSelect = dock.querySelector(".mph-month");
   let open = false;
-  let index = 0;
 
   const layer = () => getLayer?.();
   const list = () => layer()?.getHotspots?.() || [];
@@ -91,37 +114,23 @@ export function mountPollutionHotspotPanel(root, { getLayer, onVisibilityChange 
   function render() {
     const l = layer();
     const st = l?.getStatus?.() || { status: "idle" };
-    const periods=st.periodOptions||[];
-    if(periods.length) {
-      const years=[...new Set(periods.map(p=>p.year))].sort((a,b)=>a-b);
-      yearSelect.innerHTML=years.map(y=>`<option value="${y}">${y}</option>`).join("");
-      monthSelect.innerHTML=`<option value="">Select month</option>${Array.from({length:12},(_,i)=>`<option value="${String(i+1).padStart(2,"0")}">${new Date(2000,i,1).toLocaleString("en",{month:"long"})}</option>`).join("")}`;
-      yearSelect.disabled=monthSelect.disabled=false;
-      const [year,month]=(st.period||"").split("-");yearSelect.value=year||"";monthSelect.value=month||"";
-      dock.querySelector(".mph-period-note").textContent=st.emptyPeriod?"No pollution data for this period.":`Showing BOD/COD observations for ${month?new Date(2000,Number(month)-1,1).toLocaleString("en",{month:"long"})+" ":""}${year}.`;
-    } else {
-      yearSelect.disabled=monthSelect.disabled=true;
-      yearSelect.innerHTML='<option value="">Year unavailable</option>';
-      monthSelect.innerHTML='<option value="">Month unavailable</option>';
-      dock.querySelector(".mph-period-note").textContent=st.undatedSnapshot
-        ? "Undated BOD/COD snapshot · month/year filtering requires dated observations. This is not a time series."
-        : "No dated pollution observations are available.";
-    }
     const hs = list();
-    const selId = l?.getSelectedId?.();
-    const i = hs.findIndex((h) => h.id === selId);
-    if (i >= 0) index = i;
-    const hotspot = i >= 0 ? hs[i] : null;
-    if (st.status === "ready" && st.emptyPeriod) {
-      body.innerHTML = `<div class="mph-state">No pollution data for this period.</div>`;
-    } else if(st.status === "ready" && st.emptyHotspots) {
-      body.innerHTML = `<div class="mph-state">Pollution observations are available for this period, but no hotspots met the ranking criteria.</div>`;
-    } else if (st.status === "ready" && hs.length && !hotspot) {
-      body.innerHTML = `<div class="mph-state">${hs.length} ranked hotspots${st.undatedSnapshot?" in the undated snapshot":" for the selected period"}. Click a marker or press Next to inspect one.</div>`;
-    } else {
-      body.innerHTML = renderDockHtml({ status: st.status, error: st.error, dataset: l?.getData?.(), hotspot, total: hs.length, emptyPeriod:st.emptyPeriod });
+    if (st.status === "loading" || st.status === "idle") {
+      dock.innerHTML = `<p class="php-empty">Loading pollution hotspots…</p>`;
+      return;
     }
-    prev.disabled = next.disabled = hs.length === 0;
+    if (st.status === "error") {
+      dock.innerHTML = `<p class="php-empty">DATA UNAVAILABLE · ${esc(st.error || "load failed")}</p>`;
+      return;
+    }
+    if (!hs.length) {
+      dock.innerHTML = `<p class="php-empty">DATA UNAVAILABLE</p>`;
+      return;
+    }
+    const selId = l?.getSelectedId?.();
+    const hotspot = hs.find((h) => h.id === selId) || hs[0];
+    dock.innerHTML = renderBottomDockHtml({ dataset: l?.getData?.(), hotspot, total: hs.length });
+    dock.querySelectorAll("[data-step]").forEach((btn) => btn.addEventListener("click", () => step(Number(btn.dataset.step))));
   }
 
   function step(delta) {
@@ -140,7 +149,10 @@ export function mountPollutionHotspotPanel(root, { getLayer, onVisibilityChange 
     l?.setVisible?.(open);
     onVisibilityChange?.(open);
     document.dispatchEvent(new CustomEvent(HOTSPOT_TOGGLE_EVENT, { detail: { open } }));
-    if (!open) return;
+    if (!open) {
+      dock.innerHTML = "";
+      return;
+    }
     render();
     try {
       await l?.ensureLoaded?.();
@@ -148,20 +160,13 @@ export function mountPollutionHotspotPanel(root, { getLayer, onVisibilityChange 
       /* status exposes the error */
     }
     render();
+    // Open on the top-ranked site so the card + nearby-area labels appear immediately.
+    const first = list()[0];
+    if (open && first && !l?.getSelectedId?.()) l.focusHotspot(first.id);
   }
 
-  prev.addEventListener("click", () => step(-1));
-  next.addEventListener("click", () => step(1));
-  const changePeriod=()=>{
-    const year=yearSelect.value,month=monthSelect.value;
-    if(year&&month) layer()?.setPeriod?.(`${year}-${month}`);
-    else layer()?.setPeriod?.(null);
-  };
-  yearSelect.addEventListener("change",changePeriod);
-  monthSelect.addEventListener("change",changePeriod);
-  dock.querySelector(".mph-close").addEventListener("click", () => setOpen(false));
-  document.addEventListener("mithi-pollution-hotspot-select", render);
-  document.addEventListener("mithi-pollution-hotspot-updated", render);
+  document.addEventListener("mithi-pollution-hotspot-select", () => open && render());
+  document.addEventListener("mithi-pollution-hotspot-updated", () => open && render());
 
   return { open: () => setOpen(true), close: () => setOpen(false), toggle: () => setOpen(!open), isOpen: () => open, render, step };
 }

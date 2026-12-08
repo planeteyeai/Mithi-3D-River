@@ -1338,9 +1338,7 @@ export function mountUI(root, {
       nav.syncActive();
     },
     onRiverSide: () => {
-      // 2D map — clear 3D analytics layers; River Data 2D analyses only.
-      analytics?.closeAll?.();
-      map2dData?.resume();
+      // 2D map — preserve active 3D operation (Geology / WQ / Land Use / Pollution / Flood / Rain / Silt / Hotspots).
       setViewModeChrome("2d");
       onCamera("aerial");
       nav.syncActive();

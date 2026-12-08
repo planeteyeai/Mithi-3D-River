@@ -172,10 +172,10 @@ export function mountFloodComparePanel(root, { dataset: _dataset } = {}) {
     const clearBottom = ruler ? vh - ruler.top + GAP : 112;
     const dl = visibleRect(document.getElementById("depth-legend"));
     if (dl) {
-      legend.style.right = `${Math.max(0, Math.round(vw - dl.right))}px`;
+      legend.style.right = `${Math.max(92, Math.round(vw - dl.right))}px`;
       legend.style.bottom = `${Math.round(vh - dl.top + GAP)}px`;
     } else {
-      legend.style.right = "84px";
+      legend.style.right = "92px";
       legend.style.bottom = `${Math.round(clearBottom)}px`;
     }
   }

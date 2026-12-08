@@ -10,18 +10,18 @@
   "overlay": "/data/mithi/mithi_river_water_overlay.png",
   "kml": "/data/mithi/mithi_river_water.kml",
   "polygons": "/data/mithi/mithi_mndwi_water_polygons.geojson",
-  "source": "src/data/water_depth (1).kml (Live Water - 2026-11-07)",
+  "source": "LIVE WATER MITTHI.kml (Live Water - 2026-12-07)",
   "frequencyThreshold": 0.5,
   "window": [
-    "2026-10-13",
-    "2026-11-12"
+    "2026-11-08",
+    "2026-12-08"
   ],
-  "kmlAreaHa": 72.48201756266876,
-  "maskAreaHa": 72.98293,
+  "kmlAreaHa": 57.770944375323324,
+  "maskAreaHa": 57.770944375323324,
   "rasterSize": [
     1497,
     1428
   ],
   "minAlpha": 77,
-  "updatedAt": "2026-11-19"
+  "updatedAt": "2026-12-08"
 }

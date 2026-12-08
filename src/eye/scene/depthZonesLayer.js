@@ -23,7 +23,7 @@ export const BATHYMETRY_OVERLAY = {
   maxDepth: 2.0,
 };
 
-/** Mithi depth GroundOverlay from src/data/mithi_river_depth.kml (GYOR → blue classes). */
+/** Mithi depth GroundOverlay from WATER DEPTH MITHI.kml (Light Blue → Dark Navy). */
 export const MANDOVI_BATHYMETRY_OVERLAY = {
   url: "/data/mithi/mithi_river_depth_overlay.png",
   kmlUrl: "/data/mithi/mithi_river_depth.kml",
@@ -34,12 +34,12 @@ export const MANDOVI_BATHYMETRY_OVERLAY = {
   west: 72.83456075,
   minDepth: 0.2,
   maxDepth: 5.5,
-  source: "src/data/mithi_river_depth.kml",
-  provenance: "RELATIVE ESTIMATE · band-ratio depth 0.2–5.5 m (blue legend)",
-  /** Source PNG is Green→Red; paint twin blue depth classes. */
+  source: "WATER DEPTH MITHI.kml",
+  provenance: "RELATIVE ESTIMATE · Light Blue–Dark Navy depth 0.2–5.5 m",
+  /** Source PNG is Light Blue → Dark Navy; paint twin blue depth classes. */
   remapToHydroBlues: false,
   remapToLegendClasses: true,
-  sourceIsGyor: true,
+  sourceIsGyor: false,
 };
 
 /** Legend ramp sampled from the KMZ depth_legend.png, shallow → deep. */
@@ -108,12 +108,12 @@ export function createDepthZonesLayer(dataset) {
     typeof box.remapToLegendClasses === "boolean"
       ? box.remapToLegendClasses
       : Boolean(isMandovi && !remapHydro);
-  const sourceIsGyor = box.sourceIsGyor === true || /mithi_river_depth/i.test(String(box.source || box.url || ""));
+  const sourceIsGyor = box.sourceIsGyor === true;
   // 2 = GYOR source → blue legend; 3 = blue/hydro source → blue legend
   const remapMode = remapLegend ? (sourceIsGyor ? 2 : 3) : remapHydro ? 1 : 0;
 
   const geometry = buildDrapedGrid(box, stations);
-  const texture = new THREE.TextureLoader().load(`${box.url}?v=mithi-river-depth-2026-11-16`, (tex) => {
+  const texture = new THREE.TextureLoader().load(`${box.url}?v=mithi-river-depth-2026-12-07`, (tex) => {
     pixels = readPixels(tex.image);
   });
   texture.colorSpace = THREE.SRGBColorSpace;

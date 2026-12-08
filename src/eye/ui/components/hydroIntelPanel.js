@@ -1708,12 +1708,19 @@ export function mountHydroIntelPanel(root) {
       document.head.appendChild(s);
     }
     s.textContent = `
-/* When the hydrology panel is open, hide chainage markers that bleed over it */
+/* When the hydrology panel is open, hide chainage markers and body-mounted HUDs that bleed over it */
 body.hydro-intel-open .chainage-destination-marker,
 body.hydro-intel-open .chainage-current-marker {
   opacity: 0 !important;
   pointer-events: none !important;
   transition: none !important;
+}
+body.hydro-intel-open .poll-hud,
+body.hydro-intel-open #pollution-hud,
+body.hydro-intel-open .wq-hud,
+body.hydro-intel-open .lu-hud {
+  display: none !important;
+  pointer-events: none !important;
 }
 
 /* ─────────────────────────────────────────────────────────────────────

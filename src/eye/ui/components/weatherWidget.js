@@ -15,6 +15,11 @@ import {
 import { getMainBodCodStatus } from "../../services/mainBodCodService.js";
 import { getLiveDischargeAtChainage } from "../../services/forecastService.js";
 import { getCachedLiveHydrology } from "../../services/hydrology/liveHydrologyService.js";
+import {
+  getNadiTwinDischargeAtChainage,
+  getNadiTwinLiveBundle,
+  refreshNadiTwinHydrology,
+} from "../../services/hydrology/naditwinHydrologyAdapter.js";
 import { activeRiverPoint, areaTimeZone } from "../../services/areaLive.js";
 import { mountWeatherOverview } from "../../weather/WeatherOverview.js";
 import { streamBodCodAtPoint } from "../../data/streamsBodCod.js";
@@ -32,7 +37,12 @@ export function mountWeatherWidget(root) {
     <button type="button" class="weather-icon" id="weather-icon-btn" title="Open live weather details" aria-label="Open live weather details">
       ${lucideHtml(CloudSun, { size: 18 })}
     </button>
-    <button type="button" class="weather-wq" id="weather-wq-open" aria-label="Live BOD and COD at selected chainage" title="Open BOD–COD along the river">
+    <button type="button" class="weather-wq" id="weather-wq-open" aria-label="Live discharge, BOD, and COD at selected chainage" title="Open BOD–COD along the river">
+      <div class="weather-wq-row is-q">
+        <i data-short="Discharge">Discharge</i>
+        <b id="weather-discharge">—</b>
+        <em id="weather-discharge-unit">m³/s</em>
+      </div>
       <div class="weather-wq-row is-bod">
         <i data-short="BOD">BOD</i>
         <b id="weather-bod">—</b>
@@ -383,6 +393,19 @@ export function mountWeatherWidget(root) {
     return n.toFixed(digits);
   }
 
+  let twinLoadPromise = null;
+  function ensureNadiTwinData() {
+    if (getNadiTwinLiveBundle()?.q_station?.length) return Promise.resolve();
+    if (!twinLoadPromise) {
+      twinLoadPromise = refreshNadiTwinHydrology()
+        .catch(() => null)
+        .finally(() => {
+          twinLoadPromise = null;
+        });
+    }
+    return twinLoadPromise;
+  }
+
   async function renderDischarge() {
     const meters =
       lastMeters != null
@@ -392,12 +415,22 @@ export function mountWeatherWidget(root) {
           : 0;
     const serial = ++dischargeSerial;
     try {
-      const q = await getLiveDischargeAtChainage(meters);
+      let twin = getNadiTwinDischargeAtChainage(meters);
+      if (!Number.isFinite(twin?.q_m3s)) {
+        await ensureNadiTwinData();
+        if (serial !== dischargeSerial) return;
+        twin = getNadiTwinDischargeAtChainage(meters);
+      }
+      const q = Number.isFinite(twin?.q_m3s)
+        ? twin.q_m3s
+        : await getLiveDischargeAtChainage(meters);
       if (serial !== dischargeSerial) return;
       if (dischargeEl) {
         dischargeEl.textContent = formatMetricNumber(q, 1);
         const live = getCachedLiveHydrology();
-        dischargeEl.title = live?.provenance?.discharge || `Discharge at this chainage`;
+        dischargeEl.title = Number.isFinite(twin?.q_m3s)
+          ? `${twin.source || "NadiTwin Digital Twin"} · ${twin.freshness || "live"} (${Math.round(meters)} m)`
+          : live?.provenance?.discharge || `Discharge at this chainage`;
       }
       if (dischargeUnitEl) dischargeUnitEl.hidden = !Number.isFinite(q);
       document.dispatchEvent(
@@ -530,6 +563,10 @@ export function mountWeatherWidget(root) {
       }
     }
   }
+  function onNadiTwinHydrologyChange() {
+    void renderDischarge();
+  }
+  document.addEventListener("naditwin-hydrology-change", onNadiTwinHydrologyChange);
   document.addEventListener("joining-stream-wq", onJoiningStreamWq);
   document.addEventListener("weather-wq-at", onWeatherWqAt);
 
@@ -629,6 +666,7 @@ export function mountWeatherWidget(root) {
       document.removeEventListener("main-bod-cod-ready", onMainBodCodReady);
       document.removeEventListener("main-bod-cod-status", onMainBodCodStatus);
       document.removeEventListener("bod-cod-default-ready", onBodCodDefaultReady);
+      document.removeEventListener("naditwin-hydrology-change", onNadiTwinHydrologyChange);
       document.removeEventListener("joining-stream-wq", onJoiningStreamWq);
       document.removeEventListener("weather-wq-at", onWeatherWqAt);
       detail.dispose();

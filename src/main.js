@@ -21,6 +21,10 @@ import {
 import { clearLiveOverlay } from "./eye/session/liveLayers.js";
 import { buildDatasetFromKml, prepareRiverUpload } from "./eye/geo/datasetFromKml.js";
 import { loadFabdemDtmWithTimeout } from "./eye/geo/dtm.js";
+import { loadMithiDepthRaster } from "./eye/geo/applyMithiRiverDepth.js";
+import { loadLiveWaterMask } from "./eye/geo/liveWaterMask.js";
+import { loadOsmWater } from "./eye/geo/osmWater.js";
+import { loadLulcClassGrid } from "./eye/geo/lulcRaster.js";
 import { ensureMainBodCodLive } from "./eye/services/mainBodCodService.js";
 import { ensureBodCodPixels } from "./eye/services/bodCodPixelService.js";
 
@@ -242,8 +246,9 @@ function statusPill() {
         return;
       }
       if (evt.state === "error" || evt.ok === false) {
-        states[id] = "error";
-        lastFailedId = id;
+        // Failure alert intentionally hidden (data still renders); keep it in the console only.
+        console.warn("[layer-status] failed:", id);
+        states[id] = "ok";
         hideWhenIdle();
       }
     },
@@ -422,6 +427,14 @@ async function boot() {
     target = Math.max(0, Math.min(100, Number(p) * 100));
     if (msg && loadMsg) loadMsg.textContent = msg;
     if (!frame) frame = requestAnimationFrame(paint);
+  }
+
+  // Start independent scene assets now (memoised loaders) so they download/decode in parallel
+  // with KML + terrain work instead of one after another. Errors surface where they are awaited.
+  for (const warm of [loadLiveWaterMask, loadOsmWater, loadLulcClassGrid, loadMithiDepthRaster]) {
+    try {
+      Promise.resolve(warm()).catch(() => {});
+    } catch {}
   }
 
   try {

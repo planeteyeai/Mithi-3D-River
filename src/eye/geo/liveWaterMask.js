@@ -22,8 +22,8 @@ export const LIVE_WATER_BOUNDS = {
   west: 72.83456075,
 };
 
-/** Water area stated in water_depth (1).kml description (hectares). */
-export const LIVE_WATER_KML_AREA_HA = 72.48201756266876;
+/** Water area stated in LIVE WATER MITTHI.kml description (hectares). */
+export const LIVE_WATER_KML_AREA_HA = 57.770944375323324;
 
 /**
  * Minimum overlay alpha for a pixel to count as water.
@@ -81,7 +81,7 @@ async function decode() {
   }
 
   let blob = null;
-  const pngRes = await fetch(LIVE_WATER_PNG_URL, { cache: "force-cache" });
+  const pngRes = await fetch(`${LIVE_WATER_PNG_URL}?v=mithi-live-water-2026-12-07`, { cache: "force-cache" });
   if (pngRes.ok) {
     blob = await pngRes.blob();
   } else {
@@ -153,7 +153,7 @@ async function decode() {
     minAlpha: LIVE_WATER_MIN_ALPHA,
     coveragePct: Number(((100 * waterCount) / cleaned.length).toFixed(2)),
     bounds,
-    source: "water_depth (1).kml → mithi_river_water_overlay.png",
+    source: "LIVE WATER MITTHI.kml → mithi_river_water_overlay.png",
   });
 
   return {
@@ -164,7 +164,7 @@ async function decode() {
     mask: cleaned,
     isWaterAtLonLat,
     isWaterAtLocal,
-    source: "src/data/water_depth (1).kml",
+    source: "LIVE WATER MITTHI.kml",
     textureUrl: LIVE_WATER_PNG_URL,
     waterPixels: waterCount,
     areaHa,

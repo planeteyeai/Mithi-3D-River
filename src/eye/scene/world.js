@@ -512,7 +512,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
    */
   function cameraInRiverWater(camera, dt) {
     const waterTopY = SURFACE_Y + renderedWaterRiseM;
-    if (camera.position.y >= waterTopY - 0.02 || !river.mesh.visible) {
+    if (camera.position.y >= waterTopY - 0.02 || (!river.mesh.visible && !liveWaterSurface?.surface?.visible)) {
       underwaterCheckIn = 0;
       underwater = false;
       return false;
@@ -679,11 +679,14 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   // Empty wall group kept for API compatibility; never drawn (no vertical cliffs).
   if (river.walls) river.walls.visible = false;
   scene.add(river.walls);
+  if (dataset.isMandovi && VISUAL_LOCK.river?.kmlOnlyLiveWater && liveWaterSurface?.surface) {
+    river.mesh.visible = false;
+  }
   scene.add(river.mesh);
   if (seaConnection) scene.add(seaConnection);
   if (waterFill) {
-    // Mithi: KML sheet only — volume fill painted a bright corridor halo.
-    waterFill.visible = !dataset.isMandovi;
+    // Fill from river bed / DTM bed up to the live water surface (no air gap).
+    waterFill.visible = state.showWater !== false;
     scene.add(waterFill);
   }
   if (river.wire) scene.add(river.wire);
@@ -725,6 +728,18 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   let lastWaterYChangeTime = performance.now();
   const RAINFALL_VISUAL_RISE_SCALE = 4;
   const RAINFALL_VISUAL_RISE_FLOOR_M = 0.035;
+  const RAINFALL_VISUAL_RISE_CAP_M = 4.5;
+  /**
+   * Real rise (m) -> drawn rise (m). Starts at exactly 0 (no jump when rain begins), grows
+   * smoothly, and saturates softly instead of clipping so the peak keeps its shape.
+   */
+  function rainfallVisualRise(riseM) {
+    const r = Math.max(0, Number(riseM) || 0);
+    if (r <= 0) return 0;
+    const soft = RAINFALL_VISUAL_RISE_CAP_M * (1 - Math.exp(-(r * RAINFALL_VISUAL_RISE_SCALE) / RAINFALL_VISUAL_RISE_CAP_M));
+    // Keep very small rises legible, ramping in from 0 rather than popping to a fixed floor.
+    return Math.max(soft, Math.min(RAINFALL_VISUAL_RISE_FLOOR_M, r * 8));
+  }
   let hydrologySimulationRiseM = 0;
   let renderedHydrologySimulationRiseM = 0;
   let renderedHydrologySimulationRiseShown = 0;
@@ -1856,7 +1871,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       if (!Number.isFinite(riseM) || (state.floodMode === "api" && apiFloodLayer.userData?.hasFlood)) return false;
       hydrologySimulationRiseM = riseM;
       hydrologySimulationActive = true;
-      const visualRise = Math.min(4.5, Math.max(RAINFALL_VISUAL_RISE_FLOOR_M, Math.max(0, hydrologySimulationRiseM) * RAINFALL_VISUAL_RISE_SCALE));
+      const visualRise = rainfallVisualRise(hydrologySimulationRiseM);
       state.liveStageRiseM = visualRise;
       liveWaterSurface?.refresh?.();
       hydrologySimulationNeedsFinalUpdate ||= !!settled;
@@ -2496,12 +2511,16 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     setRiverVisible(on) {
       state.showWater = !!on;
       const waterOn = !!on;
-      // Mithi: continuous corridor ribbon (mithi_river.kml) for constant flow.
-      river.mesh.visible = waterOn;
+      const kmlOnly = !!(
+        dataset.isMandovi &&
+        VISUAL_LOCK.river?.kmlOnlyLiveWater &&
+        liveWaterSurface?.surface
+      );
+      // Mithi: only show the live water KML surface when available (never duplicate with corridor ribbon).
+      river.mesh.visible = waterOn && !kmlOnly;
       if (river.material) river.material.visible = waterOn;
       liveWaterSurface?.setVisible?.(waterOn);
-      // Mandovi/Mithi: never the corridor volume fill (bright halo).
-      if (waterFill) waterFill.visible = waterOn && !dataset.isMandovi;
+      if (waterFill) waterFill.visible = waterOn;
       applyRiverLook(river, waterOn ? "water" : "depth");
       lastWaterOn = waterOn;
       lastRiverLook = waterOn ? "water" : "depth";
@@ -2513,7 +2532,12 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     },
     setWaterSurfaceVisible(on) {
       state.showWater = !!on;
-      river.mesh.visible = !!on;
+      const kmlOnly = !!(
+        dataset.isMandovi &&
+        VISUAL_LOCK.river?.kmlOnlyLiveWater &&
+        liveWaterSurface?.surface
+      );
+      river.mesh.visible = !!on && !kmlOnly;
       if (river.material) river.material.visible = !!on;
       liveWaterSurface?.setVisible?.(!!on);
     },
@@ -3082,16 +3106,20 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       if (apiFloodActive) {
         const info = apiFloodLayer.userData.getInfo?.();
         const p = Math.max(0, Math.min(1, apiFloodLayer.userData.getProgress?.() || 0));
-        const riseM =
+        const explicitRiseM =
           Number.isFinite(info?._target_water_rise_m) && info._target_water_rise_m >= 0
             ? info._target_water_rise_m
             : Number.isFinite(info?.water_rise_m) && info.water_rise_m >= 0
               ? info.water_rise_m
               : null;
-        if (riseM != null) {
-          floodRise = p * riseM;
-          state.floodRiseM = floodRise;
+        let riseM = explicitRiseM;
+        if (riseM == null) {
+          const floodHa = Number(info?.flood_area_ha ?? info?.area_ha) || 0;
+          const waterHa = Math.max(10, Number(info?.water_area_ha) || 50);
+          riseM = floodHa > 0 ? Math.min(4.5, Math.max(0.55, 0.4 + (floodHa / waterHa) * 4.5)) : 0;
         }
+        floodRise = p * riseM;
+        state.floodRiseM = floodRise;
       }
       // Bank erosion: dark channel so neon green/yellow ribbon pops (reference look)
       const riverLook = cutaway
@@ -3133,14 +3161,15 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       if (simulationActive) {
         const targetRise = Math.max(0, hydrologySimulationRiseM);
         if (Math.abs(targetRise - hydrologyRiseShown) > 0.0005) {
-          const step = Math.max(0.002, Math.abs(targetRise - hydrologyRiseShown) * 0.28) * dt;
+          const step = Math.max(0.05, Math.abs(targetRise - hydrologyRiseShown) * 1.8) * dt;
           hydrologyRiseShown += Math.sign(targetRise - hydrologyRiseShown) * Math.min(step, Math.abs(targetRise - hydrologyRiseShown));
         } else {
           hydrologyRiseShown = targetRise;
         }
         renderedHydrologySimulationRiseShown = hydrologyRiseShown;
       } else if (!apiFloodActive) {
-        renderedHydrologySimulationRiseShown = hydrologyRiseShown * Math.min(1, dt * 4);
+        // Ease back to the neutral level gradually (was collapsing to ~0 in a single frame).
+        renderedHydrologySimulationRiseShown = hydrologyRiseShown * (1 - Math.min(1, dt * 0.8));
         hydrologyRiseShown = renderedHydrologySimulationRiseShown;
         if (hydrologyRiseShown < 0.0005) renderedHydrologySimulationRiseShown = hydrologyRiseShown = 0;
       }
@@ -3148,10 +3177,11 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       const sheetRise = apiFloodActive
         ? floodRise
         : simulationActive
-          ? Math.min(4.5, Math.max(RAINFALL_VISUAL_RISE_FLOOR_M, hydrologyRiseShown * RAINFALL_VISUAL_RISE_SCALE))
+          ? rainfallVisualRise(hydrologyRiseShown)
           : illustrativeRiseShown;
-      state.liveStageRiseM = simulationActive ? sheetRise : (apiFloodActive ? 0 : 0);
-      liveWaterSurface?.refresh?.();
+      state.liveStageRiseM = simulationActive ? sheetRise : 0;
+      liveWaterSurface?.refresh?.(sheetRise);
+      waterFill?.userData?.setRise?.(sheetRise);
       if (
         forceRiverRise ||
         bedExag !== lastExag ||
@@ -3182,14 +3212,12 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         riparianLayer?.userData.syncToWater(river.mesh, sheetRise);
         if (!apiFloodActive && !simulationActive) {
           floodLayer.setFloodRise?.(floodRise);
-          floodLayer.userData?.update?.(dt);
         } else if (simulationActive) {
           // Rainfall simulation spreads slowly from the channel using the
           // same DTM-aware flood plane at the real stage.
           // Flood sheet uses the TRUE stage (not the x4 river-ribbon exaggeration) so the
           // covered area on the map equals the flooded area reported in the panel.
           floodLayer.setFloodRise?.(hydrologyRiseShown);
-          floodLayer.userData?.update?.(dt);
         } else {
           // API flood water is the JalNetra extent sheet only.
           floodLayer.setFloodRise?.(0);
@@ -3197,6 +3225,12 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         }
         updateBridgePiers(bridges, bedExag, SURFACE_Y + sheetRise);
         applyRiverLook(river, riverLook);
+      }
+      // Advance the flood front EVERY frame. It used to run only on frames where the river
+      // sheet height changed, so once the stage levelled off the spread froze (worst in 2D).
+      if (!apiFloodActive) {
+        floodLayer.setFloodRise?.(simulationActive ? hydrologyRiseShown : floodRise);
+        floodLayer.userData?.update?.(dt);
       }
       if (state.hydrologyHidesFlood) {
         floodLayer.visible = false;
@@ -3246,12 +3280,11 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       if (river.material) river.material.visible = showSurface;
       if (seaConnection) seaConnection.visible = false;
       if (waterFill) {
-        // Mandovi: never show volume fill (bright halo). Other rivers: under-sheet only.
+        // Fill space between river bed / DTM bed and the water surface at current stage.
         waterFill.visible =
-          !dataset.isMandovi &&
           showSurface &&
           riverLook !== "cutaway" &&
-          !!liveFillOn &&
+          (!!liveFillOn || !dataset.isMandovi) &&
           riverLook !== "depth";
       }
       // Keep Mithi live-water + depth legend on; hide only the flat Updates overlay duplicate.
@@ -3376,15 +3409,9 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         particles.setReveal?.(r);
         waterFx.setReveal?.(r);
       }
-      const map2dIdle = isMap2DMode() && !cinematic.isActive();
-      if (map2dIdle) {
-        particles.mesh.visible = false;
-        waterFx.group.visible = false;
-      } else {
       if (particles.mesh.visible) particles.update(dt);
       if (waterFx.group.visible) waterFx.update(dt);
-        riverRain.update(dt);
-      }
+      riverRain.update(dt);
       rainfallSimParticles.update(dt);
       if (chainThrottle.ready(dt)) {
         chainage.update(cam.camera);
@@ -3394,6 +3421,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       distanceMeasure.update?.(cam.camera);
       siltAreaTool.update(cam.camera);
       pollutionHotspotLayer.userData.updateScale(cam.camera);
+      pollutionHotspotLayer.userData.updateLabels?.(cam.camera);
       assetMarkers.tick(dt);
       cinematic.update(dt);
       if (fishing) fishing.update(dt, cam.camera);

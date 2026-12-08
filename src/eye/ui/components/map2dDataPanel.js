@@ -159,9 +159,19 @@ export function mountMap2dDataPanel(stack, riverData) {
     if (!in2d) leaving = false;
     const in2dMode = in2d && !leaving;
     const hydroId = window.__MM_SCENE__?.getHydrologyActiveId?.() || null;
+    const uiRoot = document.getElementById("ui-root");
+    const mphDock = document.getElementById("mph-dock");
+    const siltOverlay = document.getElementById("silt-pro-overlay");
+    const externalPanelOpen =
+      state.floodMode === "api" ||
+      !!uiRoot?.classList?.contains("rainfall-sim-open") ||
+      !!uiRoot?.classList?.contains("flood-sim-open") ||
+      (mphDock && !mphDock.hidden) ||
+      (siltOverlay && !siltOverlay.hidden);
     const toolbarModule =
       !busy &&
-      ((hydroId && hydroId !== active?.layerId) ||
+      (externalPanelOpen ||
+        (hydroId && hydroId !== active?.layerId) ||
         !!state.mapFocusKind ||
         !!state.landUseFocusMode ||
         !!state.lithologyMode);
@@ -170,7 +180,7 @@ export function mountMap2dDataPanel(stack, riverData) {
     if (otherModule) resumeOpt = null;
 
     if (!in2dMode && active) {
-      resumeOpt = active;
+      resumeOpt = otherModule ? null : active;
       clear();
     } else if (otherModule && active) {
       clear({ hideLayer: !toolbarModule });

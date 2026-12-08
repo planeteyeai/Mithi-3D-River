@@ -1,16 +1,22 @@
 {
   "river": "Mithi",
-  "generated": "2026-12-07T11:57:47.894Z",
+  "generated": "2026-12-08T10:01:55.536Z",
   "method": {
-    "summary": "Rank = relative organic load. Each BOD/COD pixel scores mean(percentile of BOD, percentile of COD) within the Mithi pixel set; pixels at/above the minimum score within the link distance form a hotspot; hotspots are ranked by peak score, then max BOD, then max COD. Eutrophication, nitrogen and coliform classes are displayed as context and are NOT part of the score.",
+    "summary": "Rank = combined pollution score. Organic load = mean(percentile of BOD, percentile of COD) within the Mithi pixel set; candidate hotspots are clusters of pixels at/above the candidate score within the link distance. Each candidate also gets a 0-1 severity from its eutrophication, nitrogen-risk and coliform class (class position in the legend). Composite = equal-weight mean of the components that exist at that site (a missing layer is left out, never counted as 0). Ranked by composite, then organic load, then max BOD, then max COD. Severity: Extreme >= 0.85, High >= 0.70, Moderate >= 0.50, else Low.",
     "scoreName": "relative organic-load percentile",
     "minScore": 0.9,
     "linkDistanceM": 60,
-    "maxHotspots": 10,
-    "weights": null,
-    "weightsNote": "No weighted blend: Mithi has no data/methodology supporting class weights.",
+    "maxHotspots": 12,
+    "candidateMinScore": 0.75,
+    "weights": "equal",
+    "weightsNote": "Equal weights: Mithi has no data/methodology supporting unequal class weights.",
+    "severityBands": {
+      "extreme": 0.85,
+      "high": 0.7,
+      "moderate": 0.5
+    },
     "tssUsed": false,
-    "classRadiusM": 40,
+    "classRadiusM": 100,
     "caveats": [
       "Percentiles are relative to Mithi only; they are not regulatory (CPCB) classes.",
       "BOD/COD pixels carry no observation date in the source file.",
@@ -38,14 +44,117 @@
     },
     "classifications": {
       "eutrophication": {
-        "available": false,
+        "available": true,
         "endpoint": "/api/eutrophication",
-        "reason": "No JalNetra response stored for this AOI (endpoint timed out / not fetched). Hotspots show N/A."
+        "title": "Eutrophication (trophic class)",
+        "sensor": "Sentinel-2",
+        "imageDate": "2026-12-07",
+        "resolutionM": 20,
+        "classifiedWaterAreaHa": 22.51,
+        "analysisAreaHa": 213.38,
+        "classes": [
+          {
+            "id": 1,
+            "name": "Oligotrophic",
+            "color": "#2c7bb6",
+            "range": "< 2.6 ug/L (TSI < 40)"
+          },
+          {
+            "id": 2,
+            "name": "Mesotrophic",
+            "color": "#abd9e9",
+            "range": "2.6 - 7.3 ug/L (TSI 40-50)"
+          },
+          {
+            "id": 3,
+            "name": "Eutrophic",
+            "color": "#fdae61",
+            "range": "7.3 - 56 ug/L (TSI 50-70)"
+          },
+          {
+            "id": 4,
+            "name": "Hypereutrophic",
+            "color": "#d7191c",
+            "range": "> 56 ug/L (TSI > 70)"
+          }
+        ],
+        "classAreasHa": {
+          "1": 0,
+          "2": 0.08,
+          "3": 19.95,
+          "4": 2.48
+        },
+        "disclaimer": "Trophic class from satellite chlorophyll-a (Carlson TSI). Not a lab-measured nutrient concentration.",
+        "sampling": "worst class within 100 m of the hotspot pixel; null when no classified pixel is inside that radius",
+        "file": "pollution-inputs/eutrophication.kml",
+        "paletteMatching": {
+          "method": "hue match: JalNetra PNG palette differs from the published legend hex values",
+          "apiAreaHa": {
+            "1": 0,
+            "2": 0.08,
+            "3": 19.95,
+            "4": 2.48
+          },
+          "rasterAreaHa": {
+            "1": 0,
+            "2": 0,
+            "3": 7.569,
+            "4": 1.666
+          },
+          "areaOrderingAgrees": false
+        }
       },
       "nitrogen": {
-        "available": false,
+        "available": true,
         "endpoint": "/api/nitrogen",
-        "reason": "No JalNetra response stored for this AOI (endpoint timed out / not fetched). Hotspots show N/A."
+        "title": "High-nitrogen risk class",
+        "sensor": "Sentinel-2",
+        "imageDate": "2026-12-07",
+        "resolutionM": 20,
+        "classifiedWaterAreaHa": 22.51,
+        "analysisAreaHa": 213.38,
+        "classes": [
+          {
+            "id": 1,
+            "name": "Low",
+            "color": "#1a9641",
+            "range": "risk <= 0.33"
+          },
+          {
+            "id": 2,
+            "name": "Moderate",
+            "color": "#ffffbf",
+            "range": "0.33 - 0.66"
+          },
+          {
+            "id": 3,
+            "name": "High",
+            "color": "#d7191c",
+            "range": "risk > 0.66"
+          }
+        ],
+        "classAreasHa": {
+          "1": 0,
+          "2": 0.44,
+          "3": 22.07
+        },
+        "disclaimer": "Nitrogen risk class only â€” NOT mg N/L or laboratory nitrogen.",
+        "sampling": "worst class within 100 m of the hotspot pixel; null when no classified pixel is inside that radius",
+        "file": "pollution-inputs/nitrogen.kml",
+        "paletteMatching": {
+          "method": "hue match: JalNetra PNG palette differs from the published legend hex values",
+          "apiAreaHa": {
+            "1": 0,
+            "2": 0.44,
+            "3": 22.07
+          },
+          "rasterAreaHa": {
+            "1": 0,
+            "2": 0,
+            "3": 9.235
+          },
+          "areaOrderingAgrees": false
+        }
       },
       "coliform": {
         "available": true,
@@ -82,8 +191,14 @@
             "range": "> 2000 (relative)"
           }
         ],
+        "classAreasHa": {
+          "1": 1.66,
+          "2": 13.59,
+          "3": 6.28,
+          "4": 0.98
+        },
         "disclaimer": "Coliform / E. coli class is a relative satellite rank. It is NOT laboratory CFU/100 ml.",
-        "sampling": "worst class within 40 m of the hotspot pixel; null when no classified pixel is inside that radius",
+        "sampling": "worst class within 100 m of the hotspot pixel; null when no classified pixel is inside that radius",
         "file": "pollution-inputs/coliform.kml",
         "paletteMatching": {
           "method": "hue match: JalNetra PNG palette differs from the published legend hex values",
@@ -111,9 +226,77 @@
     "north": 19.087677
   },
   "scoredPixelCount": 1061,
-  "highScorePixelCount": 107,
-  "candidateCount": 52,
+  "highScorePixelCount": 267,
+  "candidateCount": 55,
   "hotspots": [
+    {
+      "id": "mithi-pollution:72.865438:19.054732",
+      "lat": 19.054732,
+      "lon": 72.865438,
+      "peakScore": 0.8804,
+      "bodPercentile": 0.884,
+      "codPercentile": 0.8769,
+      "pixelCount": 5,
+      "maxBod": 13.72,
+      "maxCod": 31.82,
+      "meanBod": 13.428,
+      "meanCod": 31.246,
+      "rank": 1,
+      "eutrophication": {
+        "classId": 4,
+        "classLabel": "Hypereutrophic",
+        "color": "#d7191c",
+        "radiusM": 100,
+        "classifiedPixels": 3708,
+        "nearestClassifiedM": 26.6,
+        "method": "worst class within radius (hue-matched to legend)",
+        "severity": 1
+      },
+      "nitrogen": {
+        "classId": 3,
+        "classLabel": "High",
+        "color": "#d7191c",
+        "radiusM": 100,
+        "classifiedPixels": 3708,
+        "nearestClassifiedM": 26.6,
+        "method": "worst class within radius (hue-matched to legend)",
+        "severity": 1
+      },
+      "coliform": {
+        "classId": 4,
+        "classLabel": "Highly risk",
+        "color": "#d7191c",
+        "radiusM": 100,
+        "classifiedPixels": 3708,
+        "nearestClassifiedM": 26.6,
+        "method": "worst class within radius (hue-matched to legend)",
+        "severity": 1
+      },
+      "compositeScore": 0.9701,
+      "componentScores": {
+        "organic": 0.8804,
+        "eutrophication": 1,
+        "nitrogen": 1,
+        "coliform": 1
+      },
+      "componentsUsed": [
+        "organic",
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsImputed": [],
+      "componentsMissing": [],
+      "severity": "Extreme",
+      "dataQuality": {
+        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
+        "classifications": {
+          "eutrophication": "classified (Sentinel-2 relative class)",
+          "nitrogen": "classified (Sentinel-2 relative class)",
+          "coliform": "classified (Sentinel-2 relative class)"
+        }
+      }
+    },
     {
       "id": "mithi-pollution:72.864278:19.056345",
       "lat": 19.056345,
@@ -121,21 +304,64 @@
       "peakScore": 1,
       "bodPercentile": 1,
       "codPercentile": 1,
-      "pixelCount": 1,
+      "pixelCount": 9,
       "maxBod": 21.51,
       "maxCod": 48.16,
-      "meanBod": 21.51,
-      "meanCod": 48.16,
-      "rank": 1,
-      "eutrophication": null,
-      "nitrogen": null,
-      "coliform": null,
+      "meanBod": 14.357,
+      "meanCod": 33.481,
+      "rank": 2,
+      "eutrophication": {
+        "classId": 3,
+        "classLabel": "Eutrophic",
+        "color": "#fdae61",
+        "radiusM": 100,
+        "classifiedPixels": 1541,
+        "nearestClassifiedM": 60.9,
+        "method": "worst class within radius (hue-matched to legend)",
+        "severity": 0.6666666666666666
+      },
+      "nitrogen": {
+        "classId": 3,
+        "classLabel": "High",
+        "color": "#d7191c",
+        "radiusM": 100,
+        "classifiedPixels": 1541,
+        "nearestClassifiedM": 60.9,
+        "method": "worst class within radius (hue-matched to legend)",
+        "severity": 1
+      },
+      "coliform": {
+        "classId": 3,
+        "classLabel": "High",
+        "color": "#fdae61",
+        "radiusM": 100,
+        "classifiedPixels": 1541,
+        "nearestClassifiedM": 60.9,
+        "method": "worst class within radius (hue-matched to legend)",
+        "severity": 0.6666666666666666
+      },
+      "compositeScore": 0.8333,
+      "componentScores": {
+        "organic": 1,
+        "eutrophication": 0.6666666666666666,
+        "nitrogen": 1,
+        "coliform": 0.6666666666666666
+      },
+      "componentsUsed": [
+        "organic",
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsImputed": [],
+      "componentsMissing": [],
+      "severity": "High",
       "dataQuality": {
         "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
         "classifications": {
-          "eutrophication": "unavailable",
-          "nitrogen": "unavailable",
-          "coliform": "no classified pixel within radius"
+          "eutrophication": "classified (Sentinel-2 relative class)",
+          "nitrogen": "classified (Sentinel-2 relative class)",
+          "coliform": "classified (Sentinel-2 relative class)"
         }
       }
     },
@@ -146,95 +372,37 @@
       "peakScore": 0.9991,
       "bodPercentile": 0.9991,
       "codPercentile": 0.9991,
-      "pixelCount": 3,
+      "pixelCount": 59,
       "maxBod": 20.97,
       "maxCod": 46.83,
-      "meanBod": 17.097,
-      "meanCod": 38.863,
-      "rank": 2,
-      "eutrophication": null,
-      "nitrogen": null,
-      "coliform": null,
-      "dataQuality": {
-        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
-        "classifications": {
-          "eutrophication": "unavailable",
-          "nitrogen": "unavailable",
-          "coliform": "no classified pixel within radius"
-        }
-      }
-    },
-    {
-      "id": "mithi-pollution:72.836738:19.048437",
-      "lat": 19.048437,
-      "lon": 72.836738,
-      "peakScore": 0.9981,
-      "bodPercentile": 0.9981,
-      "codPercentile": 0.9981,
-      "pixelCount": 4,
-      "maxBod": 17.94,
-      "maxCod": 40.43,
-      "meanBod": 16.873,
-      "meanCod": 38.323,
+      "meanBod": 14.043,
+      "meanCod": 32.708,
       "rank": 3,
       "eutrophication": null,
       "nitrogen": null,
       "coliform": null,
+      "compositeScore": 0.7806,
+      "componentScores": {
+        "organic": 0.9991,
+        "eutrophication": null,
+        "nitrogen": null,
+        "coliform": null
+      },
+      "componentsUsed": [
+        "organic"
+      ],
+      "componentsImputed": [
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsMissing": [],
+      "severity": "High",
       "dataQuality": {
         "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
         "classifications": {
-          "eutrophication": "unavailable",
-          "nitrogen": "unavailable",
-          "coliform": "no classified pixel within radius"
-        }
-      }
-    },
-    {
-      "id": "mithi-pollution:72.878159:19.085229",
-      "lat": 19.085229,
-      "lon": 72.878159,
-      "peakScore": 0.9955,
-      "bodPercentile": 0.9948,
-      "codPercentile": 0.9962,
-      "pixelCount": 9,
-      "maxBod": 17.14,
-      "maxCod": 38.85,
-      "meanBod": 15.14,
-      "meanCod": 34.942,
-      "rank": 4,
-      "eutrophication": null,
-      "nitrogen": null,
-      "coliform": null,
-      "dataQuality": {
-        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
-        "classifications": {
-          "eutrophication": "unavailable",
-          "nitrogen": "unavailable",
-          "coliform": "no classified pixel within radius"
-        }
-      }
-    },
-    {
-      "id": "mithi-pollution:72.877342:19.082239",
-      "lat": 19.082239,
-      "lon": 72.877342,
-      "peakScore": 0.9953,
-      "bodPercentile": 0.9972,
-      "codPercentile": 0.9934,
-      "pixelCount": 2,
-      "maxBod": 17.22,
-      "maxCod": 38.58,
-      "meanBod": 16.055,
-      "meanCod": 36.4,
-      "rank": 5,
-      "eutrophication": null,
-      "nitrogen": null,
-      "coliform": null,
-      "dataQuality": {
-        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
-        "classifications": {
-          "eutrophication": "unavailable",
-          "nitrogen": "unavailable",
+          "eutrophication": "no classified pixel within radius",
+          "nitrogen": "no classified pixel within radius",
           "coliform": "no classified pixel within radius"
         }
       }
@@ -246,20 +414,37 @@
       "peakScore": 0.995,
       "bodPercentile": 0.9948,
       "codPercentile": 0.9953,
-      "pixelCount": 2,
+      "pixelCount": 4,
       "maxBod": 17.14,
       "maxCod": 38.84,
-      "meanBod": 15.59,
-      "meanCod": 35.86,
-      "rank": 6,
+      "meanBod": 14.42,
+      "meanCod": 33.598,
+      "rank": 4,
       "eutrophication": null,
       "nitrogen": null,
       "coliform": null,
+      "compositeScore": 0.7796,
+      "componentScores": {
+        "organic": 0.995,
+        "eutrophication": null,
+        "nitrogen": null,
+        "coliform": null
+      },
+      "componentsUsed": [
+        "organic"
+      ],
+      "componentsImputed": [
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsMissing": [],
+      "severity": "High",
       "dataQuality": {
         "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
         "classifications": {
-          "eutrophication": "unavailable",
-          "nitrogen": "unavailable",
+          "eutrophication": "no classified pixel within radius",
+          "nitrogen": "no classified pixel within radius",
           "coliform": "no classified pixel within radius"
         }
       }
@@ -271,70 +456,37 @@
       "peakScore": 0.9925,
       "bodPercentile": 0.9934,
       "codPercentile": 0.9915,
-      "pixelCount": 5,
+      "pixelCount": 24,
       "maxBod": 17.11,
-      "maxCod": 38.42,
-      "meanBod": 15.552,
-      "meanCod": 35.414,
-      "rank": 7,
-      "eutrophication": null,
-      "nitrogen": null,
-      "coliform": null,
-      "dataQuality": {
-        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
-        "classifications": {
-          "eutrophication": "unavailable",
-          "nitrogen": "unavailable",
-          "coliform": "no classified pixel within radius"
-        }
-      }
-    },
-    {
-      "id": "mithi-pollution:72.875677:19.078697",
-      "lat": 19.078697,
-      "lon": 72.875677,
-      "peakScore": 0.9917,
-      "bodPercentile": 0.991,
-      "codPercentile": 0.9925,
-      "pixelCount": 3,
-      "maxBod": 16.88,
       "maxCod": 38.48,
-      "meanBod": 15.77,
-      "meanCod": 36.113,
-      "rank": 8,
+      "meanBod": 14.335,
+      "meanCod": 33.228,
+      "rank": 5,
       "eutrophication": null,
       "nitrogen": null,
       "coliform": null,
+      "compositeScore": 0.7789,
+      "componentScores": {
+        "organic": 0.9925,
+        "eutrophication": null,
+        "nitrogen": null,
+        "coliform": null
+      },
+      "componentsUsed": [
+        "organic"
+      ],
+      "componentsImputed": [
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsMissing": [],
+      "severity": "High",
       "dataQuality": {
         "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
         "classifications": {
-          "eutrophication": "unavailable",
-          "nitrogen": "unavailable",
-          "coliform": "no classified pixel within radius"
-        }
-      }
-    },
-    {
-      "id": "mithi-pollution:72.878224:19.080081",
-      "lat": 19.080081,
-      "lon": 72.878224,
-      "peakScore": 0.9915,
-      "bodPercentile": 0.9925,
-      "codPercentile": 0.9906,
-      "pixelCount": 2,
-      "maxBod": 17.03,
-      "maxCod": 38.23,
-      "meanBod": 15.775,
-      "meanCod": 35.81,
-      "rank": 9,
-      "eutrophication": null,
-      "nitrogen": null,
-      "coliform": null,
-      "dataQuality": {
-        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
-        "classifications": {
-          "eutrophication": "unavailable",
-          "nitrogen": "unavailable",
+          "eutrophication": "no classified pixel within radius",
+          "nitrogen": "no classified pixel within radius",
           "coliform": "no classified pixel within radius"
         }
       }
@@ -346,20 +498,289 @@
       "peakScore": 0.9887,
       "bodPercentile": 0.9887,
       "codPercentile": 0.9887,
-      "pixelCount": 2,
+      "pixelCount": 4,
       "maxBod": 16.43,
       "maxCod": 37.25,
-      "meanBod": 15.645,
-      "meanCod": 35.645,
+      "meanBod": 14.375,
+      "meanCod": 33.33,
+      "rank": 6,
+      "eutrophication": null,
+      "nitrogen": null,
+      "coliform": null,
+      "compositeScore": 0.778,
+      "componentScores": {
+        "organic": 0.9887,
+        "eutrophication": null,
+        "nitrogen": null,
+        "coliform": null
+      },
+      "componentsUsed": [
+        "organic"
+      ],
+      "componentsImputed": [
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsMissing": [],
+      "severity": "High",
+      "dataQuality": {
+        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
+        "classifications": {
+          "eutrophication": "no classified pixel within radius",
+          "nitrogen": "no classified pixel within radius",
+          "coliform": "no classified pixel within radius"
+        }
+      }
+    },
+    {
+      "id": "mithi-pollution:72.872851:19.076768",
+      "lat": 19.076768,
+      "lon": 72.872851,
+      "peakScore": 0.9858,
+      "bodPercentile": 0.984,
+      "codPercentile": 0.9877,
+      "pixelCount": 20,
+      "maxBod": 15.99,
+      "maxCod": 36.81,
+      "meanBod": 13.885,
+      "meanCod": 32.48,
+      "rank": 7,
+      "eutrophication": null,
+      "nitrogen": null,
+      "coliform": null,
+      "compositeScore": 0.7773,
+      "componentScores": {
+        "organic": 0.9858,
+        "eutrophication": null,
+        "nitrogen": null,
+        "coliform": null
+      },
+      "componentsUsed": [
+        "organic"
+      ],
+      "componentsImputed": [
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsMissing": [],
+      "severity": "High",
+      "dataQuality": {
+        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
+        "classifications": {
+          "eutrophication": "no classified pixel within radius",
+          "nitrogen": "no classified pixel within radius",
+          "coliform": "no classified pixel within radius"
+        }
+      }
+    },
+    {
+      "id": "mithi-pollution:72.848381:19.051554",
+      "lat": 19.051554,
+      "lon": 72.848381,
+      "peakScore": 0.9821,
+      "bodPercentile": 0.983,
+      "codPercentile": 0.9811,
+      "pixelCount": 9,
+      "maxBod": 15.89,
+      "maxCod": 36.05,
+      "meanBod": 14.447,
+      "meanCod": 33.267,
+      "rank": 8,
+      "eutrophication": null,
+      "nitrogen": null,
+      "coliform": null,
+      "compositeScore": 0.7763,
+      "componentScores": {
+        "organic": 0.9821,
+        "eutrophication": null,
+        "nitrogen": null,
+        "coliform": null
+      },
+      "componentsUsed": [
+        "organic"
+      ],
+      "componentsImputed": [
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsMissing": [],
+      "severity": "High",
+      "dataQuality": {
+        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
+        "classifications": {
+          "eutrophication": "no classified pixel within radius",
+          "nitrogen": "no classified pixel within radius",
+          "coliform": "no classified pixel within radius"
+        }
+      }
+    },
+    {
+      "id": "mithi-pollution:72.871750:19.073774",
+      "lat": 19.073774,
+      "lon": 72.87175,
+      "peakScore": 0.9755,
+      "bodPercentile": 0.9745,
+      "codPercentile": 0.9764,
+      "pixelCount": 4,
+      "maxBod": 15.46,
+      "maxCod": 35.71,
+      "meanBod": 14.183,
+      "meanCod": 33.043,
+      "rank": 9,
+      "eutrophication": null,
+      "nitrogen": null,
+      "coliform": null,
+      "compositeScore": 0.7747,
+      "componentScores": {
+        "organic": 0.9755,
+        "eutrophication": null,
+        "nitrogen": null,
+        "coliform": null
+      },
+      "componentsUsed": [
+        "organic"
+      ],
+      "componentsImputed": [
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsMissing": [],
+      "severity": "High",
+      "dataQuality": {
+        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
+        "classifications": {
+          "eutrophication": "no classified pixel within radius",
+          "nitrogen": "no classified pixel within radius",
+          "coliform": "no classified pixel within radius"
+        }
+      }
+    },
+    {
+      "id": "mithi-pollution:72.868806:19.058836",
+      "lat": 19.058836,
+      "lon": 72.868806,
+      "peakScore": 0.9705,
+      "bodPercentile": 0.9675,
+      "codPercentile": 0.9736,
+      "pixelCount": 2,
+      "maxBod": 15.28,
+      "maxCod": 35.54,
+      "meanBod": 14.22,
+      "meanCod": 33.445,
       "rank": 10,
       "eutrophication": null,
       "nitrogen": null,
       "coliform": null,
+      "compositeScore": 0.7734,
+      "componentScores": {
+        "organic": 0.9705,
+        "eutrophication": null,
+        "nitrogen": null,
+        "coliform": null
+      },
+      "componentsUsed": [
+        "organic"
+      ],
+      "componentsImputed": [
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsMissing": [],
+      "severity": "High",
       "dataQuality": {
         "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
         "classifications": {
-          "eutrophication": "unavailable",
-          "nitrogen": "unavailable",
+          "eutrophication": "no classified pixel within radius",
+          "nitrogen": "no classified pixel within radius",
+          "coliform": "no classified pixel within radius"
+        }
+      }
+    },
+    {
+      "id": "mithi-pollution:72.873209:19.071081",
+      "lat": 19.071081,
+      "lon": 72.873209,
+      "peakScore": 0.9703,
+      "bodPercentile": 0.9717,
+      "codPercentile": 0.9689,
+      "pixelCount": 9,
+      "maxBod": 15.39,
+      "maxCod": 35.27,
+      "meanBod": 13.804,
+      "meanCod": 32.082,
+      "rank": 11,
+      "eutrophication": null,
+      "nitrogen": null,
+      "coliform": null,
+      "compositeScore": 0.7734,
+      "componentScores": {
+        "organic": 0.9703,
+        "eutrophication": null,
+        "nitrogen": null,
+        "coliform": null
+      },
+      "componentsUsed": [
+        "organic"
+      ],
+      "componentsImputed": [
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsMissing": [],
+      "severity": "High",
+      "dataQuality": {
+        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
+        "classifications": {
+          "eutrophication": "no classified pixel within radius",
+          "nitrogen": "no classified pixel within radius",
+          "coliform": "no classified pixel within radius"
+        }
+      }
+    },
+    {
+      "id": "mithi-pollution:72.858027:19.054918",
+      "lat": 19.054918,
+      "lon": 72.858027,
+      "peakScore": 0.9613,
+      "bodPercentile": 0.9632,
+      "codPercentile": 0.9594,
+      "pixelCount": 3,
+      "maxBod": 15.13,
+      "maxCod": 34.61,
+      "meanBod": 14.66,
+      "meanCod": 33.687,
+      "rank": 12,
+      "eutrophication": null,
+      "nitrogen": null,
+      "coliform": null,
+      "compositeScore": 0.7711,
+      "componentScores": {
+        "organic": 0.9613,
+        "eutrophication": null,
+        "nitrogen": null,
+        "coliform": null
+      },
+      "componentsUsed": [
+        "organic"
+      ],
+      "componentsImputed": [
+        "eutrophication",
+        "nitrogen",
+        "coliform"
+      ],
+      "componentsMissing": [],
+      "severity": "High",
+      "dataQuality": {
+        "bodCod": "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
+        "classifications": {
+          "eutrophication": "no classified pixel within radius",
+          "nitrogen": "no classified pixel within radius",
           "coliform": "no classified pixel within radius"
         }
       }

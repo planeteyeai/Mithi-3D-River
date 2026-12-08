@@ -6,8 +6,8 @@ import { interpolateChainage } from "../geo/chainage.js";
 
 const GENERIC_NAME = /^(road\s+)?bridge(?:\s+\d+)?$/i;
 const LANDMARK_DEDUPE_M = 300;
-const LIFT_PX = 42;
-const GAP_PX = 8;
+const LIFT_PX = 48;
+const GAP_PX = 12;
 const EDGE_PX = 8;
 const MAX_DIST_M = 20000;
 /** Low, grazing cameras only label nearby landmarks so the horizon doesn't clutter. */
@@ -125,6 +125,7 @@ export function createBridgeLabels(bridgesGroup, dataset) {
       out.push({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom });
     };
     for (const node of root?.children || []) push(node);
+    for (const node of document.querySelectorAll(".rainfall-timeline:not([hidden]), .rainfall-left-dock:not([hidden]), .flood-legend:not([hidden]), .mph-dock:not([hidden]), .php-dock:not([hidden]), .river-data-fab:not([hidden])")) push(node);
     for (const node of document.querySelectorAll(".chainage-destination-marker:not([hidden]) .chainage-destination-banner")) push(node);
     for (const node of document.querySelectorAll(".area-label.is-visible")) push(node);
     return out;
