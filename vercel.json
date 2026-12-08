@@ -28,6 +28,10 @@
       "destination": "https://jalnetra-software-production.up.railway.app/:path*"
     },
     {
+      "source": "/naditwin-api/:path*",
+      "destination": "https://naditwin-production.up.railway.app/:path*"
+    },
+    {
       "source": "/rivereye-api/:path*",
       "destination": "https://rivereye-production.up.railway.app/api/:path*"
     },
@@ -44,7 +48,7 @@
       "destination": "https://overpass.openstreetmap.fr/api/interpreter"
     },
     {
-      "source": "/((?!assets/|data/|jalnetra-api/|rivereye-api/|osm-overpass|api/|favicon).*)",
+      "source": "/((?!assets/|data/|jalnetra-api/|rivereye-api/|naditwin-api/|osm-overpass|api/|favicon).*)",
       "destination": "/index.html"
     }
   ],
