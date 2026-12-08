@@ -73,3 +73,15 @@ CREATE TABLE IF NOT EXISTS flood_catalog (
   fetched_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (project_id, aoi_hash)
 );
+
+-- Monthly JalNetra silt products (classification + volume). One row per kind+month;
+-- the KML (with its embedded PNG GroundOverlay) is stored because JalNetra kml_ids expire.
+CREATE TABLE IF NOT EXISTS silt_months (
+  project_id  TEXT NOT NULL DEFAULT 'mithi',
+  kind        TEXT NOT NULL,            -- 'classification' | 'volume'
+  period      TEXT NOT NULL,            -- 'YYYY-MM'
+  summary     JSONB,                    -- JalNetra per-month stats (categories / volume / water area)
+  kml_text    TEXT,
+  fetched_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (project_id, kind, period)
+);

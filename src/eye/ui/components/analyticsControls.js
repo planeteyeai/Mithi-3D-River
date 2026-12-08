@@ -256,10 +256,16 @@ export function mountAnalyticsControls(root, dataset) {
       pollutionHud.setStatus("");
       return;
     }
+    window.__MM_SCENE__?.hideHydrology?.();
+    activeHydroId = null;
+    clearHydroLegend();
+    pollutionTheme.hide();
+    pollutionKeys.hide();
     pollutionHud.setActiveOption(opt.id);
     pollutionHud.setStatus(`<strong>${escapeHtml(opt.tip)}</strong><span>Loading map…</span>`);
     try {
       const result = await window.__MM_SCENE__?.showHydrologyLayer?.(layerId);
+      if (result?.superseded) return;
       if (result?.available) {
         activeHydroId = layerId;
         pollutionHud.setStatus("");
@@ -374,11 +380,10 @@ export function mountAnalyticsControls(root, dataset) {
   climateSwitch.setAttribute("aria-label", "Climate or AQI view");
   climateSwitch.hidden = true;
   climateSwitch.innerHTML =
-    `<button type="button" role="tab" data-climate-view="climate">Climate</button>` +
     `<button type="button" role="tab" data-climate-view="aqi">AQI</button>`;
   root.appendChild(climateSwitch);
   /** Last Climate & AQI view — the sun button reopens it. */
-  let climateView = "climate";
+  let climateView = "aqi";
 
   const modal = document.createElement("div");
   modal.className = "river-analysis-modal-backdrop";
@@ -683,11 +688,17 @@ export function mountAnalyticsControls(root, dataset) {
       return;
     }
 
+    window.__MM_SCENE__?.hideHydrology?.();
+    activeHydroId = null;
+    clearHydroLegend();
+    waterQualityTheme.hide();
     waterQualityHud.setActiveOption(opt.id);
+    waterQualityHud.setStatus(`<strong>${escapeHtml(opt.tip)}</strong><span>Loading map…</span>`);
     let last = null;
     for (const id of tryIds) {
       try {
         const result = await window.__MM_SCENE__?.showHydrologyLayer?.(id);
+        if (result?.superseded) return;
         last = result;
         if (!result) continue;
         activeHydroId = id;
@@ -906,10 +917,10 @@ export function mountAnalyticsControls(root, dataset) {
     pollutionTheme.hide();
     waterQualityTheme.hide();
 
-    if (leg.type === "image") {
+    if (leg.type === "image" && leg.url) {
       hydroLegend.innerHTML = `
         <div class="hydro-legend-hud-title">${escapeHtml(leg.title || "GEOLOGY")}</div>
-        <img src="${escapeHtml(leg.url)}" alt="Geology legend" class="hydro-legend-hud-img"/>
+        <img src="${escapeHtml(leg.url)}" alt="${escapeHtml(leg.title || "Layer")} legend" class="hydro-legend-hud-img"/>
         <button type="button" class="hydro-legend-clear" id="hydro-clear-layer">Clear layer</button>`;
     } else if (leg.type === "classes") {
       const yearRow =
@@ -972,6 +983,11 @@ export function mountAnalyticsControls(root, dataset) {
         e.stopPropagation();
         const year = Number(btn.dataset.lulcYear);
         if (!Number.isFinite(year)) return;
+        if (year >= 2027) {
+          landUseHud.setStatus(
+            `<strong>LULC ${year} UPDATING</strong><span>Checking for the new Mithi annual layer after current data updates…</span>`,
+          );
+        }
         try {
           const result = await window.__MM_SCENE__?.setLulcYear?.(year);
           if (result?.available) {
@@ -1116,8 +1132,6 @@ export function mountAnalyticsControls(root, dataset) {
   el.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-analytics]");
     if (!button) return;
-    // 2D map owns River Data analyses — block 3D analytics toolbar there.
-    if (isMap2dMode()) return;
     document.dispatchEvent(new CustomEvent("river-measure-clear"));
     const type = button.dataset.analytics;
 
@@ -1248,8 +1262,7 @@ export function mountAnalyticsControls(root, dataset) {
         syncClimateSwitch();
         return;
       }
-      if (climateView === "aqi") openAqiView();
-      else openClimateView();
+      openAqiView();
       return;
     }
 
@@ -1522,20 +1535,11 @@ export function mountAnalyticsControls(root, dataset) {
     });
   }
 
-  function isMap2dMode() {
-    const m = state.cameraMode;
-    return m === "aerial" || m === "top" || m === "2d";
-  }
-
-  /** 2D = River Data analyses only; 3D = Geology / WQ / Pollution / Land Use / Climate. */
+  /** Toolbar stays available in both 2D and 3D. */
   function syncViewMode() {
-    const map2d = isMap2dMode();
-    el.hidden = map2d;
-    el.setAttribute("aria-hidden", map2d ? "true" : "false");
-    el.classList.toggle("is-map-2d-hidden", map2d);
-    if (map2d) {
-      closeAll();
-    }
+    el.hidden = false;
+    el.setAttribute("aria-hidden", "false");
+    el.classList.remove("is-map-2d-hidden");
   }
 
   document.addEventListener("view-mode-change", syncViewMode);

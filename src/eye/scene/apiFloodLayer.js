@@ -729,7 +729,7 @@ export function createApiFloodLayer(dataset) {
 
         // Max depth on flooded cells under the final water surface (WSE − ground).
         if (hasWaterLevel && Number.isFinite(finalWaterMsl) && sceneFinalWaterLevelY > gy) {
-          const depthM = finalWaterMsl - verticalDatumPipeline.sceneYToWseMsl(gy);
+          const depthM = sceneFinalWaterLevelY - gy; // scene units are metres (same frame as the rendered depth)
           if (Number.isFinite(depthM) && depthM > maxActualDepthM) maxActualDepthM = depthM;
         }
 

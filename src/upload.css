@@ -95,6 +95,7 @@
   cursor: pointer;
 }
 .jalnetra-layer-toast__saved { margin-top: 4px; color: #c4d6da; font-size: 11px; line-height: 1.35; }
+.jalnetra-layer-toast.is-failed .jalnetra-layer-toast__saved { color: #fecaca; }
 .jalnetra-layer-toast[hidden] {
   display: none !important;
 }

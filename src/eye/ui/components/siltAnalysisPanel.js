@@ -220,9 +220,10 @@ function thicknessSection(r) {
   const vi = r.volumeIndex;
   const viBody =
     vi?.status === "DERIVED"
-      ? `${kv("Min / Mean / Max", [vi.min, vi.mean, vi.max].map((v) => formatSiltValue(v, { digits: 1 })).join(" / "))}
-         ${kv("Median", formatSiltValue(vi.median, { digits: 1 }))}
-         <p class="silt-note">Volume-surface value on 0–${formatSiltValue(vi.scaleMax)} scale · unit unconfirmed in source · not thickness.</p>`
+      ? `${kv("Min / Mean / Max", [vi.min, vi.mean, vi.max].map((v) => formatSiltValue(v, { digits: 1, unit: " m³" })).join(" / "))}
+         ${kv("Median", formatSiltValue(vi.median, { digits: 1, unit: " m³" }))}
+         ${Number.isFinite(vi.total) ? kv("Total volume index", `${formatSiltValue(vi.total, { digits: 0, unit: " m³" })} (${formatSiltValue(vi.total / 28316.846592, { digits: 3, unit: " Mcft" })})`) : ""}
+         <p class="silt-note">Volume-surface relative index scale (0–${formatSiltValue(vi.scaleMax)} m³, assumed 1 m layer).</p>`
       : note(vi?.note, "Volume surface unavailable");
 
   // Bathymetric depth section
@@ -268,7 +269,7 @@ function hotspotSection(r, hotspot, dataset) {
       ${kv("Lat", formatSiltValue(hotspot.lat, { digits: 6 }))}
       ${kv("Lon", formatSiltValue(hotspot.lon, { digits: 6 }))}
       ${kv("Silt value", isMissingSiltValue(hotspot.classLabel) ? DASH : `${text(hotspot.classLabel)} class`)}
-      ${kv("Vol. surface", isMissingSiltValue(hotspot.volumeIndex) ? DASH : `${formatSiltValue(hotspot.volumeIndex, { digits: 1 })} (unit unconfirmed)`)}
+      ${kv("Vol. surface", isMissingSiltValue(hotspot.volumeIndex) ? DASH : `${formatSiltValue(hotspot.volumeIndex, { digits: 1, unit: " m³" })} (rel. index)`)}
       ${kv("Bed depth", isMissingSiltValue(hotspot.depthM) ? DASH : formatSiltValue(hotspot.depthM, { digits: 2, unit: " m" }))}
       ${kv("Source", text(hotspot.source))}
       ${kv("Verification", badge(hotspot.status))}
@@ -290,7 +291,7 @@ function verificationSection(r) {
   const bdNote = bd?.status === "INTERPOLATED" ? "Nearest-neighbour from bathymetry CSV · not silt thickness" : "Not in project data";
   const rows = [
     ["Silt classes", r.silt ? "DERIVED" : "UNAVAILABLE", r.silt ? "Colour-decoded from source KMZ raster" : "No valid cells"],
-    ["Volume surface", viDerived ? "DERIVED" : "UNAVAILABLE", viDerived ? "Colour-decoded · unit unconfirmed" : "No decoded values inside polygon"],
+    ["Volume surface", viDerived ? "DERIVED" : "UNAVAILABLE", viDerived ? "m³ (relative index scale, assumed 1 m layer)" : "No decoded values inside polygon"],
     ["River bed depth", bdStatus, bdNote],
     ["Silt thickness", "UNAVAILABLE", "No dedicated silt-thickness layer in project data"],
     ["Field survey", "UNAVAILABLE", "No ground-truth silt observations"],

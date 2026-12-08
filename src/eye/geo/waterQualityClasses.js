@@ -12,8 +12,8 @@ export const TSS_CLASSES = /** @type {WqClass[]} */ ([
     kmlClass: "Low",
     label: "Low",
     color: "#2196F3",
-    range: "TSS ≤ 0.62",
-    unit: "Index",
+    range: "TSS ≤ 0.62 mg/L",
+    unit: "mg/L",
     min: 0,
     max: 0.62,
     inclusiveMax: true,
@@ -23,8 +23,8 @@ export const TSS_CLASSES = /** @type {WqClass[]} */ ([
     kmlClass: "Medium",
     label: "Medium",
     color: "#FFC107",
-    range: "0.62–1.17",
-    unit: "Index",
+    range: "0.62–1.17 mg/L",
+    unit: "mg/L",
     min: 0.62,
     max: 1.17,
     inclusiveMax: true,
@@ -34,26 +34,23 @@ export const TSS_CLASSES = /** @type {WqClass[]} */ ([
     kmlClass: "High",
     label: "High",
     color: "#F44336",
-    range: "TSS > 1.17",
-    unit: "Index",
+    range: "TSS > 1.17 mg/L",
+    unit: "mg/L",
     min: 1.17,
     max: null,
     inclusiveMax: false,
   },
 ]);
 
-/**
- * Salinity — Mithi smoothed PSU classes (Mithi_Salinity_smoothed_v2.kml).
- * Colors match KML PolyStyle (aabbggrr → #RRGGBB).
- */
+/** Salinity — Mithi smoothed KML & JalNetra API — 5 classes (ppt) */
 export const SALINITY_CLASSES = /** @type {WqClass[]} */ ([
   {
     id: "very_low",
     kmlClass: "1 Very Low",
     label: "Very Low",
     color: "#00A651",
-    range: "< 0.5 PSU",
-    unit: "PSU",
+    range: "0–0.5 ppt",
+    unit: "ppt",
     min: 0,
     max: 0.5,
     inclusiveMax: false,
@@ -63,8 +60,8 @@ export const SALINITY_CLASSES = /** @type {WqClass[]} */ ([
     kmlClass: "2 Low",
     label: "Low",
     color: "#00FF00",
-    range: "0.5–5 PSU",
-    unit: "PSU",
+    range: "0.5–5 ppt",
+    unit: "ppt",
     min: 0.5,
     max: 5,
     inclusiveMax: true,
@@ -74,8 +71,8 @@ export const SALINITY_CLASSES = /** @type {WqClass[]} */ ([
     kmlClass: "3 Moderate",
     label: "Moderate",
     color: "#FFFF00",
-    range: "5–18 PSU",
-    unit: "PSU",
+    range: "5–18 ppt",
+    unit: "ppt",
     min: 5,
     max: 18,
     inclusiveMax: true,
@@ -85,8 +82,8 @@ export const SALINITY_CLASSES = /** @type {WqClass[]} */ ([
     kmlClass: "4 High",
     label: "High",
     color: "#FFA500",
-    range: "18–30 PSU",
-    unit: "PSU",
+    range: "18–30 ppt",
+    unit: "ppt",
     min: 18,
     max: 30,
     inclusiveMax: true,
@@ -96,8 +93,8 @@ export const SALINITY_CLASSES = /** @type {WqClass[]} */ ([
     kmlClass: "5 Very High",
     label: "Very High",
     color: "#FF0000",
-    range: "> 30 PSU",
-    unit: "PSU",
+    range: ">30 ppt",
+    unit: "ppt",
     min: 30,
     max: null,
     inclusiveMax: false,
@@ -112,7 +109,7 @@ export const CHLOROPHYLL_CLASSES = /** @type {WqClass[]} */ ([
     label: "Low",
     color: "#C8E6C9",
     range: "NDCI < 0",
-    unit: "NDCI",
+    unit: "index",
     min: -1,
     max: 0,
     inclusiveMax: false,
@@ -123,7 +120,7 @@ export const CHLOROPHYLL_CLASSES = /** @type {WqClass[]} */ ([
     label: "High",
     color: "#1B5E20",
     range: "NDCI ≥ 0",
-    unit: "NDCI",
+    unit: "index",
     min: 0,
     max: 1,
     inclusiveMax: true,
@@ -191,7 +188,7 @@ export const NDWI_CLASSES = /** @type {WqClass[]} */ ([
     label: "Non-water",
     color: "#8D6E63",
     range: "NDWI ≤ 0",
-    unit: "NDWI",
+    unit: "index",
     min: -1.0,
     max: 0.0,
     inclusiveMax: true,
@@ -201,7 +198,7 @@ export const NDWI_CLASSES = /** @type {WqClass[]} */ ([
     label: "Water",
     color: "#0D47A1",
     range: "NDWI > 0",
-    unit: "NDWI",
+    unit: "index",
     min: 0.0,
     max: 1.0,
     inclusiveMax: true,
@@ -220,34 +217,34 @@ export const WQ_LAYER_SCHEMES = {
   water_quality_tss: {
     id: "water_quality_tss",
     title: "TSS / Turbidity",
-    metric: "Turbidity / TSS Proxy",
-    unit: "Index",
+    metric: "Turbidity / TSS",
+    unit: "mg/L",
     classes: TSS_CLASSES,
-    subtitle: "3 classes · Mithi Sentinel-2 proxy",
+    subtitle: "3 classes · mg/L",
   },
   water_quality_ndwi: {
     id: "water_quality_ndwi",
     title: "NDWI",
     metric: "Permanent Water",
-    unit: "NDWI",
+    unit: "index",
     classes: NDWI_CLASSES,
-    subtitle: "2 classes · Permanent Water Index",
+    subtitle: "2 classes · index (dimensionless)",
   },
   water_quality_ndci: {
     id: "water_quality_ndci",
     title: "Chlorophyll-a (NDCI)",
     metric: "Chlorophyll Proxy",
-    unit: "NDCI",
+    unit: "index",
     classes: CHLOROPHYLL_CLASSES,
-    subtitle: "2 classes · Mithi NDCI proxy",
+    subtitle: "2 classes · NDCI index (dimensionless)",
   },
   salinity: {
     id: "salinity",
     title: "Salinity",
     metric: "Salinity",
-    unit: "PSU",
+    unit: "ppt",
     classes: SALINITY_CLASSES,
-    subtitle: "5 classes · Mithi smoothed PSU",
+    subtitle: "5 classes · ppt",
   },
 };
 
@@ -255,7 +252,7 @@ export const WQ_LAYER_SCHEMES = {
  * Classify a numeric sample into the official scheme.
  * Boundary rules:
  * - TSS: 10 → Low, 50 → Moderate, >50 → High
- * - Salinity (NDSI): lower edge inclusive, 1.00 → Very High
+ * - Salinity (ppt): lower edge inclusive, >30 ppt → Very High
  * - Chlorophyll-a: 2 → Low, >2 → High
  * @param {number} value
  * @param {WqClass[]} classes
@@ -305,6 +302,6 @@ export function classRepresentativeValue(c) {
 export function formatWqValue(value, unit) {
   const v = Number(value);
   if (!Number.isFinite(v)) return "—";
-  const digits = unit === "NDSI" ? 2 : 1;
-  return `${v.toFixed(digits)} ${unit}`;
+  const digits = unit === "ppt" || unit === "index" || !unit ? 2 : 1;
+  return unit ? `${v.toFixed(digits)} ${unit}` : v.toFixed(digits);
 }

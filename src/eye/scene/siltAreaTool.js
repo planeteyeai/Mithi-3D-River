@@ -436,39 +436,138 @@ export function createSiltAreaTool() {
     group.add(overlay);
   }
 
+  /**
+   * Soil-heap model: each classified raster cell contributes a silt thickness (severity x water column);
+   * the thicknesses are blended into one smooth heightfield so the silt reads as heaped sediment,
+   * not stacked bricks. Heaps feather out to the bed at the edges; class colour is kept as a tint
+   * on a soil base so the legend still maps to the model.
+   */
   function buildSparseOverlay(clip) {
     window.__MM_SCENE__?.updateSiltWaterMode?.(true, points);
     overlay = new THREE.Group();
-    const { width:cw,height:ch,corners:{nw,ne,sw,se} } = clip;
-    const buffers={positions:[],colors:[],indices:[],lifts:[]}, classCounts=[0,0,0,0];
-    let skippedMissingBed=0, classifiedCells=0;
-    const at=(u,v)=>({x:(1-v)*((1-u)*nw.x+u*ne.x)+v*((1-u)*sw.x+u*se.x),z:(1-v)*((1-u)*nw.z+u*ne.z)+v*((1-u)*sw.z+u*se.z)});
-    const rgb=(hex,scale=1)=>{const c=new THREE.Color(hex);return [c.r*scale,c.g*scale,c.b*scale];};
-    // A prism per classified raster cell preserves sparse valid cells. The old
-    // builder required four adjacent classified pixels before it emitted any face.
-    for(const {x,y,classIndex:cls} of classifiedRasterCells(clip.data,cw,ch)) {
-      const corners=[at(x/cw,y/ch),at((x+1)/cw,y/ch),at((x+1)/cw,(y+1)/ch),at(x/cw,(y+1)/ch)];
-      const beds=corners.map(p=>bedSceneY(p.x,p.z));
-      if(beds.some(v=>v==null)){skippedMissingBed++;continue;}
-      const bed=beds.reduce((a,b)=>a+b,0)/4;
-      const top=sedimentTopY(bed,SILT_SEVERITY_FACTOR[cls]);
-      appendSiltPrism(buffers,corners,beds,top,rgb(SILT_CLASS_COLORS[cls]));
-      classCounts[cls]++;classifiedCells++;
+    const { width: cw, height: ch, corners: { nw, ne, sw, se } } = clip;
+    const at = (u, v) => ({
+      x: (1 - v) * ((1 - u) * nw.x + u * ne.x) + v * ((1 - u) * sw.x + u * se.x),
+      z: (1 - v) * ((1 - u) * nw.z + u * ne.z) + v * ((1 - u) * sw.z + u * se.z),
+    });
+    const classCounts = [0, 0, 0, 0];
+    let skippedMissingBed = 0;
+    let classifiedCells = 0;
+    const N = cw * ch;
+    const H = new Float32Array(N); // silt thickness (m) per cell
+    const B = new Float32Array(N); // bed Y per cell
+    const hasBed = new Uint8Array(N);
+    const C = new Int8Array(N).fill(-1);
+    for (const { x, y, classIndex: cls } of classifiedRasterCells(clip.data, cw, ch)) {
+      const c = at((x + 0.5) / cw, (y + 0.5) / ch);
+      const bed = bedSceneY(c.x, c.z);
+      if (bed == null) { skippedMissingBed++; continue; }
+      const k = y * cw + x;
+      C[k] = cls; B[k] = bed; hasBed[k] = 1;
+      H[k] = Math.max(0, sedimentTopY(bed, SILT_SEVERITY_FACTOR[cls]) - bed);
+      classCounts[cls]++; classifiedCells++;
     }
-    const {positions,colors,indices,lifts}=buffers;
-    meshDiagnostics={width:cw,height:ch,classifiedCells,classCounts,skippedMissingBed,vertexCount:positions.length/3,indexCount:indices.length,period:result?.source?.classPeriod};
-    console.info("[silt-model] geometry",meshDiagnostics);
-    if(!indices.length){console.warn("[silt-model] no classified cells with nearby bathymetry",meshDiagnostics);return;}
-    const geo=new THREE.BufferGeometry();
-    geo.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
-    geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
-    geo.setAttribute("aLift",new THREE.Float32BufferAttribute(lifts,1));geo.setIndex(indices);geo.computeVertexNormals();
-    const growUniform={value:0};
-    const mat=new THREE.MeshBasicMaterial({vertexColors:true,depthTest:true,depthWrite:true,side:THREE.DoubleSide,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-4});
-    mat.onBeforeCompile=(shader)=>{shader.uniforms.uGrow=growUniform;shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nattribute float aLift;\nuniform float uGrow;").replace("#include <begin_vertex>","#include <begin_vertex>\ntransformed.y -= aLift * (1.0 - uGrow);");};
-    mat.customProgramCacheKey=()=>"mithiSiltColumnGrow";
-    mounds=new THREE.Mesh(geo,mat);mounds.name="siltSedimentPrism";mounds.frustumCulled=false;mounds.renderOrder=44;mounds.userData.growUniform=growUniform;mounds.userData.growStart=performance.now();
-    overlay.add(mounds);group.add(overlay);
+
+    const R = 2; // blend radius in cells
+    const SIGMA2 = 2 * 1.15 * 1.15;
+    const VW = cw + 1;
+    const VH = ch + 1;
+    const vy = new Float32Array(VW * VH);
+    const vlift = new Float32Array(VW * VH);
+    const vcol = new Float32Array(VW * VH * 3);
+    const vOn = new Uint8Array(VW * VH);
+    const soil = [0.43, 0.30, 0.17];
+    const hash = (a, b) => { const t = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return t - Math.floor(t); };
+    let maxH = 1e-6;
+    const tmp = [];
+    for (let j = 0; j < VH; j++) {
+      for (let i = 0; i < VW; i++) {
+        let wSum = 0, hSum = 0, bSum = 0, bW = 0, near = false;
+        const cr = [0, 0, 0];
+        let cW = 0;
+        for (let dj = -R; dj < R; dj++) {
+          for (let di = -R; di < R; di++) {
+            const cx = i + di, cy = j + dj;
+            if (cx < 0 || cy < 0 || cx >= cw || cy >= ch) continue;
+            const d2 = (di + 0.5) ** 2 + (dj + 0.5) ** 2;
+            const w = Math.exp(-d2 / SIGMA2);
+            const k = cy * cw + cx;
+            wSum += w; hSum += w * H[k];
+            if (hasBed[k]) {
+              bSum += w * B[k]; bW += w;
+              if (Math.abs(di + 0.5) <= 1 && Math.abs(dj + 0.5) <= 1) near = true;
+              const col = new THREE.Color(SILT_CLASS_COLORS[C[k]]);
+              cr[0] += w * H[k] * col.r; cr[1] += w * H[k] * col.g; cr[2] += w * H[k] * col.b; cW += w * H[k];
+            }
+          }
+        }
+        const idx = j * VW + i;
+        if (!bW || !near && hSum / Math.max(wSum, 1e-6) < 0.02) { tmp.push(0); continue; }
+        const bed = bSum / bW;
+        // Low-frequency undulation + fine grain so the heap surface isn't a perfect blob.
+        const grain = 1 + 0.11 * Math.sin(i * 0.85 + j * 0.35) * Math.cos(j * 0.7 - i * 0.2) + (hash(i, j) - 0.5) * 0.09;
+        let h = (hSum / wSum) * 1.45 * grain; // x1.45 restores peak height lost to blurring
+        const topY = Math.min(bed + h, SURFACE_Y - SURFACE_CLEARANCE_M);
+        h = Math.max(0, topY - bed);
+        vy[idx] = bed + h; vlift[idx] = h; vOn[idx] = 1; maxH = Math.max(maxH, h);
+        const base = cW > 0 ? [cr[0] / cW, cr[1] / cW, cr[2] / cW] : soil;
+        for (let k2 = 0; k2 < 3; k2++) vcol[idx * 3 + k2] = base[k2] * 0.5 + soil[k2] * 0.5;
+        tmp.push(1);
+      }
+    }
+    // Soil shading: darker in the hollows, lighter on the crests.
+    for (let idx = 0; idx < VW * VH; idx++) {
+      if (!vOn[idx]) continue;
+      const shade = 0.62 + 0.55 * Math.min(1, vlift[idx] / maxH);
+      for (let k2 = 0; k2 < 3; k2++) vcol[idx * 3 + k2] = Math.min(1, vcol[idx * 3 + k2] * shade);
+    }
+
+    const positions = [], colors = [], lifts = [], indices = [];
+    const remap = new Int32Array(VW * VH).fill(-1);
+    for (let j = 0; j < VH; j++) for (let i = 0; i < VW; i++) {
+      const idx = j * VW + i;
+      if (!vOn[idx]) continue;
+      const p = at(i / cw, j / ch);
+      remap[idx] = positions.length / 3;
+      positions.push(p.x, vy[idx], p.z);
+      colors.push(vcol[idx * 3], vcol[idx * 3 + 1], vcol[idx * 3 + 2]);
+      lifts.push(vlift[idx]);
+    }
+    for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
+      const a = remap[j * VW + i], b = remap[j * VW + i + 1], c2 = remap[(j + 1) * VW + i + 1], d = remap[(j + 1) * VW + i];
+      if (a < 0 || b < 0 || c2 < 0 || d < 0) continue;
+      indices.push(a, c2, b, a, d, c2);
+    }
+    meshDiagnostics = { width: cw, height: ch, classifiedCells, classCounts, skippedMissingBed, vertexCount: positions.length / 3, indexCount: indices.length, period: result?.source?.classPeriod, style: "soil-heaps" };
+    console.info("[silt-model] geometry", meshDiagnostics);
+    if (!indices.length) { console.warn("[silt-model] no classified cells with nearby bathymetry", meshDiagnostics); return; }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    geo.setAttribute("aLift", new THREE.Float32BufferAttribute(lifts, 1));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const growUniform = { value: 0 };
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.96, metalness: 0, side: THREE.DoubleSide,
+      emissive: new THREE.Color(0x2b1b0d), emissiveIntensity: 0.35,
+      polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -4,
+    });
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uGrow = growUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aLift;\nuniform float uGrow;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y -= (1.0 - uGrow) * aLift;");
+    };
+    mat.customProgramCacheKey = () => "mithiSiltHeapGrow";
+    mounds = new THREE.Mesh(geo, mat);
+    mounds.name = "siltSedimentPrism";
+    mounds.frustumCulled = false;
+    mounds.renderOrder = 44;
+    mounds.userData.growUniform = growUniform;
+    mounds.userData.growStart = performance.now();
+    overlay.add(mounds);
+    group.add(overlay);
   }
 
   function buildHotspots(list) {
@@ -775,43 +874,55 @@ export function createSiltAreaTool() {
     };
   }
 
-  /** Place camera inside the water column, looking across the silt prism. */
-  function diveUnderwaterCamera(cx = null, cz = null) {
-    const camSys = window.__MM_SCENE__?.cameraSystem;
-    if (!camSys?.setPose || points.length < 3) return;
-    camSys.ensurePerspective?.();
-    const c = selectionCenter();
-    const x = cx ?? c.cx;
-    const z = cz ?? c.cz;
-    const sampledDepth = meanSelectionDepth();
-    const depth = sampledDepth == null ? null : Math.max(2.4, sampledDepth);
-    if (depth == null) { frameSurfaceCamera(); return; }
-    // Sit in the upper half of the column, looking slightly down so green (bed)
-    // and red (toward surface) walls of the prism read clearly underwater.
-    const camY = SURFACE_Y - Math.min(Math.max(depth * 0.38, 1.4), depth * 0.52);
-    const lookY = SURFACE_Y - Math.min(Math.max(depth * 0.62, 2.0), depth - 0.35);
-    const offset = Math.min(22, Math.max(6, c.diag * 0.28));
-    camSys.setPose(
-      new THREE.Vector3(x + offset * 0.4, camY, z + offset),
-      new THREE.Vector3(x, lookY, z),
-      { underwater: true, allowFromMap2D: true, minDistance: 2.5, fov: 58 },
-    );
+  /** Fraction of the viewport height covered by the bottom dashboard (0 when collapsed/hidden). */
+  function dashboardShare() {
+    const dash = document.getElementById("silt-dashboard");
+    if (!dash || dash.hidden) return 0;
+    const r = dash.getBoundingClientRect();
+    const vh = window.innerHeight || 1;
+    return Math.min(0.6, Math.max(0, r.height / vh));
   }
 
-  /** Aerial look-down of the same polygon (Surface mode). */
-  function frameSurfaceCamera() {
+  /**
+   * Elevated oblique view of the whole polygon (Mula-Mutha style).
+   * Distance comes from the P1–P4 extent so all four points fit, and the view is panned so the
+   * polygon sits in the free upper part of the screen above the dashboard.
+   */
+  function frameOverview() {
     const camSys = window.__MM_SCENE__?.cameraSystem;
     if (!camSys?.setPose || points.length < 3) return;
     camSys.ensurePerspective?.();
     const { cx, cz, diag } = selectionCenter();
-    const dist = Math.max(diag * 1.5, 50);
-    const yOff = dist * 0.707;
-    const zOff = dist * 0.707;
+    const fov = 40;
+    const span = Math.max(diag, 26);
+    const dist = span / 0.58 / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2));
+    const elev = THREE.MathUtils.degToRad(46);
+    const horiz = dist * Math.cos(elev);
+    const vert = dist * Math.sin(elev);
+    // Unit horizontal direction from target toward the camera.
+    const hx = 0.28;
+    const hz = 1;
+    const hl = Math.hypot(hx, hz);
+    // Pan toward the camera so the polygon lands in the upper (free) part of the screen.
+    const share = dashboardShare();
+    const shift = share * dist * Math.tan(THREE.MathUtils.degToRad(fov) / 2) / Math.sin(elev);
+    const tx = cx + (hx / hl) * shift;
+    const tz = cz + (hz / hl) * shift;
     camSys.setPose(
-      new THREE.Vector3(cx, SURFACE_Y + yOff, cz + zOff),
-      new THREE.Vector3(cx, SURFACE_Y, cz),
-      { allowFromMap2D: true, minDistance: 12 },
+      new THREE.Vector3(tx + (hx / hl) * horiz, SURFACE_Y + vert, tz + (hz / hl) * horiz),
+      new THREE.Vector3(tx, SURFACE_Y + 0.6, tz),
+      { allowFromMap2D: true, releaseControls: true, lockControls: false, minDistance: 12, fov },
     );
+  }
+
+  /** Cutaway keeps the same readable elevated view (no camera inside the water column). */
+  function diveUnderwaterCamera() {
+    frameOverview();
+  }
+
+  /** Surface mode: same elevated view. */
+  function frameSurfaceCamera() {
+    frameOverview();
   }
 
   function update(camera) {

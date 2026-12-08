@@ -1337,6 +1337,22 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   const CHAIN_FLIGHT_MAX_EYE_Y = 140;
   const journey = createRiverJourney({ dataset, getBridges: () => bridgeLabels.items() });
   let chainFocusM = null;
+  let pendingDestinationPose = null;
+
+  function destinationTargetPose(p, dest) {
+    const groundY = terrainHeightAt(dest.x, dest.z, dataset.corridor?.stations || []);
+    const baseY = Number.isFinite(groundY) ? Math.max(groundY, SURFACE_Y) : SURFACE_Y;
+    const anchorY = baseY + 12;
+    const dx = p.x - dest.x;
+    const dz = p.z - dest.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len;
+    const uz = dz / len;
+    return {
+      toP: new THREE.Vector3(dest.x + ux * 160, baseY + 48, dest.z + uz * 160),
+      toL: new THREE.Vector3(dest.x, anchorY, dest.z),
+    };
+  }
 
   function publishJourney(tr) {
     state.cameraJourney = tr
@@ -1354,6 +1370,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   }
 
   function cancelChainFlight() {
+    pendingDestinationPose = null;
     const tr = journey.cancel();
     if (!tr) return;
     chainFocusM = tr.currentChainage;
@@ -1466,6 +1483,11 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
           detail: { meters: snappedTarget, mode: f.transition.mode },
         }),
       );
+      if (pendingDestinationPose) {
+        const pose = pendingDestinationPose;
+        pendingDestinationPose = null;
+        cam.focusPose?.({ ...pose, dur: 0.75, ease: "inOutCubic", fov: CHAINAGE_FOV });
+      }
     } else if (journeyPublishT > 0.1) {
       journeyPublishT = 0;
       publishJourney(f.transition);
@@ -1540,11 +1562,33 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     const snappedM = Math.round(Number(m) / 10) * 10;
     const p = interpolateChainage(dataset.chainage, snappedM);
     if (!p || p.x == null) return;
+    pendingDestinationPose = null;
     const dragging = !!e.detail?.dragging;
+    const destId = e.detail?.destinationId;
+    const dest =
+      src === "ruler-destination"
+        ? (dataset.destinations || []).find((d) => destId && d.id === destId) ||
+          (dataset.destinations || []).find((d) => Math.abs((d.chainage_m ?? d.meters) - snappedM) < 5)
+        : null;
+    const offChannel =
+      !!dest &&
+      Number.isFinite(dest.x) &&
+      Number.isFinite(dest.z) &&
+      Math.hypot(dest.x - p.x, dest.z - p.z) > 80;
+
     if (isMap2DMode()) {
       cancelChainFlight();
       chainFocusM = p.meters;
-      cam.focusOnXZ?.(p.x, p.z, { ...chainageCameraOptions(p, dragging), dur: dragging ? 0 : 0.65, ease: "outCubic" });
+      state.selectedChainageMeters = p.meters;
+      if (offChannel) {
+        cam.focusPose?.({
+          toP: new THREE.Vector3(dest.x, 500, dest.z),
+          toL: new THREE.Vector3(dest.x, SURFACE_Y, dest.z),
+          dur: 0.65,
+        });
+      } else {
+        cam.focusOnXZ?.(p.x, p.z, { ...chainageCameraOptions(p, dragging), dur: dragging ? 0 : 0.65, ease: "outCubic" });
+      }
       return;
     }
     if (dragging) {
@@ -1552,6 +1596,22 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       chainFocusM = p.meters;
       state.selectedChainageMeters = p.meters;
       cam.focusOnXZ?.(p.x, p.z, { ...chainageCameraOptions(p, true), dur: 0.12, ease: "outCubic" });
+      return;
+    }
+
+    if (offChannel) {
+      const pose = destinationTargetPose(p, dest);
+      const eyeY = cam.camera?.position?.y ?? 0;
+      const curM = journey.active?.currentChainage ?? chainFocusM ?? state.selectedChainageMeters ?? p.meters;
+      if (eyeY > 200 || Math.abs(curM - p.meters) < 30) {
+        cancelChainFlight();
+        chainFocusM = p.meters;
+        state.selectedChainageMeters = p.meters;
+        cam.focusPose?.({ ...pose, dur: 1.35, ease: "inOutCubic", fov: CHAINAGE_FOV });
+      } else {
+        pendingDestinationPose = pose;
+        startChainFlight(p.meters, { requestedM: snappedM, dragging: false });
+      }
       return;
     }
 
@@ -2970,7 +3030,12 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         hydroActiveId === "salinity" ||
         hydroActiveId === "water_quality_tss" ||
         hydroActiveId === "water_quality_ndci" ||
-        hydroActiveId === "pollution_coliform";
+        hydroActiveId === "water_quality_ndwi" ||
+        hydroActiveId === "water_quality_wst" ||
+        hydroActiveId === "pollution_coliform" ||
+        hydroActiveId === "pollution_eutrophication" ||
+        hydroActiveId === "pollution_nitrogen" ||
+        hydroActiveId === "pollution_foam";
       if (!cinematic.isActive() && state.showDepthZones && river.material.uniforms.uOpacity) {
         // Bathymetry: keep sheet readable with GYOR depth classes (match legend).
         const cap = state.bathymetryMode ? 0.78 : 0.78;

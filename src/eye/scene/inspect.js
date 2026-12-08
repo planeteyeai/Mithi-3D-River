@@ -18,6 +18,7 @@ import {
 } from "../services/bodCodPixelService.js";
 import { streamBodCodAtPoint, streamBodCodOriginal } from "../data/streamsBodCod.js";
 import { isRiverConnectedDrainage } from "./drainage/flowDirectionResolver.js";
+import { localToLonLat } from "../geo/geoReference.js";
 
 // Prefetch so top-bar + click tips have BOD/COD ready.
 void ensureBodCodPixels().catch((err) => {
@@ -97,6 +98,10 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
       label: feat.label || feat.class_label || "Bank erosion",
       class_label: feat.class_label || feat.label,
       pct: feat.pct,
+      value: feat.value,
+      valueText: feat.valueText,
+      unit: feat.unit,
+      range: feat.range,
       color: feat.color,
       lon: feat.lon,
       lat: feat.lat,
@@ -941,7 +946,8 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
         hydroId === "pollution" ||
         hydroId === "pollution_eutrophication" ||
         hydroId === "pollution_nitrogen" ||
-        hydroId === "pollution_coliform"
+        hydroId === "pollution_coliform" ||
+        hydroId === "pollution_foam"
           ? pickWorldXZ()
           : { wx: null, wz: null };
       if (wx != null) {
@@ -957,6 +963,7 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
             pollution_eutrophication: "EUTROPHICATION",
             pollution_nitrogen: "NITROGEN",
             pollution_coliform: "COLIFORM",
+            pollution_foam: "FOAM",
           };
 
           if (hydroId === "pollution" && fromClick) {
@@ -993,7 +1000,9 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
           const isPollutionClass =
             hydroId === "pollution_eutrophication" ||
             hydroId === "pollution_nitrogen" ||
-            hydroId === "pollution_coliform";
+            hydroId === "pollution_coliform" ||
+            hydroId === "pollution_foam";
+          const hoverCoordinate = isPollutionClass ? localToLonLat(wx, wz) : null;
           tooltip.show(e.clientX, e.clientY, {
             hydrologySalinity: hydroId === "salinity",
             hydrologyWaterQuality:
@@ -1018,8 +1027,8 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
             color: feat.color || (hydroId === "pollution" ? "#E89A1C" : null),
             localX: feat.x,
             localZ: feat.z,
-            lon: feat.lon ?? feat.vertices?.[0]?.lon,
-            lat: feat.lat ?? feat.vertices?.[0]?.lat,
+            lon: hoverCoordinate?.lon ?? feat.lon ?? feat.vertices?.[0]?.lon,
+            lat: hoverCoordinate?.lat ?? feat.lat ?? feat.vertices?.[0]?.lat,
             layer: hydroId,
             layerTitle: layerTitles[hydroId] || hydroId,
             pollutionClassHover: isPollutionClass,

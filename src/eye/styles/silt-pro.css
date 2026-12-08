@@ -470,3 +470,7 @@ body.silt-analysis-mode #ui-root > *:not(#silt-pro-overlay):not(#tooltip-contain
 
 #ui-root .gis-tools-stack { pointer-events: auto !important; }
 
+
+.silt-source-status { display:block; font-size:11px; margin-bottom:2px; color:#9fd8ff; }
+.silt-source-status[data-state="fallback"] { color:#ffb74d; }
+.silt-source-status[data-state="live"] { color:#7ee787; }

@@ -126,6 +126,7 @@ export function createBridgeLabels(bridgesGroup, dataset) {
     };
     for (const node of root?.children || []) push(node);
     for (const node of document.querySelectorAll(".chainage-destination-marker:not([hidden]) .chainage-destination-banner")) push(node);
+    for (const node of document.querySelectorAll(".area-label.is-visible")) push(node);
     return out;
   }
 

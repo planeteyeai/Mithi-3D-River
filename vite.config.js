@@ -58,6 +58,13 @@ export default defineConfig({
         timeout: 30000,
         configure: createProxyErrorHandler("flood-store-api"),
       },
+      "/api/silt-store": {
+        target: "http://127.0.0.1:5181",
+        changeOrigin: true,
+        secure: false,
+        timeout: 30000,
+        configure: createProxyErrorHandler("silt-store-api"),
+      },
       "/api/health": {
         target: "http://127.0.0.1:5181",
         changeOrigin: true,

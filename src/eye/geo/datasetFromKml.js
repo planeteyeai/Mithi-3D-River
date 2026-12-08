@@ -28,6 +28,7 @@ import {
   computeSceneBounds,
 } from "./sceneBounds.js";
 import { resolveRiverDestinations } from "./areaGeocoding.js";
+import { MITHI_LOCATIONS } from "../data/mithi/mithiLocations.js";
 
 function esc(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -509,21 +510,40 @@ export async function buildDatasetFromKml(prepared, onProgress) {
     });
   }
 
-  const providedDestinations = (prepared.providedPlaces || []).map((place) => {
-    const utm = lonLatToUtm(place.lon, place.lat);
-    const local = frame.toLocal(utm.easting, utm.northing);
-    const near = nearestChainage(local.x, local.z, chainage);
-    return {
-      id: `kml-place-${place.id}`,
-      name: place.name,
-      lon: place.lon,
-      lat: place.lat,
-      x: local.x,
-      z: local.z,
-      meters: near?.meters ?? 0,
-      chainage_m: near?.meters ?? 0,
-    };
-  });
+  const providedDestinations = isMandovi
+    ? MITHI_LOCATIONS.map((loc) => {
+        const utm = lonLatToUtm(loc.lon, loc.lat);
+        const local = frame.toLocal(utm.easting, utm.northing);
+        return {
+          id: loc.id,
+          srNo: loc.srNo,
+          name: loc.name,
+          letter: loc.name.charAt(0).toUpperCase(),
+          chainageLabel: loc.chainageLabel,
+          lon: loc.lon,
+          lat: loc.lat,
+          x: local.x,
+          z: local.z,
+          meters: loc.chainage_m,
+          chainage_m: loc.chainage_m,
+          source: "Mithi_Location.xlsx",
+        };
+      })
+    : (prepared.providedPlaces || []).map((place) => {
+        const utm = lonLatToUtm(place.lon, place.lat);
+        const local = frame.toLocal(utm.easting, utm.northing);
+        const near = nearestChainage(local.x, local.z, chainage);
+        return {
+          id: `kml-place-${place.id}`,
+          name: place.name,
+          lon: place.lon,
+          lat: place.lat,
+          x: local.x,
+          z: local.z,
+          meters: near?.meters ?? 0,
+          chainage_m: near?.meters ?? 0,
+        };
+      });
 
   const points = [];
   let minDepth = Infinity;
@@ -863,8 +883,8 @@ export async function buildDatasetFromKml(prepared, onProgress) {
               throw new Error("osm_mithi_corridor.json has no buildings/roads/landuse");
             }
 
-            // Promote OSM places into destinations for labels / chainage HUD.
-            if (places.length) {
+            // Promote OSM places into destinations only when authoritative locations were not supplied.
+            if (places.length && !isMandovi && !(ds.providedDestinations?.length > 0)) {
               const mapped = places.map((p) => ({
                 id: p.id,
                 name: p.name,

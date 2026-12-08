@@ -124,6 +124,16 @@ export class VerticalDatumPipeline {
     const delta = wseMsl - (this.benchmark.gaugeZeroMslM + 1.72);
     return SURFACE_Y + delta * this.verticalExaggeration;
   }
+
+  /**
+   * Inverse of wseMslToSceneY: Three.js scene Y -> physical stage (m MSL).
+   * @param {number|null} sceneY
+   */
+  sceneYToWseMsl(sceneY) {
+    if (sceneY == null || !Number.isFinite(sceneY)) return null;
+    const k = this.verticalExaggeration || 1;
+    return (sceneY - SURFACE_Y) / k + (this.benchmark.gaugeZeroMslM + 1.72);
+  }
 }
 
 export const verticalDatumPipeline = new VerticalDatumPipeline();

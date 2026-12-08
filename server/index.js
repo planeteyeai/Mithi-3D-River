@@ -14,6 +14,8 @@ import { ensureSchema, healthCheck, pool, dbConfigured } from "./db.js";
 import { historyRouter } from "./routes/history.js";
 import { startLiveRefreshSchedule } from "./liveRefresh.js";
 import { floodRouter } from "./routes/flood.js";
+import { siltRouter } from "./routes/silt.js";
+import { startSiltSchedule } from "./siltStore.js";
 import { mountProxies, mountSpa } from "./spaAndProxies.js";
 import { handleRainfallApi } from "../scripts/rainfallApiMiddleware.mjs";
 
@@ -103,6 +105,12 @@ app.use("/api/flood-store", (req, res, next) => {
 });
 app.use("/api/flood-store", floodRouter);
 
+app.use("/api/silt-store", (req, res, next) => {
+  if (!dbConfigured || !pool) return res.status(503).json({ ok: false, error: "database_not_configured" });
+  next();
+});
+app.use("/api/silt-store", siltRouter);
+
 mountProxies(app);
 
 const spaOn = process.env.SERVE_SPA !== "0";
@@ -118,6 +126,7 @@ async function main() {
   app.listen(PORT, HOST, () => {
     console.info(`[mithi] listening on http://${HOST}:${PORT}`);
     startLiveRefreshSchedule();
+    startSiltSchedule();
   });
 }
 

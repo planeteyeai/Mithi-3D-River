@@ -161,7 +161,6 @@ function statusPill() {
   el.hidden = true;
   el.innerHTML = '<div class="jalnetra-layer-toast__current"><span data-status-message></span><button type="button" data-status-dismiss aria-label="Hide data update status" title="Hide data update status">×</button></div><div class="jalnetra-layer-toast__saved" data-status-saved hidden></div>';
 
-  // Prefer sitting above river-stage / brand telemetry once UI mounts.
   const host =
     document.getElementById("ui-root") ||
     document.getElementById("hud-brand")?.parentElement ||
@@ -171,12 +170,13 @@ function statusPill() {
   const ids = jalnetraEndpointIds();
   const states = Object.fromEntries(ids.map((id) => [id, "wait"]));
   const messageEl = el.querySelector("[data-status-message]");
-  const savedEl = el.querySelector("[data-status-saved]");
+  const summaryEl = el.querySelector("[data-status-saved]");
   let dismissed = false;
   let currentId = null;
+  let lastFailedId = null;
 
-  const remaining = () =>
-    ids.filter((id) => states[id] === "wait" || states[id] === "running").length;
+  const trackedIds = () => Object.keys(states);
+  const remaining = () => trackedIds().filter((id) => states[id] === "wait" || states[id] === "running").length;
 
   const showLine = (text, mode) => {
     if (dismissed) return;
@@ -184,12 +184,34 @@ function statusPill() {
     el.classList.remove("is-fetching", "is-loaded", "is-failed");
     el.classList.add(mode);
     messageEl.textContent = text;
-    const ready = ids.filter((id) => states[id] === "ok").map(formatJalnetraLabel);
-    savedEl.hidden = ready.length === 0;
-    savedEl.textContent = ready.length ? `Ready layers: ${ready.join(" · ")}` : "";
+    const failed = trackedIds().filter((id) => states[id] === "error").map(formatJalnetraLabel);
+    summaryEl.hidden = failed.length === 0;
+    summaryEl.textContent = failed.length ? `Failed layers: ${failed.join(" | ")}` : "";
   };
 
-  el.querySelector("[data-status-dismiss]").addEventListener("click", () => {
+  const hideWhenIdle = () => {
+    const runningId = trackedIds().find((id) => states[id] === "running");
+    if (runningId) {
+      currentId = runningId;
+      const left = Math.max(0, remaining() - 1);
+      const rem = left > 0 ? ` | ${left} remaining` : "";
+      showLine(`Fetching | ${formatJalnetraLabel(runningId)}${rem}`, "is-fetching");
+      return;
+    }
+    const failed = trackedIds().filter((id) => states[id] === "error");
+    if (failed.length) {
+      currentId = lastFailedId || failed[failed.length - 1];
+      showLine(`Failed | ${formatJalnetraLabel(currentId)}`, "is-failed");
+      return;
+    }
+    messageEl.textContent = "";
+    summaryEl.textContent = "";
+    summaryEl.hidden = true;
+    el.classList.remove("is-fetching", "is-loaded", "is-failed");
+    el.hidden = true;
+  };
+
+  el.querySelector("[data-status-dismiss]")?.addEventListener("click", () => {
     dismissed = true;
     el.hidden = true;
   });
@@ -197,50 +219,35 @@ function statusPill() {
   return {
     update(evt) {
       const id = evt?.id;
-      if (!id) return;
-      // Track main-bod-cod too even if not in batch list
+      if (!id || id === "copernicus-dsm") return;
       if (!(id in states)) states[id] = "wait";
 
-      // Instant DB/session paint — mark ready so UI isn't stuck on "wait".
       if (evt.hydrated || (evt.ok === true && evt.fromCache && evt.state == null && !evt.live)) {
         states[id] = "ok";
-        if (!currentId && !dismissed) {
-          showLine(`Ready · ${formatJalnetraLabel(id)} (saved)`, "is-loaded");
-        }
+        hideWhenIdle();
         return;
       }
-
       if (evt.state === "running" || evt.state === "pending") {
         states[id] = "running";
         currentId = id;
         const left = Math.max(0, remaining() - 1);
-        const rem = left > 0 ? ` · ${left} remaining` : "";
+        const rem = left > 0 ? ` | ${left} remaining` : "";
         const verb = evt.refreshing ? "Updating" : "Fetching";
-        showLine(`${verb} · ${formatJalnetraLabel(id)}${rem}`, "is-fetching");
+        showLine(`${verb} | ${formatJalnetraLabel(id)}${rem}`, "is-fetching");
         return;
       }
-
       if (evt.state === "ok" || evt.ok === true) {
         states[id] = "ok";
-        currentId = id;
-        const label = formatJalnetraLabel(id);
-        const text = evt.fromCache
-          ? `Saved · ${label}`
-          : evt.liveReplace
-            ? `Updated · ${label}`
-            : `Loaded · ${label}`;
-        showLine(text, "is-loaded");
+        hideWhenIdle();
         return;
       }
-
-      if (evt.state === "error") {
+      if (evt.state === "error" || evt.ok === false) {
         states[id] = "error";
-        currentId = id;
-        showLine(`Failed · ${formatJalnetraLabel(id)}`, "is-failed");
+        lastFailedId = id;
+        hideWhenIdle();
       }
     },
     show() {
-      // Don't keep a continuous summary on screen — wait for first endpoint event.
       dismissed = false;
       el.hidden = true;
     },

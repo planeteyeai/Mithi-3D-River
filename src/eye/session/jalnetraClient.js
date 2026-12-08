@@ -4,7 +4,7 @@
  *   range  flood-water — the month the user selected
  *   month  salinity, water-quality, vegetation — one full calendar month
  *   year   lithology — 1 January through the selected end date
- *   none   lulc (years 2021–2026 are fixed);
+ *   none   lulc (bundled Mithi years 2021–2026; future years fetched on demand);
  *          silt-classification / silt-volume (monthly KMLs in the response)
  */
 
@@ -77,47 +77,21 @@ export async function hydrateHistoryIntoSession(session) {
     console.warn("[history] local snapshots skipped:", err.message);
   }
 
-  // 2) Postgres wins over local when present (newer live stores)
-  await Promise.all(
-    [...HISTORY_COMPONENTS].map(async (id) => {
-      if (session.results[id] && !session.results[id]?.source?.includes?.("local")) {
-        window.dispatchEvent(
-          new CustomEvent("planeteye-endpoint", {
-            detail: { id, ok: true, fromCache: true, hydrated: true, staleOk: true },
-          }),
-        );
-        return;
-      }
-      try {
-        const cached = await getLatestComponentHistory(id);
-        if (!cached?.payload) {
-          if (session.results[id]) {
-            window.dispatchEvent(
-              new CustomEvent("planeteye-endpoint", {
-                detail: { id, ok: true, fromCache: true, hydrated: true, staleOk: true },
-              }),
-            );
-          }
-          return;
-        }
-        session.results[id] = cached.payload;
-        session.resultCachedAt[id] = cached.fetchedAt || new Date().toISOString();
-        delete session.errors?.[id];
-        if (!filled.includes(id)) filled.push(id);
-        window.dispatchEvent(
-          new CustomEvent("planeteye-endpoint", {
-            detail: {
-              id,
-              ok: true,
-              fromCache: true,
-              hydrated: true,
-              dataDate: cached.dataDate,
-              kmlType: cached.kmlType,
-            },
-          }),
-        );
-      } catch {
-        /* history API down — keep local / session */
+  // 2) Postgres wins over local when present (newer live stores). These are
+  // read-only cache lookups, so resolve them together; only live JalNetra POSTs
+  // below remain strictly sequential.
+  await Promise.all([...HISTORY_COMPONENTS].filter((component) => component !== "lulc").map(async (id) => {
+    if (session.results[id] && !session.results[id]?.source?.includes?.("local")) {
+      window.dispatchEvent(
+        new CustomEvent("planeteye-endpoint", {
+          detail: { id, ok: true, fromCache: true, hydrated: true, staleOk: true },
+        }),
+      );
+      return;
+    }
+    try {
+      const cached = await getLatestComponentHistory(id);
+      if (!cached?.payload) {
         if (session.results[id]) {
           window.dispatchEvent(
             new CustomEvent("planeteye-endpoint", {
@@ -125,9 +99,35 @@ export async function hydrateHistoryIntoSession(session) {
             }),
           );
         }
+        return;
       }
-    }),
-  );
+      session.results[id] = cached.payload;
+      session.resultCachedAt[id] = cached.fetchedAt || new Date().toISOString();
+      delete session.errors?.[id];
+      if (!filled.includes(id)) filled.push(id);
+      window.dispatchEvent(
+        new CustomEvent("planeteye-endpoint", {
+          detail: {
+            id,
+            ok: true,
+            fromCache: true,
+            hydrated: true,
+            dataDate: cached.dataDate,
+            kmlType: cached.kmlType,
+          },
+        }),
+      );
+    } catch {
+      /* history API down — keep local / session */
+      if (session.results[id]) {
+        window.dispatchEvent(
+          new CustomEvent("planeteye-endpoint", {
+            detail: { id, ok: true, fromCache: true, hydrated: true, staleOk: true },
+          }),
+        );
+      }
+    }
+  }));
   if (filled.length) {
     console.info("[history] hydrated:", filled.join(", "));
   }
@@ -186,14 +186,21 @@ const SILT_PRIORITY_IDS = ["silt-classification", "silt-volume"];
  *
  * Boot hit order (one-by-one):
  *   1. lithology → 2. bank-erosion → 3. water quality suite →
- *   4. lulc → 5. silt → then remaining layers
+ *   silt → then remaining layers; LULC is local data and excluded from boot
  *
  * Not in this batch (dedicated boot paths):
  *   - main-bod-cod  → mainBodCodService.js (every page load)
  *   - /api/all      → optional mega-batch (too heavy for UI boot)
  */
 const ENDPOINTS = [
-  // 1–2 Geology first
+  // Pollution layers are a contiguous, strictly serialized batch. For each
+  // layer we finish the API response, resolve any KML documents and persist
+  // the complete result before starting the next pollutant request.
+  { id: "coliform", path: "/api/coliform" },
+  { id: "eutrophication", path: "/api/eutrophication" },
+  { id: "nitrogen", path: "/api/nitrogen" },
+  { id: "foam", path: "/api/foam" },
+  // Other hydrology and environment layers follow the pollution batch.
   { id: "lithology", path: "/api/lithology" },
   { id: "bank-erosion", path: "/api/bank-erosion" },
   // Fishing points early so markers can upgrade from continuous corridor fill
@@ -201,12 +208,8 @@ const ENDPOINTS = [
   // 3 Water quality suite (one by one)
   { id: "salinity", path: "/api/salinity" },
   { id: "water-quality", path: "/api/water-quality" },
-  { id: "eutrophication", path: "/api/eutrophication" },
-  { id: "nitrogen", path: "/api/nitrogen" },
-  { id: "coliform", path: "/api/coliform" },
-  { id: "foam", path: "/api/foam" },
   { id: "water-depth", path: "/api/water-depth" },
-  // 4 Land use
+  // Retained for year-specific requests; runJalNetra skips this endpoint.
   { id: "lulc", path: "/api/lulc" },
   // 5 Silt last among the priority themes
   { id: "silt-classification", path: "/api/silt-classification" },
@@ -220,7 +223,6 @@ const ENDPOINTS = [
   { id: "drainage", path: "/api/drainage" },
   { id: "fabdem-dtm", path: "/api/fabdem-dtm" },
   { id: "fabdem-dtm-raw", path: "/api/fabdem-dtm-raw" },
-  { id: "copernicus-dsm", path: "/api/copernicus-dsm" },
 ];
 
 /** Latest complete calendar month as YYYY-MM (current month excluded). */
@@ -501,12 +503,64 @@ export function collectKmlRefs(node, acc = [], path = "") {
     node.forEach((child, i) => collectKmlRefs(child, acc, `${path}[${i}]`));
   } else {
     for (const [key, child] of Object.entries(node)) {
+      if (key === "_pollutionDocuments") continue;
       if (!child || typeof child !== "object") continue;
       if (key === "categories" || key === "legend" || key === "classes") continue;
       collectKmlRefs(child, acc, path ? `${path}.${key}` : key);
     }
   }
   return acc;
+}
+
+const POLLUTION_ENDPOINTS = new Set([
+  "coliform",
+  "eutrophication",
+  "nitrogen",
+  "foam",
+  "water-quality",
+]);
+
+/** Resolve and retain the actual KML payload before the next pollution POST. */
+async function resolvePollutionDocuments(componentId, body) {
+  if (!POLLUTION_ENDPOINTS.has(componentId) || !body || typeof body !== "object") return;
+  if (Array.isArray(body._pollutionDocuments)) return false;
+  const refs = collectKmlRefs(body).slice(0, 40);
+  const documents = [];
+  for (const ref of refs) {
+    const item = {
+      path: ref.path,
+      id: ref.id,
+      url: ref.url,
+      date: ref.date,
+      year: ref.year,
+      month: ref.month,
+      name: ref.name,
+      status: "unavailable",
+      error: "No KML link in API response",
+    };
+    if (ref.inlineKml) {
+      item.kmlText = ref.inlineKml;
+      item.status = "loaded";
+      delete item.error;
+    } else if (ref.id || ref.url) {
+      try {
+        const href = kmlDownloadUrl(componentId, ref.url || ref.id);
+        item.kmlText = await downloadText(href);
+        item.status = "loaded";
+        delete item.error;
+      } catch (err) {
+        item.error = err?.message || String(err);
+        console.warn(`[pollution:${componentId}] KML unavailable`, item.error);
+      }
+    }
+    documents.push(item);
+  }
+  body._pollutionDocuments = documents;
+  if (documents.length) {
+    const loaded = documents.filter((doc) => doc.status === "loaded").length;
+    console.info(`[pollution:${componentId}] resolved ${loaded}/${documents.length} KML documents`);
+  }
+  return true;
 }
 
 async function mapLimit(items, limit, fn) {
@@ -541,6 +595,11 @@ export function waitForEndpoint(id, timeoutMs = 90000) {
 }
 
 let running = null;
+let queueHasRun = false;
+let notifyQueueStarted;
+const queueStarted = new Promise((resolve) => {
+  notifyQueueStarted = resolve;
+});
 
 async function runOneEndpoint(spec, session, onProgress) {
   const hadCache = !!session.results[spec.id];
@@ -554,6 +613,7 @@ async function runOneEndpoint(spec, session, onProgress) {
   );
   try {
     const body = await postEndpoint(spec, session);
+    await resolvePollutionDocuments(spec.id, body);
     // Live wins: swap over DB/session stale body.
     if (body && typeof body === "object") body._liveOnce = true;
     session.results[spec.id] = body;
@@ -688,6 +748,10 @@ async function markSameDayCached(spec, session, onProgress) {
       /* keep going — UI may already be hydrated */
     }
   }
+  if (POLLUTION_ENDPOINTS.has(spec.id) && session.results?.[spec.id]) {
+    const enriched = await resolvePollutionDocuments(spec.id, session.results[spec.id]);
+    if (enriched) await persistLiveToHistory(spec.id, session.results[spec.id], session);
+  }
   onProgress?.({ id: spec.id, state: "ok", fromCache: true, sameDay: true });
   window.dispatchEvent(
     new CustomEvent("planeteye-endpoint", {
@@ -703,6 +767,8 @@ async function markSameDayCached(spec, session, onProgress) {
  */
 export function runJalNetra(onProgress) {
   if (running) return running;
+  queueHasRun = true;
+  notifyQueueStarted?.();
   const session = getRiverSession();
   if (!session.siltDateFingerprints) session.siltDateFingerprints = {};
   // Rebuild fingerprints from saved bodies so restart reuses dates without refetch.
@@ -715,6 +781,12 @@ export function runJalNetra(onProgress) {
   running = (async () => {
     const todo = [];
     for (const spec of ENDPOINTS) {
+      // Mithi's supplied 2021–2026 LULC rasters are bundled with the project.
+      // Keep this endpoint registered for a future-year, user-triggered request only.
+      if (spec.id === "lulc") {
+        session.pending[spec.id] = false;
+        continue;
+      }
       if (session.results?.[spec.id] && isRecentTimestamp(session.resultCachedAt?.[spec.id])) {
         await markSameDayCached(spec, session, onProgress);
         continue;
@@ -745,7 +817,7 @@ export function runJalNetra(onProgress) {
       return;
     }
     console.info(
-      `[jalnetra] live POST ${todo.length}/${ENDPOINTS.length} (others reused from same-day DB)`,
+      `[jalnetra] live POST ${todo.length}/${ENDPOINTS.length - 1} (others reused from same-day DB)`,
       todo.map((s) => s.id).join(", "),
     );
     // Strict serial queue — one JalNetra POST finishes before the next starts.
@@ -766,7 +838,39 @@ export function siltEndpointsPending() {
 }
 
 export function jalnetraEndpointIds() {
-  return ENDPOINTS.map((e) => e.id);
+  return ENDPOINTS.filter((e) => e.id !== "lulc").map((e) => e.id);
+}
+
+/** Wait until the startup JalNetra queue has finished before an updated-year request. */
+export async function waitForJalNetraQueue() {
+  if (!queueHasRun) await queueStarted;
+  if (running) await running;
+}
+
+/** Reuse a stored LULC catalog when it contains the requested newer year. */
+export async function loadLulcYearBody(year) {
+  const targetYear = Number(year);
+  if (!Number.isInteger(targetYear) || targetYear < 2027) return null;
+  await waitForJalNetraQueue();
+  const session = getRiverSession();
+  try {
+    const cached = await getLatestComponentHistory("lulc");
+    const refs = collectKmlRefs(cached?.payload);
+    const hasTargetYear = refs.some((ref) => {
+      const raw = Number(
+        ref?.year ||
+          String(ref?.date || ref?.name || ref?.path || "").match(/20\d{2}/)?.[0],
+      );
+      return Number.isInteger(raw) && raw === targetYear;
+    });
+    if (cached?.payload && hasTargetYear) {
+      session.results.lulc = cached.payload;
+      return cached.payload;
+    }
+  } catch {
+    // The history store is optional; request a new year from JalNetra below.
+  }
+  return fetchEndpointNow("lulc", { forceLive: true });
 }
 
 /**
@@ -806,6 +910,7 @@ export async function fetchEndpointNow(id, opts = {}) {
   session.pending[id] = true;
   try {
     const body = await postEndpoint(spec, session);
+    await resolvePollutionDocuments(id, body);
     if (body && typeof body === "object") body._liveOnce = true;
     session.results[id] = body;
     session.resultCachedAt ||= {};

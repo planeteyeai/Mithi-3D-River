@@ -148,6 +148,9 @@ export function createTooltip(root) {
           } else {
             val = className;
           }
+          if (info.pollutionClassHover && Number.isFinite(Number(info.lat)) && Number.isFinite(Number(info.lon))) {
+            val += ` · ${Number(info.lat).toFixed(6)}, ${Number(info.lon).toFixed(6)}`;
+          }
         } else if (info.depthZoneHover) {
           what = "DEPTH ZONE";
           val = info.depthClass ? info.depthClass + " m" : "—";
@@ -299,16 +302,22 @@ export function createTooltip(root) {
       if (info.bankErosionHover) {
         const color = info.color || "#7CFF2A";
         const label = info.label || info.class_label || "—";
-        const pct = info.pct || "—";
+        const valueText =
+          info.valueText ||
+          (info.value != null
+            ? `${info.value}${info.unit ? ` ${info.unit}` : ""}`
+            : "");
+        const pct = info.pct || "";
         el.innerHTML = `
           <div class="be-card">
             <span class="be-swatch" style="background:${color}"></span>
             <div class="be-body">
               <div class="be-title">BANK EROSION</div>
               <div class="be-row">
-                <span class="be-label">${label}</span>
-                <span class="be-pct">${pct}</span>
+                <span class="be-label">${tipEsc(label)}</span>
+                <span class="be-pct">${tipEsc(valueText || pct || "—")}</span>
               </div>
+              ${valueText && pct ? `<div class="be-row"><span class="be-label">Area coverage</span><span class="be-pct">${tipEsc(pct)}</span></div>` : ""}
             </div>
           </div>
         `;
@@ -495,18 +504,22 @@ export function createTooltip(root) {
           ${info.lon != null ? `<div class="kv"><span class="k">Longitude</span><span class="v">${Number(info.lon).toFixed(6)}° E</span></div>` : ""}
           <em style="display:block;margin-top:6px;font-size:9px;color:var(--muted);">${
             info.hydrologySalinity
-              ? "Salinity scale · NDSI"
+              ? "Salinity scale · ppt"
               : info.layer === "water_quality_tss"
-                ? "TSS scale · mg/L"
+                ? "TSS / Turbidity · mg/L"
                 : info.layer === "water_quality_ndci"
-                  ? "Chlorophyll-a scale · µg/L"
-                  : info.layer === "pollution_eutrophication"
-                    ? "Trophic class · µg/L"
-                    : info.layer === "pollution_nitrogen"
-                      ? "Nitrogen risk class"
-                      : info.layer === "pollution_coliform"
-                        ? "Coliform class · CFU/100 ml"
-                        : "Classified overlay · hover class"
+                  ? "Chlorophyll-a (NDCI) · index (dimensionless)"
+                  : info.layer === "water_quality_ndwi"
+                    ? "NDWI · index (dimensionless)"
+                    : info.layer === "water_quality_wst"
+                      ? "WST · °C"
+                      : info.layer === "pollution_eutrophication"
+                        ? "Carlson TSI (dimensionless) · µg/L Chl-a"
+                        : info.layer === "pollution_nitrogen"
+                          ? "Nitrogen risk class · categorical"
+                          : info.layer === "pollution_coliform"
+                            ? "Relative bathing class · CFU/100 ml"
+                            : "Classified overlay · hover class"
           }</em>
         `;
         return;
@@ -588,7 +601,7 @@ export function createTooltip(root) {
           <div class="kv"><span class="k">Vertical Datum</span><span class="v">${st.vertical_datum || "Chart Datum (CD) / MSL"}</span></div>
           <div class="kv"><span class="k">Survey Dates</span><span class="v">${st.survey_date}</span></div>
           <div class="kv"><span class="k">Sediment Sorting</span><span class="v">${st.sediment?.sorting || "Well sorted"}</span></div>
-          <div class="kv"><span class="k">Grain Composition</span><span class="v">Sand: ${st.sediment?.sand_wt_pct}%, Silt: ${st.sediment?.silt_wt_pct}%, Clay: ${st.sediment?.clay_wt_pct}%</span></div>
+          <div class="kv"><span class="k">Grain Composition</span><span class="v">Sand: ${st.sediment?.sand_wt_pct} wt %, Silt: ${st.sediment?.silt_wt_pct} wt %, Clay: ${st.sediment?.clay_wt_pct} wt %</span></div>
           <div class="kv"><span class="k">Rock Color</span><span class="v">${st.sediment?.rock_color || "Moderate brown"}</span></div>
           <div class="kv"><span class="k">Instrumentation</span><span class="v">Bathy-500HD Echo Sounder + Squid Sparker</span></div>
         `;

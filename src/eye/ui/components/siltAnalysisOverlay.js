@@ -1,10 +1,12 @@
 import { X, MousePointerSquareDashed, Trash2, MousePointer2, Play, Pause, ChevronLeft, ChevronRight, Minimize2, Maximize2 } from "lucide";
 import { lucideHtml } from "../icons.js";
-import { buildSiltMonthlySeries, SILT_PERIOD_CATALOG } from "../../scene/siltAreaAnalysis.js";
+import { buildSiltMonthlySeries, prefetchSiltRasters, SILT_PERIOD_CATALOG } from "../../scene/siltAreaAnalysis.js";
 import { decodeSiltClassAlpha } from "../../scene/siltModelGeometry.js";
 import { SILT_CLASS_PERIODS } from "../../data/siltPeriods.generated.js";
+import { syncLiveSiltPeriods, SILT_SOURCE_EVENT } from "../../services/siltLive.js";
 import { selectSiltCalendarPeriod, stepSiltCalendarPeriod } from "../../data/siltPeriodCatalog.js";
 
+const COVERAGE_HINT = "Draw the area over the river water.";
 const COLORS = ["#00ff00", "#ffff00", "#ffa500", "#ff0000"];
 const LABELS = ["Low", "Moderate", "High", "Very High"];
 const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -53,12 +55,12 @@ export function mountSiltAnalysisOverlay(root, dataset) {
           <div class="silt-class-legend" id="silt-current-classes"></div>
         </article>
         <article class="silt-card">
-          <div class="silt-card-title"><div><h3>Monthly Silt Volume</h3><p>Mean source index · derived from Mithi Volume Surface colors</p></div><span class="silt-card-tag">INDEX</span></div>
-          <div class="silt-month-chart" id="silt-volume-chart" aria-label="Monthly Mithi silt volume source index"></div>
-          <div class="silt-chart-foot" id="silt-volume-foot">Physical volume units are not documented in the Mithi source.</div>
+          <div class="silt-card-title"><div><h3>Monthly Silt Volume</h3><p>Monthly mean silt volume index</p></div><span class="silt-card-tag">INDEX</span></div>
+          <div class="silt-month-chart" id="silt-volume-chart" aria-label="Monthly silt volume index"></div>
+          <div class="silt-chart-foot" id="silt-volume-foot">Relative silt volume index.</div>
         </article>
         <article class="silt-card">
-          <div class="silt-card-title"><div><h3>Monthly Silt Classification</h3><p>Class mix inside Area 1 · raster coverage by month</p></div><span class="silt-card-tag">SOURCE RASTERS</span></div>
+          <div class="silt-card-title"><div><h3>Monthly Silt Classification</h3><p>Class mix inside Area 1 · raster coverage by month</p></div><span class="silt-card-tag">MONTHLY</span></div>
           <div class="silt-month-chart silt-class-chart" id="silt-class-chart" aria-label="Monthly Mithi silt classification by class"></div>
           <div class="silt-class-legend" id="silt-month-legend"></div>
         </article>
@@ -70,6 +72,7 @@ export function mountSiltAnalysisOverlay(root, dataset) {
 
   let active = false;
   let collapsed = false;
+  let framedKey = "";
   let snapshot = null;
   let selectedPeriod = SILT_CLASS_PERIODS[SILT_CLASS_PERIODS.length - 1]?.id || SILT_PERIOD_CATALOG.periods.at(-1)?.id;
   let seriesCacheKey = "";
@@ -77,30 +80,34 @@ export function mountSiltAnalysisOverlay(root, dataset) {
   let seriesPromise = null;
   let playbackTimer = null;
   const scene = () => window.__MM_SCENE__;
-  const years = SILT_PERIOD_CATALOG.years;
+  const getYears = () => SILT_PERIOD_CATALOG.years;
 
   function currentPeriod() { return SILT_PERIOD_CATALOG.periods.find((period) => period.id === selectedPeriod) || null; }
   function renderPeriodButtons() {
-    const year = currentPeriod()?.year ?? years.at(-1);
-    panel.querySelector("#silt-years").innerHTML = years.map((value) => `<button type="button" class="silt-year-btn${value === year ? " is-selected" : ""}" data-year="${value}" aria-pressed="${value === year}">${value}</button>`).join("");
+    const year = currentPeriod()?.year ?? getYears().at(-1);
+    panel.querySelector("#silt-years").innerHTML = getYears().map((value) => `<button type="button" class="silt-year-btn${value === year ? " is-selected" : ""}" data-year="${value}" aria-pressed="${value === year}">${value}</button>`).join("");
     panel.querySelector("#silt-months").innerHTML = Array.from({ length: 12 }, (_, i) => {
       const id = `${year}-${String(i + 1).padStart(2, "0")}`;
       const period = SILT_PERIOD_CATALOG.periods.find((item) => item.id === id);
       const selected = id === selectedPeriod;
       const hasAny = !!(period?.classPeriod || period?.volumePeriod);
       const hasClass = !!period?.classPeriod;
-      const status = hasClass ? "Raster available" : period?.volumePeriod ? "Volume index only" : "No source raster";
+      const status = period?.classPeriod?.approximated ? "Estimated from neighbouring months" : hasClass ? "Available" : period?.volumePeriod ? "Volume index only" : "No data";
       return `<button type="button" class="silt-month-btn${selected ? " is-selected" : ""}${hasAny ? "" : " is-empty"}" data-period="${id}" aria-pressed="${selected}" title="${status}">${period?.label || new Intl.DateTimeFormat("en",{month:"short"}).format(new Date(year,i,1))}<i aria-hidden="true"></i></button>`;
     }).join("");
   }
 
   function renderKpis(result) {
     const period = currentPeriod();
-    const values = [
-      ["Selected period", period ? `${period.label} ${period.year}` : "—", "Mithi source date"],
-      ["Selected area", Number.isFinite(result?.selectedAreaM2) ? `${fmt(result.selectedAreaM2,0)} m²` : "—", "Four-point polygon"],
+      const areaM2 = result?.selectedAreaM2;
+      const areaHa = Number.isFinite(areaM2) ? areaM2 / 10000 : null;
+      const volTotal = result?.volumeIndex?.status === "DERIVED" && Number.isFinite(result?.volumeIndex?.total) ? result.volumeIndex.total : null;
+      const volMcft = Number.isFinite(volTotal) ? volTotal / 28316.846592 : null;
+      const values = [
+      ["Selected period", period ? `${period.label} ${period.year}` : "—", "Selected month"],
+      ["Selected area", Number.isFinite(areaM2) ? `${fmt(areaM2,0)} m² (${fmt(areaHa,2)} ha)` : "—", "Four-point polygon"],
       ["Class coverage", Number.isFinite(result?.silt?.coveragePct) ? `${fmt(result.silt.coveragePct)}%` : "—", result?.validCells > 0 ? `${fmt(result.validCells,0)} classified cells` : "No classified cells"],
-      ["Volume surface", result?.volumeIndex?.status === "DERIVED" ? `Index ${fmt(result.volumeIndex.mean)}` : series?.find((row) => row.id === selectedPeriod)?.volumeAvailable ? `Index ${fmt(series.find((row) => row.id === selectedPeriod).volumeIndex)}` : "—", "Source units undocumented"],
+      ["Volume surface", result?.volumeIndex?.status === "DERIVED" ? `${fmt(result.volumeIndex.mean)} m³` : series?.find((row) => row.id === selectedPeriod)?.volumeAvailable ? `${fmt(series.find((row) => row.id === selectedPeriod).volumeIndex)} m³` : "—", Number.isFinite(volTotal) ? `Total ${fmt(volTotal,0)} m³ (${fmt(volMcft,3)} Mcft)` : "Relative index scale (assumed 1 m layer)"],
     ];
     panel.querySelector("#silt-kpis").innerHTML = values.map(([label,value,note]) => `<div class="silt-kpi"><span>${label}</span><strong>${escape(value)}</strong><small>${escape(note)}</small></div>`).join("");
   }
@@ -116,7 +123,7 @@ export function mountSiltAnalysisOverlay(root, dataset) {
       canvas.hidden = true;
       ctx.clearRect(0,0,canvas.width,canvas.height);
       empty.hidden = false;
-      empty.textContent = result?.available === false ? `No classification raster for ${currentPeriod()?.label || "selected period"} ${currentPeriod()?.year || ""}.` : result?.validCells === 0 ? "No classified cells in this area for the selected period." : "Draw a four-point area to view classified cells.";
+      empty.textContent = result?.available === false ? `No classification raster for ${currentPeriod()?.label || "selected period"} ${currentPeriod()?.year || ""}.` : result?.validCells === 0 ? `No classified cells in this area. ${COVERAGE_HINT}` : "Draw a four-point area to view classified cells.";
       tag.textContent = result?.available === false ? "UNAVAILABLE" : "NO DATA";
       classes.innerHTML = "";
       return;
@@ -152,10 +159,10 @@ export function mountSiltAnalysisOverlay(root, dataset) {
       const value = row?.volumeAvailable ? row.volumeIndex : null;
       const selected = period.id === selectedPeriod;
       const height = Number.isFinite(value) ? Math.max(4, value / max * 100) : 0;
-      const title = Number.isFinite(value) ? `${period.label} ${year}: mean source index ${fmt(value)} across ${fmt(row.volumeCells,0)} raster cells; derived from the Mithi Volume Surface raster.` : `${period.label} ${year}: volume raster unavailable for this area.`;
+      const title = Number.isFinite(value) ? `${period.label} ${year}: mean volume index ${fmt(value)} across ${fmt(row.volumeCells,0)} cells.` : `${period.label} ${year}: volume raster unavailable for this area.`;
       return `<button type="button" class="silt-bar-slot${selected ? " is-selected" : ""}${Number.isFinite(value) ? "" : " is-empty"}" data-period="${period.id}" title="${escape(title)}"><span class="silt-bar-value">${Number.isFinite(value) ? fmt(value,0) : "—"}</span><span class="silt-bar-track"><i style="height:${height}%;"></i></span><span class="silt-bar-label">${period.label}</span></button>`;
     }).join("");
-    panel.querySelector("#silt-volume-foot").textContent = values.length ? "Derived index from Mithi Volume Surface raster colors; source metadata does not define m³ or thickness." : "No volume surface observations intersect this area for the selected year.";
+    panel.querySelector("#silt-volume-foot").textContent = values.length ? "Relative silt volume surface index scale (m³, assumed 1 m layer)." : "No volume surface observations intersect this area for the selected year.";
     panel.querySelector("#silt-class-chart").innerHTML = records.map((row,i) => {
       const period = months[i];
       const available = !!row?.classAvailable;
@@ -173,7 +180,11 @@ export function mountSiltAnalysisOverlay(root, dataset) {
     series = null;
     const host = panel.querySelector("#silt-class-chart");
     host.innerHTML = '<div class="silt-chart-loading">Loading available Mithi month rasters…</div>';
-    seriesPromise = buildSiltMonthlySeries(result.points, { dataset: scene()?.dataset ?? dataset })
+    seriesPromise = buildSiltMonthlySeries(result.points, {
+      dataset: scene()?.dataset ?? dataset,
+      firstPeriod: selectedPeriod,
+      onProgress: (partial) => { if (seriesCacheKey === key) { series = partial; renderKpis(snapshot?.result); renderCharts(); } },
+    })
       .then((data) => { if (seriesCacheKey === key) { series = data; renderKpis(snapshot?.result); renderCharts(); } })
       .catch((error) => { if (seriesCacheKey === key) { panel.querySelector("#silt-class-chart").innerHTML = '<div class="silt-chart-loading">Mithi monthly raster history unavailable.</div>'; console.warn("[silt-analysis] monthly series unavailable", error); } })
       .finally(() => { if (seriesCacheKey === key) seriesPromise = null; });
@@ -209,8 +220,8 @@ export function mountSiltAnalysisOverlay(root, dataset) {
     const status = panel.querySelector("#silt-raster-status");
     if (phase === "analyzing") status.textContent = "Loading raster and updating 3D…";
     else if (result?.available === false) status.textContent = result.reason || "Raster unavailable";
-    else if (result?.validCells > 0) status.textContent = `${fmt(result.validCells,0)} classified cells · ${result.source?.classPeriod || "Mithi source"}`;
-    else status.textContent = "No classified cells in this area and period";
+    else if (result?.validCells > 0) status.textContent = `${fmt(result.validCells,0)} classified cells `;
+    else status.textContent = `No classified cells here · ${COVERAGE_HINT}`;
     renderKpis(result);
     renderSpatial(result);
     if (result?.points?.length === 4) void ensureSeries(result);
@@ -234,6 +245,15 @@ export function mountSiltAnalysisOverlay(root, dataset) {
     const next = stepSiltCalendarPeriod(SILT_PERIOD_CATALOG, selectedPeriod, step);
     if (next) changePeriod(next.id);
   }
+  document.addEventListener(SILT_SOURCE_EVENT, () => {
+    if (!SILT_PERIOD_CATALOG.periods.some((p) => p.id === selectedPeriod && p.classPeriod)) {
+      selectedPeriod = SILT_CLASS_PERIODS.at(-1)?.id || selectedPeriod;
+    }
+    seriesCacheKey = "";
+    series = null;
+    if (active) { renderPeriodButtons(); render(); void scene()?.setSiltAnalysisPeriod?.(selectedPeriod); }
+  });
+  void syncLiveSiltPeriods(SILT_PERIOD_CATALOG).then(() => prefetchSiltRasters());
   function open() { active = true; collapsed = false; panel.hidden = false; scene()?.setSiltAnalysisActive?.(true); document.body.classList.add("silt-analysis-mode"); }
   function close() { stopPlayback(); active = false; panel.hidden = true; document.body.classList.remove("silt-analysis-mode"); scene()?.removeSiltHoverMarker?.(); scene()?.setSiltAnalysisActive?.(false); }
 
@@ -251,8 +271,8 @@ export function mountSiltAnalysisOverlay(root, dataset) {
     if (periodButton) { changePeriod(periodButton.dataset.period); return; }
     const action = event.target.closest("[data-action]")?.dataset.action;
     if (!action) return;
-    if (action === "minimize") { collapsed = true; render(); }
-    else if (action === "restore") { collapsed = false; render(); }
+    if (action === "minimize") { collapsed = true; render(); setTimeout(() => scene()?.frameSiltSurfaceView?.(), 60); }
+    else if (action === "restore") { collapsed = false; render(); setTimeout(() => scene()?.frameSiltSurfaceView?.(), 60); }
     else if (action === "clear") { stopPlayback(); series = null; seriesCacheKey = ""; scene()?.resetSiltAnalysis?.(); }
     else if (action === "edit") { stopPlayback(); scene()?.editSiltAnalysis?.(); }
     else if (action === "close") close();
@@ -286,6 +306,11 @@ export function mountSiltAnalysisOverlay(root, dataset) {
     panel.hidden = false;
     document.body.classList.add("silt-analysis-mode");
     render();
+    const key = snapshot.result?.points ? snapshot.result.points.map((p) => `${Math.round(p.x)},${Math.round(p.z)}`).join("|") : "";
+    if (snapshot.phase === "done" && key && key !== framedKey) {
+      framedKey = key;
+      setTimeout(() => scene()?.frameSiltSurfaceView?.(), 120);
+    }
   });
   document.addEventListener("silt-viz-mode", (event) => {
     const cutaway = !!event.detail?.cutaway;

@@ -95,7 +95,7 @@ function assetUrl(path) {
 }
 
 async function loadBitmap(pathOrDataUri) {
-  const url = /^data:/i.test(pathOrDataUri) ? pathOrDataUri : assetUrl(pathOrDataUri);
+  const url = /^(data|blob):/i.test(pathOrDataUri) ? pathOrDataUri : assetUrl(pathOrDataUri);
   if (!bitmapCache.has(url)) {
     const p = fetch(url)
       .then((r) => {
@@ -777,10 +777,29 @@ async function sampleVolumePolygon(points, period, fallbackBounds = SILT_CLASS_B
 }
 
 /** Per-period summaries from the Mithi classification and volume rasters. */
+/** Warm the raster cache (decode every month once) so analysis and charts don't pay for it on click. */
+export async function prefetchSiltRasters() {
+  for (const period of SILT_PERIOD_CATALOG.periods) {
+    for (const p of [period.classPeriod, period.volumePeriod]) {
+      if (!p?.overlay) continue;
+      try { await loadBitmap(p.overlay); } catch { /* ignore: reported when actually used */ }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+}
+
+/**
+ * Per-month series for the selected polygon. Reports each month as soon as it is ready
+ * (opts.onProgress(partialSeries)) so the charts fill in progressively; the selected month goes first.
+ */
 export async function buildSiltMonthlySeries(points, opts = {}) {
   const series = [];
+  const { onProgress, firstPeriod } = opts;
+  const all = SILT_PERIOD_CATALOG.periods;
+  const ordered = firstPeriod ? [...all.filter((p) => p.id === firstPeriod), ...all.filter((p) => p.id !== firstPeriod)] : all;
 
-  for (const period of SILT_PERIOD_CATALOG.periods) {
+  for (const period of ordered) {
+    await new Promise((r) => setTimeout(r, 0)); // keep the UI responsive between months
     let analysis = null;
     if (period.classPeriod) {
       analysis = await analyzeSiltPolygon(points, {
@@ -812,6 +831,7 @@ export async function buildSiltMonthlySeries(points, opts = {}) {
       volumeCells: volumeStats?.cells ?? null,
       volumeNote: volumeStats?.note ?? null,
     });
+    onProgress?.([...series]);
   }
 
   return series;

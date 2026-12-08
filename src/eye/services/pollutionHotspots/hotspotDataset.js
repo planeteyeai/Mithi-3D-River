@@ -109,7 +109,7 @@ export function hotspotView(dataset, hotspot, total) {
     cod: fmtMgL(hotspot.maxCod),
     meanBod: fmtMgL(hotspot.meanBod),
     meanCod: fmtMgL(hotspot.meanCod),
-    score: Number.isFinite(hotspot.peakScore) ? `${Math.round(hotspot.peakScore * 100)} / 100` : "N/A",
+    score: Number.isFinite(hotspot.peakScore) ? `${hotspot.peakScore.toFixed(2)} (0–1)` : "N/A",
     bodPercentile: Number.isFinite(hotspot.bodPercentile) ? `${Math.round(hotspot.bodPercentile * 100)}th` : "N/A",
     codPercentile: Number.isFinite(hotspot.codPercentile) ? `${Math.round(hotspot.codPercentile * 100)}th` : "N/A",
     pixelCount: hotspot.pixelCount ?? "N/A",

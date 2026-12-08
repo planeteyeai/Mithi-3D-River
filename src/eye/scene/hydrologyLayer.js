@@ -25,6 +25,8 @@ import mandoviChlorophyllKmlUrl from "../assets/mithi-wq/chlorophyll.kml?url";
 /** Mandovi salinity smoothed classes — same KML as Google Earth “Mandovi Salinity (smoothed classes)”. */
 import mandoviSalinityKmlUrl from "../assets/mithi-wq/salinity.kml?url";
 import { SILT_VOLUME_SCALE_MAX } from "../data/siltPeriods.generated.js";
+import { BANK_EROSION_CLASSES } from "../data/bankErosionClasses.js";
+import MITHI_LULC_YEARS from "../data/mithiLulcYears.generated.json";
 import { LITHOLOGY_CLASSES } from "../ui/components/geologyWorkspace.js";
 import {
   createBankErosionMaterial,
@@ -41,6 +43,7 @@ import {
 import {
   ensureLiveOverlay,
   liveLayerDef,
+  loadUpdatedLulcYear,
   maskOverlayImageToRiverAoi,
   parseOverlayKml,
 } from "../session/liveLayers.js";
@@ -66,6 +69,7 @@ const POLYGON_LAYER_IDS = new Set([
   "pollution_eutrophication",
   "pollution_nitrogen",
   "pollution_coliform",
+  "pollution_foam",
   "landuse_lulc",
 ]);
 
@@ -116,7 +120,10 @@ function isMandoviFlatRaster(id) {
   return (
     id === "salinity" ||
     id === "water_quality_tss" ||
-    id === "water_quality_ndci"
+    id === "water_quality_ndci" ||
+    id === "water_quality_ndwi" ||
+    id === "water_quality_wst" ||
+    POLLUTION_RASTER_IDS.has(id)
   );
 }
 
@@ -154,10 +161,10 @@ function showExactOverlayFootprint(slot, _id = null) {
 }
 
 const EUTROPHICATION_CLASSES = [
-  { id: "oligo", label: "Oligotrophic", range: "< 2.6 µg/L", color: "#2c7bb6" },
-  { id: "meso", label: "Mesotrophic", range: "2.6–7.3 µg/L", color: "#abd9e9" },
-  { id: "eutro", label: "Eutrophic", range: "7.3–56 µg/L", color: "#fdae61" },
-  { id: "hyper", label: "Hypereutrophic", range: "> 56 µg/L", color: "#d7191c" },
+  { id: "oligo", label: "Oligotrophic", range: "TSI < 40 (< 2.6 µg/L Chl-a)", color: "#2c7bb6" },
+  { id: "meso", label: "Mesotrophic", range: "TSI 40–50 (2.6–7.3 µg/L Chl-a)", color: "#abd9e9" },
+  { id: "eutro", label: "Eutrophic", range: "TSI 50–70 (7.3–56 µg/L Chl-a)", color: "#fdae61" },
+  { id: "hyper", label: "Hypereutrophic", range: "TSI > 70 (> 56 µg/L Chl-a)", color: "#d7191c" },
 ];
 
 const NITROGEN_RISK_CLASSES = [
@@ -168,9 +175,9 @@ const NITROGEN_RISK_CLASSES = [
 
 const COLIFORM_CLASSES = [
   { id: "good", label: "Good", range: "≤ 250 CFU/100 ml", color: "#2c7bb6" },
-  { id: "moderate", label: "Moderate", range: "260–500", color: "#91cf60" },
-  { id: "high", label: "High", range: "500–2000", color: "#fdae61" },
-  { id: "highly_risk", label: "Highly risk", range: "> 2000", color: "#d7191c" },
+  { id: "moderate", label: "Moderate", range: "260–500 CFU/100 ml", color: "#91cf60" },
+  { id: "high", label: "High", range: "500–2000 CFU/100 ml", color: "#fdae61" },
+  { id: "highly_risk", label: "Highly risk", range: "> 2000 CFU/100 ml", color: "#d7191c" },
 ];
 
 const VEGETATION_EXTENT_CLASSES = [
@@ -211,13 +218,8 @@ const LULC_CLASSES_2026 = [
   { id: "class_4", kmlClass: "Class 4", label: "Barren Land", color: "#A9A9A9" },
 ];
 
-/** Offline LULC years — Mithi LatLonBox only (never Mula–Mutha / Pune). */
-const LULC_YEARS = [2021, 2022, 2023, 2024, 2025, 2026].map((year) => ({
-  year,
-  type: "groundOverlay",
-  overlay: `/data/hydrology/lulc/${year}/overlay.png`,
-  bounds: { ...MITHI_CORRIDOR_BOUNDS },
-}));
+/** Imported Mithi annual raster catalog with per-year source bounds. */
+const LULC_YEARS = MITHI_LULC_YEARS;
 
 export const SILT_CLASS_BOUNDS = { ...MITHI_CORRIDOR_BOUNDS };
 
@@ -316,7 +318,11 @@ const BUILTIN_LAYER_DEFS = {
     available: true,
     type: "groundOverlay",
     crs: "EPSG:4326",
-    kmlUrl: mandoviChlorophyllKmlUrl,
+    kmlUrl: "/data/mithi/jalnetra-history/ndci_chlorophyll.kml",
+    kmlUrlFallbacks: [
+      mandoviChlorophyllKmlUrl,
+      "/data/mithi/WATERQ-Pollution/chlorophyll.kml",
+    ],
     bounds: { ...MANDOVI_POLLUTION_BOUNDS },
     overlay: "",
     opacity: 0.92,
@@ -324,9 +330,9 @@ const BUILTIN_LAYER_DEFS = {
     liftM: 0.85,
     flipU: false,
     flipV: true,
-    legendTitle: "Chlorophyll-a",
-    legendSubtitle: "2 classes · Mithi NDCI proxy",
-    unit: "NDCI",
+    legendTitle: "Chlorophyll-a (NDCI)",
+    legendSubtitle: "2 classes · NDCI index (dimensionless)",
+    unit: "index",
     classes: CHLOROPHYLL_CLASSES,
     legendClasses: CHLOROPHYLL_CLASSES,
     renderType: "terrainDrapedTexture",
@@ -358,8 +364,8 @@ const BUILTIN_LAYER_DEFS = {
     bounds: { ...MITHI_CORRIDOR_BOUNDS },
     overlay: "",
     legendTitle: "Salinity",
-    legendSubtitle: "PSU classes · Mithi LatLonBox",
-    unit: "PSU",
+    legendSubtitle: "5 classes · ppt",
+    unit: "ppt",
     classes: SALINITY_CLASSES,
     legendClasses: SALINITY_CLASSES,
     renderType: "terrainDrapedTexture",
@@ -370,7 +376,12 @@ const BUILTIN_LAYER_DEFS = {
     available: true,
     type: "groundOverlay",
     crs: "EPSG:4326",
-    kmlUrl: mithiTssProxyKmlUrl,
+    kmlUrl: "/data/mithi/jalnetra-history/tss_turbidity.kml",
+    kmlUrlFallbacks: [
+      mithiTssProxyKmlUrl,
+      "/data/mithi/water_quality.kml",
+      "/data/mithi/WATERQ-Pollution/tss.kml",
+    ],
     bounds: { ...MANDOVI_POLLUTION_BOUNDS },
     overlay: "",
     opacity: 0.92,
@@ -379,8 +390,8 @@ const BUILTIN_LAYER_DEFS = {
     flipU: false,
     flipV: true,
     legendTitle: "TSS",
-    legendSubtitle: "3 classes · Mithi Sentinel-2 proxy",
-    unit: "Index",
+    legendSubtitle: "3 classes · mg/L",
+    unit: "mg/L",
     classes: TSS_CLASSES,
     legendClasses: TSS_CLASSES,
     renderType: "terrainDrapedTexture",
@@ -468,13 +479,7 @@ const BUILTIN_LAYER_DEFS = {
     renderType: "terrainDrapedTexture",
     legendTitle: "Bank erosion hotspots",
     legendSubtitle: "2016–2026 smoothed continuous overlay.",
-    legendClasses: [
-      { id: "none", label: "No erosion", color: "#90EE90", pct: "83.1%" },
-      { id: "low", label: "Low erosion", color: "#FFFF00", pct: "15.5%" },
-      { id: "moderate", label: "Moderate erosion", color: "#FFA500", pct: "1.4%" },
-      { id: "high", label: "High erosion", color: "#FF0000", pct: "0%" },
-      { id: "very_high", label: "Very high erosion", color: "#8B0000", pct: "0%" },
-    ],
+    legendClasses: BANK_EROSION_CLASSES,
   },
   silt_classification: {
     id: "silt_classification",
@@ -580,8 +585,8 @@ const BUILTIN_LAYER_DEFS = {
     liftM: 1.05,
     waterSurface: true,
     legendTitle: "Eutrophication",
-    legendSubtitle: "Trophic class · Mithi corridor polygons",
-    unit: "µg/L",
+    legendSubtitle: "Carlson TSI (dimensionless) · µg/L Chl-a",
+    unit: "TSI",
     classes: EUTROPHICATION_CLASSES,
     legendClasses: EUTROPHICATION_CLASSES,
     renderType: "waterSurfacePolygons",
@@ -601,7 +606,7 @@ const BUILTIN_LAYER_DEFS = {
     liftM: 1.05,
     waterSurface: true,
     legendTitle: "Nitrogen",
-    legendSubtitle: "Risk class · Mithi corridor polygons",
+    legendSubtitle: "Risk class (categorical) · Mithi corridor",
     unit: "",
     classes: NITROGEN_RISK_CLASSES,
     legendClasses: NITROGEN_RISK_CLASSES,
@@ -622,7 +627,7 @@ const BUILTIN_LAYER_DEFS = {
     liftM: 1.05,
     waterSurface: true,
     legendTitle: "Coliform",
-    legendSubtitle: "Class polygons · Mithi corridor",
+    legendSubtitle: "Relative bathing class · CFU/100 ml",
     classes: COLIFORM_CLASSES,
     legendClasses: COLIFORM_CLASSES,
     renderType: "waterSurfacePolygons",
@@ -1025,7 +1030,7 @@ export function createHydrologyLayer(dataset) {
             overlayUrl: def.overlay,
             opacity:
               id === "bank_erosion"
-                ? Math.min(0.62, Math.max(0.42, opacity))
+                ? 1
                 : Math.min(1, Math.max(0.92, opacity)),
             lift: Math.max(
               lift,
@@ -1284,12 +1289,20 @@ export function createHydrologyLayer(dataset) {
 
           let cx = 0;
           let cz = 0;
+          let lon = 0;
+          let lat = 0;
           for (const v of verts) {
             cx += v.x;
             cz += v.z;
           }
+          for (const point of ring) {
+            lon += Number(point.lon) || 0;
+            lat += Number(point.lat) || 0;
+          }
           cx /= verts.length;
           cz /= verts.length;
+          lon = ring.length ? lon / ring.length : null;
+          lat = ring.length ? lat / ring.length : null;
           featureIndex.push({
             id: fi,
             class_label: label,
@@ -1305,6 +1318,8 @@ export function createHydrologyLayer(dataset) {
             color: buckets.get(label).color || color,
             x: cx,
             z: cz,
+            lon,
+            lat,
             vertices: verts,
             lonLatRing: ring,
             hydrology: id,
@@ -1424,11 +1439,12 @@ export function createHydrologyLayer(dataset) {
   function resolveLulcYearEntry(def, year) {
     const years = getLulcYears(def);
     const y = Number(year);
-    return years.find((e) => Number(e.year) === y) || years[years.length - 1] || null;
+    return years.find((e) => Number(e.year) === y) || null;
   }
 
   function buildLulcLegend(def, year, coverageByLabel = null) {
     const source = def.legendClasses?.length ? def.legendClasses : LULC_LEGEND;
+    const selectedEntry = resolveLulcYearEntry(def, year);
     const classes = source.map((c) => {
       const label = c.label;
       const fromCoverage =
@@ -1445,13 +1461,22 @@ export function createHydrologyLayer(dataset) {
     return {
       type: "classes",
       title: def.legendTitle || def.name || "LULC",
-      subtitle: `${year} · ${def.legendSubtitle || "Mithi land cover"}`,
+      subtitle: `${year} · ${selectedEntry?.method || def.legendSubtitle || "Mithi land cover"}`,
       classes,
-      years: getLulcYears(def).map((e) => Number(e.year)),
+      years: lulcAvailableYears(def),
       activeYear: year,
       layerId: "landuse_lulc",
       interactiveClasses: false,
     };
+  }
+
+  function lulcAvailableYears(def) {
+    const years = getLulcYears(def).map((entry) => Number(entry.year));
+    const latestLocal = Math.max(...years);
+    const currentYear = new Date().getFullYear();
+    // The current year becomes an on-demand API option only after local coverage ends.
+    if (currentYear >= 2027 && currentYear > latestLocal) years.push(currentYear);
+    return years;
   }
 
   async function showLulcLayer(def, expectedSeq = null, opts = {}) {
@@ -1564,18 +1589,41 @@ export function createHydrologyLayer(dataset) {
 
   async function setLulcYear(year) {
     await ensureConfig();
-    const def = layerDef("landuse_lulc");
+    let def = layerDef("landuse_lulc");
     if (!def?.available) {
       return { ok: false, id: "landuse_lulc", available: false, message: "LULC unavailable" };
     }
-    const entry = resolveLulcYearEntry(def, year);
+    const requestSeq = ++showSeq;
+    pendingShowId = "landuse_lulc";
+    let entry = resolveLulcYearEntry(def, year);
+    if (!entry && Number(year) >= 2027) {
+      entry = await loadUpdatedLulcYear(year);
+      if (showSeq !== requestSeq || pendingShowId !== "landuse_lulc") {
+        return { ok: true, id: "landuse_lulc", available: false, superseded: true };
+      }
+      if (entry) {
+        const live = liveLayerDef("landuse_lulc");
+        def = { ...def, years: live?.years || [...(def.years || []), entry] };
+      }
+    }
     if (!entry) {
-      return { ok: false, id: "landuse_lulc", available: false, message: `No LULC for ${year}` };
+      if (showSeq !== requestSeq || pendingShowId !== "landuse_lulc") {
+        return { ok: true, id: "landuse_lulc", available: false, superseded: true };
+      }
+      clearActiveMeshes();
+      group.visible = false;
+      activeId = null;
+      return {
+        ok: false,
+        id: "landuse_lulc",
+        available: false,
+        message: Number(year) >= 2027
+          ? `No Mithi LULC data was returned for ${year}`
+          : `No Mithi LULC data for ${year}`,
+      };
     }
     lulcYear = Number(entry.year);
-    pendingShowId = "landuse_lulc";
-    const seq = ++showSeq;
-    return showLulcLayer(def, seq, { keepSelection: true });
+    return showLulcLayer(def, requestSeq, { keepSelection: true });
   }
 
   function getSiltPeriods(def) {
@@ -2106,7 +2154,12 @@ export function createHydrologyLayer(dataset) {
       id === "vegetation_health" ||
       id === "water_quality_tss" ||
       id === "water_quality_ndci";
-    if (!localMandoviBundle) {
+    // Bundled Mithi pollution class KMLs render instantly; live JalNetra refresh runs in the background.
+    const localPollutionBundle =
+      id === "pollution_nitrogen" || id === "pollution_eutrophication" || id === "pollution_coliform";
+    if (localPollutionBundle) {
+      ensureLiveOverlay(id).catch(() => null);
+    } else if (!localMandoviBundle) {
       await ensureLiveOverlay(id);
     } else if (!liveLayerDef(id)) {
       // Local bundle layers still need their live def (built from session/history results)
@@ -2124,9 +2177,9 @@ export function createHydrologyLayer(dataset) {
       return { ok: false, id, available: false, message: "Unknown hydrology layer" };
     }
 
-    // Pollution suite: the bundled polygons are straight placeholder bands that do not follow
-    // the Mithi channel. Only the live JalNetra raster (exact LatLonBox) is trustworthy.
-    if (POLLUTION_RASTER_IDS.has(id) && def?.type !== "groundOverlay") {
+    // JalNetra pollution results may be saved georeferenced polygons or a ground
+    // overlay; allow both representations through to the shared renderer.
+    if (POLLUTION_RASTER_IDS.has(id) && !["groundOverlay", "kmlPolygons", "polygon"].includes(def?.type)) {
       if (pendingShowId !== id) return { ok: false, id, available: false, superseded: true };
       clearActiveMeshes();
       activeId = id;
@@ -2159,7 +2212,7 @@ export function createHydrologyLayer(dataset) {
         def.classes = scheme.classes;
         def.unit = scheme.unit;
         def.legendTitle = scheme.title;
-        def.legendSubtitle = scheme.subtitle || "PSU · Mithi LatLonBox";
+        def.legendSubtitle = scheme.subtitle || "5 classes · ppt";
       }
     }
 
@@ -2257,14 +2310,18 @@ export function createHydrologyLayer(dataset) {
         activeId = id;
         group.visible = !!(slot?.mesh || slot?.paste);
         const coverage = slot?.sampler?.coverageByLabel || null;
-        const sourceClasses = def.legendClasses || def.classes || [];
+        const scheme = WQ_LAYER_SCHEMES[id] || null;
+        const rawClasses = def.legendClasses || def.classes || [];
+        const sourceClasses = rawClasses.length
+          ? rawClasses
+          : scheme?.classes || BUILTIN_LAYER_DEFS[id]?.legendClasses || [];
         const legend =
           sourceClasses.length
             ? {
                 type: "classes",
-                title: def.legendTitle || def.name,
-                subtitle: def.legendSubtitle || null,
-                unit: def.unit || null,
+                title: def.legendTitle || scheme?.title || def.name,
+                subtitle: def.legendSubtitle || scheme?.subtitle || null,
+                unit: def.unit || scheme?.unit || null,
                 layerId: id,
                 interactiveClasses: false,
                 classes: sourceClasses.map((c) => ({
@@ -2277,7 +2334,9 @@ export function createHydrologyLayer(dataset) {
                     null,
                 })),
               }
-            : { type: "image", url: def.legend, title: def.name, layerId: id };
+            : def.legend
+              ? { type: "image", url: def.legend, title: def.name, layerId: id }
+              : null;
         return {
           ok: !!slot?.mesh,
           id,
@@ -2897,13 +2956,18 @@ async function createBankErosionSampler(def) {
   const flipU = false;
   const flipV = true;
   const classes = (def.legendClasses || []).map((c) => {
-    const hex = normalizeHex(c.color) || "#888888";
-    const rgb = hexToRgb(hex);
+    const sourceColor = normalizeHex(c.sourceColor || c.color) || "#888888";
+    const displayColor = normalizeHex(c.color) || sourceColor;
+    const rgb = hexToRgb(sourceColor);
     return {
       id: c.id,
       label: c.label,
-      color: hex,
+      color: displayColor,
+      sourceColor,
       pct: c.pct || null,
+      range: c.range || null,
+      valueText: c.valueText || null,
+      unit: c.unit || null,
       r: rgb.r,
       g: rgb.g,
       b: rgb.b,
@@ -2963,6 +3027,9 @@ async function createBankErosionSampler(def) {
       id: best.id,
       color: best.color,
       pct: best.pct,
+      range: best.range,
+      valueText: best.valueText,
+      unit: best.unit,
       class: best.label,
     };
   }
@@ -3392,7 +3459,7 @@ async function buildDrapedGridMesh({
   });
   const mat = animateBankErosion
     ? createBankErosionMaterial(texture, {
-        opacity: Math.min(0.85, Math.max(0.62, opacity)),
+        opacity: 1,
       })
     : new THREE.MeshBasicMaterial({
         map: texture,
@@ -3473,7 +3540,7 @@ async function buildFlatGroundOverlayMesh({
   });
   const mat = isBankErosion
     ? createBankErosionMaterial(texture, {
-        opacity: Math.min(0.62, Math.max(0.42, Number(opacity) || 0.55)),
+        opacity: 1,
       })
     : new THREE.MeshBasicMaterial({
         map: texture,

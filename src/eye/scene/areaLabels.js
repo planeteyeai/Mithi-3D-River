@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { state } from "../state.js";
 import { SURFACE_Y } from "./river.js";
+import { terrainHeightAt } from "./terrain.js";
 import { interpolateChainage } from "../geo/chainage.js";
 import { lonLatToLocal } from "../geo/geoReference.js";
 import {
@@ -18,10 +19,15 @@ import {
 } from "./importantAreas.js";
 
 const UPDATE_MOVE_M = 4;
-const UPDATE_MIN_MS = 120;
-const MAX_VISIBLE = 2;
+const UPDATE_MIN_MS = 100;
+const MAX_VISIBLE = 3;
 const EDGE_PX = 10;
-const LIFT_PX = 28;
+const LIFT_PX = 24;
+/** Camera proximity thresholds (metres): show location name only when camera is near. */
+const CAMERA_SHOW_M = 400;
+const CAMERA_HIDE_M = 480;
+const MAX_CAM_HEIGHT_M = 350;
+const ORTHO_MAX_VIEW_H_M = 1100;
 
 /**
  * @param {object} dataset
@@ -36,6 +42,7 @@ export function createAreaLabels(dataset, opts = {}) {
   document.body.appendChild(layer);
 
   const chainage = [...(dataset.chainage || [])].sort((a, b) => (a.meters ?? 0) - (b.meters ?? 0));
+  const stations = dataset?.corridor?.stations || [];
   let areas = resolveImportantAreas(dataset, (lon, lat) => {
     try {
       return lonLatToLocal(lon, lat);
@@ -56,10 +63,12 @@ export function createAreaLabels(dataset, opts = {}) {
     el.innerHTML = `<span class="area-label__text"></span>`;
     el.querySelector(".area-label__text").textContent = area.name;
     layer.appendChild(el);
+    const groundY = terrainHeightAt(area.x, area.z, stations);
+    const anchorY = (Number.isFinite(groundY) ? Math.max(groundY, SURFACE_Y) : SURFACE_Y) + 12;
     it = {
       area,
       el,
-      world: new THREE.Vector3(area.x, SURFACE_Y + 2.2, area.z),
+      world: new THREE.Vector3(area.x, anchorY, area.z),
       near: false,
       shown: false,
       geoDist: Infinity,
@@ -80,7 +89,7 @@ export function createAreaLabels(dataset, opts = {}) {
   function rebuildGrid() {
     grid = new Map();
     for (const a of areas) {
-      const reach = (a.radiusM || 0) + AREA_LABEL_HIDE_M + 40;
+      const reach = (a.radiusM || 0) + Math.max(AREA_LABEL_HIDE_M, CAMERA_HIDE_M) + 60;
       const i0 = Math.floor((a.x - reach) / CELL);
       const i1 = Math.floor((a.x + reach) / CELL);
       const j0 = Math.floor((a.z - reach) / CELL);
@@ -98,15 +107,15 @@ export function createAreaLabels(dataset, opts = {}) {
 
   function candidatesNear(nx, nz) {
     const ids = new Set();
+    const rCells = Math.ceil(CAMERA_HIDE_M / CELL);
     const i = Math.floor(nx / CELL);
     const j = Math.floor(nz / CELL);
-    for (let di = -1; di <= 1; di++) {
-      for (let dj = -1; dj <= 1; dj++) {
+    for (let di = -rCells; di <= rCells; di++) {
+      for (let dj = -rCells; dj <= rCells; dj++) {
         const list = grid.get(`${i + di}:${j + dj}`);
         if (list) for (const id of list) ids.add(id);
       }
     }
-    // Always include all whitelist ids if grid sparse (tiny set)
     if (ids.size === 0) for (const a of areas) ids.add(a.id);
     return [...ids].map((id) => items.get(id)).filter(Boolean);
   }
@@ -125,6 +134,8 @@ export function createAreaLabels(dataset, opts = {}) {
   }
 
   let lastNav = null;
+  let lastCam = null;
+  let lastZoom = null;
   let lastAt = 0;
   let sizeDirty = true;
   window.addEventListener("resize", () => {
@@ -140,8 +151,26 @@ export function createAreaLabels(dataset, opts = {}) {
     it.el.classList.remove("is-visible");
   }
 
-  function updateProximity(it, nav) {
-    it.geoDist = distanceToArea(nav.x, nav.z, it.area);
+  function updateProximity(it, camera, nav) {
+    if (camera?.isOrthographicCamera) {
+      const viewH = Math.abs((camera.top - camera.bottom) / (camera.zoom || 1));
+      const d = nav ? Math.hypot(nav.x - it.area.x, nav.z - it.area.z) : Infinity;
+      it.geoDist = d;
+      if (viewH <= ORTHO_MAX_VIEW_H_M && d <= CAMERA_SHOW_M) it.near = true;
+      else if (viewH > ORTHO_MAX_VIEW_H_M * 1.15 || d >= CAMERA_HIDE_M) it.near = false;
+      return it.near;
+    }
+
+    const p = camera?.position;
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)) {
+      const d = p.distanceTo(it.world);
+      it.geoDist = d;
+      if (d <= CAMERA_SHOW_M && p.y <= MAX_CAM_HEIGHT_M) it.near = true;
+      else if (d >= CAMERA_HIDE_M || p.y > MAX_CAM_HEIGHT_M + 30) it.near = false;
+      return it.near;
+    }
+
+    it.geoDist = nav ? distanceToArea(nav.x, nav.z, it.area) : Infinity;
     if (it.geoDist <= AREA_LABEL_SHOW_M) it.near = true;
     else if (it.geoDist >= AREA_LABEL_HIDE_M) it.near = false;
     return it.near;
@@ -156,30 +185,34 @@ export function createAreaLabels(dataset, opts = {}) {
     }
 
     const nav = navHint && Number.isFinite(navHint.x) ? navHint : defaultNavPosition();
-    if (!nav) {
-      for (const it of items.values()) hide(it);
-      return;
-    }
+    const camPos = camera.position;
+    const camZoom = camera.isOrthographicCamera ? (camera.zoom || 1) : 1;
+    const lookupX = camera.isOrthographicCamera ? (nav?.x ?? camPos.x) : camPos.x;
+    const lookupZ = camera.isOrthographicCamera ? (nav?.z ?? camPos.z) : camPos.z;
 
     const now = performance.now();
-    const moved =
+    const camMoved =
+      !lastCam ||
+      Math.hypot(camPos.x - lastCam.x, camPos.y - lastCam.y, camPos.z - lastCam.z) >= UPDATE_MOVE_M ||
+      lastZoom !== camZoom;
+    const navMoved =
       !lastNav ||
-      Math.hypot(nav.x - lastNav.x, nav.z - lastNav.z) >= UPDATE_MOVE_M ||
-      now - lastAt >= UPDATE_MIN_MS * 4;
+      (nav && Math.hypot(nav.x - lastNav.x, nav.z - lastNav.z) >= UPDATE_MOVE_M);
 
     // Always allow screen placement every frame for visible ones; proximity recompute throttled
-    if (moved || now - lastAt >= UPDATE_MIN_MS) {
-      lastNav = { x: nav.x, z: nav.z };
+    if (camMoved || navMoved || now - lastAt >= UPDATE_MIN_MS) {
+      lastCam = { x: camPos.x, y: camPos.y, z: camPos.z };
+      lastZoom = camZoom;
+      lastNav = nav ? { x: nav.x, z: nav.z } : null;
       lastAt = now;
-      const cands = candidatesNear(nav.x, nav.z);
+      const cands = candidatesNear(lookupX, lookupZ);
       for (const it of items.values()) {
         if (!cands.includes(it)) {
-          // Still update far items infrequently via hide path
-          if (it.near) updateProximity(it, nav);
+          if (it.near) updateProximity(it, camera, nav);
           if (!it.near) hide(it);
           continue;
         }
-        updateProximity(it, nav);
+        updateProximity(it, camera, nav);
         if (!it.near) hide(it);
       }
     }
@@ -272,6 +305,8 @@ export function createAreaLabels(dataset, opts = {}) {
     rebuildGrid();
     sizeDirty = true;
     lastNav = null;
+    lastCam = null;
+    lastZoom = null;
     console.info(
       "[areaLabels] important areas:",
       areas.length,

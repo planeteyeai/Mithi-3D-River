@@ -1,0 +1,104 @@
+[
+  {
+    "year": 2021,
+    "type": "groundOverlay",
+    "overlay": "/data/hydrology/lulc/2021/overlay.png",
+    "bounds": {
+      "north": 19.09682405,
+      "south": 19.03616096,
+      "east": 72.88881849,
+      "west": 72.82504466
+    },
+    "source": "Mithi supplied annual LULC KML",
+    "method": "AlphaEarth annual LULC",
+    "sourceDescription": "AlphaEarth annual LULC · 2021\nAnalysis area: 2197.82 ha\nOverall accuracy: 0.9185\nKappa: 0.8987\nBuffer: 1.0 km (geodesic)\n\nLULC CLASSES\n#006400  Forest\n#E6A23C  Crop Land\n#A9A9A9  Barren\n#2196F3  Water Bodies\n#C62828  Settlements",
+    "width": 4263,
+    "height": 4053,
+    "sha256": "f7d91323a5d322fc715e8da8ae26763429fca59c6fb0507d5eeb331ffd9e0d32"
+  },
+  {
+    "year": 2022,
+    "type": "groundOverlay",
+    "overlay": "/data/hydrology/lulc/2022/overlay.png",
+    "bounds": {
+      "north": 19.09682405,
+      "south": 19.03616096,
+      "east": 72.88881849,
+      "west": 72.82504466
+    },
+    "source": "Mithi supplied annual LULC KML",
+    "method": "AlphaEarth annual LULC",
+    "sourceDescription": "AlphaEarth annual LULC · 2022\nAnalysis area: 2197.82 ha\nOverall accuracy: 0.9157\nKappa: 0.8864\nBuffer: 1.0 km (geodesic)\n\nLULC CLASSES\n#006400  Forest\n#E6A23C  Crop Land\n#A9A9A9  Barren\n#2196F3  Water Bodies\n#C62828  Settlements",
+    "width": 4263,
+    "height": 4053,
+    "sha256": "639a2dbe5e364dddbed8bf45f1424fc79bda13f3fb77a90fefe049389e34c38d"
+  },
+  {
+    "year": 2023,
+    "type": "groundOverlay",
+    "overlay": "/data/hydrology/lulc/2023/overlay.png",
+    "bounds": {
+      "north": 19.09682405,
+      "south": 19.03616096,
+      "east": 72.88881849,
+      "west": 72.82504466
+    },
+    "source": "Mithi supplied annual LULC KML",
+    "method": "AlphaEarth annual LULC",
+    "sourceDescription": "AlphaEarth annual LULC · 2023\nAnalysis area: 2197.82 ha\nOverall accuracy: 0.9217\nKappa: 0.9125\nBuffer: 1.0 km (geodesic)\n\nLULC CLASSES\n#006400  Forest\n#E6A23C  Crop Land\n#A9A9A9  Barren\n#2196F3  Water Bodies\n#C62828  Settlements",
+    "width": 4263,
+    "height": 4053,
+    "sha256": "1076d6f53e04443b0d1b9d361eaff9a118e85aacd46a0310440d555f7ee75326"
+  },
+  {
+    "year": 2024,
+    "type": "groundOverlay",
+    "overlay": "/data/hydrology/lulc/2024/overlay.png",
+    "bounds": {
+      "north": 19.09682405,
+      "south": 19.03616096,
+      "east": 72.88881849,
+      "west": 72.82504466
+    },
+    "source": "Mithi supplied annual LULC KML",
+    "method": "AlphaEarth annual LULC",
+    "sourceDescription": "AlphaEarth annual LULC · 2024\nAnalysis area: 2197.82 ha\nOverall accuracy: 0.9245\nKappa: 0.8879\nBuffer: 1.0 km (geodesic)\n\nLULC CLASSES\n#006400  Forest\n#E6A23C  Crop Land\n#A9A9A9  Barren\n#2196F3  Water Bodies\n#C62828  Settlements",
+    "width": 4263,
+    "height": 4053,
+    "sha256": "2ad4762c66827444f60fcd6d722e28c031ba26773754c46208e5bbea1032a094"
+  },
+  {
+    "year": 2025,
+    "type": "groundOverlay",
+    "overlay": "/data/hydrology/lulc/2025/overlay.png",
+    "bounds": {
+      "north": 19.09682405,
+      "south": 19.03616096,
+      "east": 72.88881849,
+      "west": 72.82504466
+    },
+    "source": "Mithi supplied annual LULC KML",
+    "method": "AlphaEarth annual LULC",
+    "sourceDescription": "AlphaEarth annual LULC · 2025\nAnalysis area: 2197.82 ha\nOverall accuracy: 0.9072\nKappa: 0.8918\nBuffer: 1.0 km (geodesic)\n\nLULC CLASSES\n#006400  Forest\n#E6A23C  Crop Land\n#A9A9A9  Barren\n#2196F3  Water Bodies\n#C62828  Settlements",
+    "width": 4263,
+    "height": 4053,
+    "sha256": "7dbd9c81b1014b2a94d25ec83e21164ba7dec2b5395896fb45e90445b5105ded"
+  },
+  {
+    "year": 2026,
+    "type": "groundOverlay",
+    "overlay": "/data/hydrology/lulc/2026/overlay.png",
+    "bounds": {
+      "north": 19.09682405,
+      "south": 19.03616096,
+      "east": 72.88881849,
+      "west": 72.82504466
+    },
+    "source": "Mithi supplied annual LULC KML",
+    "method": "Sentinel-2 RF",
+    "sourceDescription": "Sentinel-2 RF · 2026\nAnalysis area: 2197.82 ha\nOverall accuracy: 0.8083\nKappa: 0.7766\nBuffer: 1.0 km (geodesic)\n\nLULC CLASSES\n#006400  Forest\n#E6A23C  Crop Land\n#A9A9A9  Barren\n#2196F3  Water Bodies\n#C62828  Settlements",
+    "width": 4263,
+    "height": 4053,
+    "sha256": "3c3c92b38fa02e1672b5880e458272e213c36c434b92ab70c41a51f005da701b"
+  }
+]

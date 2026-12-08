@@ -2422,15 +2422,6 @@
 #ui-root.gis-ui .gis-brand-mark b { display:block; margin-top:3px; color:#8bd3e4; font-size:12px; letter-spacing:.13em; font-weight:600; }
 #ui-root.gis-ui .gis-brand p { font-size: 14px; }
 #ui-root.gis-ui .gis-brand small { font-size: 12px; }
-/* 2D map: hide 3D analytics toolbar (Geology / WQ / Pollution / Land Use / Climate). */
-#ui-root.gis-ui.is-map-2d .analytics-controls,
-#ui-root.gis-ui.is-map-2d .analytics-controls--glass {
-  display: none !important;
-}
-.analytics-controls.is-map-2d-hidden {
-  display: none !important;
-}
-
 .analytics-controls,
 .top-navigation {
   position: fixed;
@@ -10402,7 +10393,8 @@
   box-shadow: 0 2px 6px rgba(0,0,0,0.4);
 }
 
-#ui-root.gis-ui .cr-premium .chainage-destination-marker:hover {
+#ui-root.gis-ui .cr-premium .chainage-destination-marker:hover,
+#ui-root.gis-ui .cr-premium .chainage-destination-marker.is-active {
   background: var(--cr-cyan);
   border-color: #fff;
   color: #000;

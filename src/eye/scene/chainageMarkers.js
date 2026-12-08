@@ -183,15 +183,18 @@ export function createChainageLayer(dataset) {
 
   const destinationEls = [];
   const isMulaMutha = /mula[\s-]*mutha/i.test(dataset.riverName || "");
-  const effectiveDestinations = (dataset.destinations && dataset.destinations.length > 0)
-    ? dataset.destinations
-    : (dataset.osm?.places && dataset.osm.places.length > 0)
-      ? dataset.osm.places.map((p) => ({
-          id: p.name || p.id,
-          name: p.name,
-          chainage_m: p.chainage_m ?? p.meters ?? p.along ?? 0,
-        }))
-      : (isMulaMutha ? CHAINAGE_DESTINATIONS : []);
+  // For Mithi, location names are rendered by areaLabels.js at exact Excel lat/lon when camera is near.
+  const effectiveDestinations = dataset.isMandovi
+    ? []
+    : (dataset.destinations && dataset.destinations.length > 0)
+      ? dataset.destinations
+      : (dataset.osm?.places && dataset.osm.places.length > 0)
+        ? dataset.osm.places.map((p) => ({
+            id: p.name || p.id,
+            name: p.name,
+            chainage_m: p.chainage_m ?? p.meters ?? p.along ?? 0,
+          }))
+        : (isMulaMutha ? CHAINAGE_DESTINATIONS : []);
   for (const dest of effectiveDestinations) {
     const el = document.createElement("div");
     el.className = "chainage-destination-marker";

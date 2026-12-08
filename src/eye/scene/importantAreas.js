@@ -1,8 +1,8 @@
+import { MITHI_LOCATIONS } from "../data/mithi/mithiLocations.js";
+
 /**
  * Whitelist of major Mithi corridor geographical areas for proximity labels.
- * Matching uses OSM place names when available; curated lon/lat fill gaps.
- * `radiusM` approximates the locality footprint so distance is to the soft boundary,
- * not only the centroid (GIS-style “approach the area”).
+ * For Mithi, exact lat/lon & chainage come from Mithi_Location.xlsx (MITHI_LOCATIONS).
  */
 
 /** @typedef {{ id: string, name: string, aliases: string[], lon?: number, lat?: number, radiusM: number, priority: number }} ImportantAreaDef */
@@ -144,9 +144,50 @@ export function matchImportantArea(rawName) {
 
 /**
  * Build resolved area records in local scene coordinates.
- * Prefer OSM place coordinates when the name matches; else curated lon/lat.
+ * For Mithi / providedDestinations, use ONLY the exact authoritative coordinates
+ * without mixing OSM places or fallback centroids.
  */
 export function resolveImportantAreas(dataset, lonLatToLocal) {
+  const authoritative =
+    dataset?.providedDestinations?.length > 0
+      ? dataset.providedDestinations
+      : dataset?.isMandovi
+        ? MITHI_LOCATIONS
+        : null;
+
+  if (authoritative) {
+    const resolved = [];
+    for (let i = 0; i < authoritative.length; i++) {
+      const p = authoritative[i];
+      if (!p || !String(p.name || "").trim()) continue;
+      let x = p.x;
+      let z = p.z;
+      if ((!Number.isFinite(x) || !Number.isFinite(z)) && Number.isFinite(p.lon) && Number.isFinite(p.lat) && typeof lonLatToLocal === "function") {
+        const loc = lonLatToLocal(p.lon, p.lat);
+        if (loc && Number.isFinite(loc.x) && Number.isFinite(loc.z)) {
+          x = loc.x;
+          z = loc.z;
+        }
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+      resolved.push({
+        id: p.id || `loc-${i + 1}`,
+        name: String(p.name).trim(),
+        chainage_m: p.chainage_m ?? p.meters ?? 0,
+        chainageLabel: p.chainageLabel || "",
+        priority: 10,
+        radiusM: 0,
+        lon: p.lon,
+        lat: p.lat,
+        ringLocal: null,
+        x,
+        z,
+        source: p.source || "Mithi_Location.xlsx",
+      });
+    }
+    return resolved;
+  }
+
   const places = [
     ...(dataset?.osm?.places || []),
     ...(dataset?.places || []),

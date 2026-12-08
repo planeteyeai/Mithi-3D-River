@@ -15,7 +15,7 @@ const UPSTREAM = (
   process.env.JALNETRA_UPSTREAM || "https://jalnetra-software-production.up.railway.app"
 ).replace(/\/$/, "");
 
-export const LIVE_COMPONENTS = ["salinity", "eutrophication", "nitrogen", "coliform", "foam"];
+export const LIVE_COMPONENTS = ["salinity", "water-quality", "eutrophication", "nitrogen", "coliform", "foam"];
 const TIMEOUT_MS = Number(process.env.JALNETRA_REFRESH_TIMEOUT_MS) || 280_000;
 
 const KML_CANDIDATES = [
@@ -56,7 +56,8 @@ export async function refreshComponent(id, kmlText = polygonOnly(loadRiverKml())
   if (!res.ok) throw new Error(`${id} HTTP ${res.status}: ${text.slice(0, 160)}`);
   const body = JSON.parse(text);
 
-  // Persist the KML itself so stored rows survive JalNetra's kml_id expiry.
+  // Persist the KML(s) themselves so stored rows survive JalNetra's kml_id expiry.
+  const docRefs = [];
   if (body.kml_id) {
     try {
       const kres = await fetchTimed(`${UPSTREAM}/api/${id}/kml/${body.kml_id}`);
@@ -64,11 +65,42 @@ export async function refreshComponent(id, kmlText = polygonOnly(loadRiverKml())
     } catch (err) {
       console.warn(`[live-refresh] ${id} kml download failed:`, err.message);
     }
+    docRefs.push({ id: body.kml_id, name: body.title || id });
+  }
+  if (id === "water-quality") {
+    const docs = [];
+    for (const key of ["tss", "ndci", "ndwi", "wst"]) {
+      const sub = body[key];
+      if (!sub || (!sub.kml_id && !sub.kml_download_url)) continue;
+      const doc = {
+        path: key,
+        id: sub.kml_id || null,
+        url: sub.kml_download_url || null,
+        name: sub.title || key,
+        status: "unavailable",
+      };
+      try {
+        const href = sub.kml_id
+          ? `${UPSTREAM}/api/${id}/kml/${sub.kml_id}`
+          : String(sub.kml_download_url).replace(/^http:\/\//i, "https://");
+        const kres = await fetchTimed(href);
+        if (kres.ok) {
+          doc.kmlText = await kres.text();
+          doc.status = "loaded";
+        }
+      } catch (err) {
+        doc.error = err.message;
+        console.warn(`[live-refresh] ${id}:${key} kml download failed:`, err.message);
+      }
+      docs.push(doc);
+      docRefs.push({ path: key, id: sub.kml_id || null, name: sub.title || key });
+    }
+    if (docs.length) body._pollutionDocuments = docs;
   }
   const out = await storeSnapshot(id, body, {
     liveDay: localTodayYmd(),
     source: "jalnetra-live",
-    kmlRefs: body.kml_id ? [{ id: body.kml_id, name: body.title || id }] : null,
+    kmlRefs: docRefs.length ? docRefs : null,
   });
   return { id, inserted: out.inserted, dataDate: out.dataDate, kmlBytes: body.kml_text?.length || 0 };
 }

@@ -8,10 +8,17 @@ import {
   downloadText,
   fetchEndpointNow,
   kmlDownloadUrl,
+  loadLulcYearBody,
 } from "./jalnetraClient.js";
 import { localKmlUrl, snapshotToPayload, FRONTEND_KML } from "./localJalnetraSnapshots.js";
+import MITHI_LULC_YEARS from "../data/mithiLulcYears.generated.json";
 import { SILT_VOLUME_SCALE_MAX } from "../data/siltPeriods.generated.js";
+import {
+  BANK_EROSION_CLASSES,
+  bankErosionClassesFromKml,
+} from "../data/bankErosionClasses.js";
 import { normalizeLatLonBox, parseKmlRotation, warnIfOffCorridor } from "../geo/kmlPlacement.js";
+import { WQ_LAYER_SCHEMES } from "../geo/waterQualityClasses.js";
 import {
   extractAoiPolygonsFromKml,
   pointInAnyAoi,
@@ -19,6 +26,7 @@ import {
 
 const defs = new Map();
 const inflight = new Map();
+const updatedLulcRequests = new Map();
 
 const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -109,7 +117,14 @@ function classesFrom(categories) {
       id: String(c.id ?? c.name ?? c.label ?? ""),
       label: c.name || c.label || c.class_name || c.category || c.title || "Class",
       color: c.color || "#94a3b8",
-      pct: c.percent != null ? `${Number(c.percent).toFixed(1)}%` : c.area_ha != null ? `${Number(c.area_ha).toFixed(1)} ha` : null,
+      pct:
+        c.percent != null && c.area_ha != null
+          ? `${Number(c.percent).toFixed(1)}% · ${Number(c.area_ha).toFixed(1)} ha`
+          : c.percent != null
+            ? `${Number(c.percent).toFixed(1)}%`
+            : c.area_ha != null
+              ? `${Number(c.area_ha).toFixed(1)} ha`
+              : null,
       range: c.range || c.status || null,
     }))
     .filter((c) => c.label);
@@ -203,12 +218,29 @@ export const WATER_DEPTH_CLASSES = [
   { id: "deep", label: "Deep (>4.5 m)", range: "> 4.5 m", color: "#2B86C0", minDepth: 4.5, maxDepth: 5.5 },
 ];
 
-async function kmlForRef(endpoint, ref) {
+async function kmlForRef(endpoint, ref, layerId = null) {
+  if (ref?._kmlError && !ref?.inlineKml) throw new Error(ref._kmlError);
   if (ref?.inlineKml) {
     return { text: normalizeDownload(ref.inlineKml), href: null };
   }
   const tryLocal = async () => {
+    const wqSpecific =
+      endpoint === "water-quality" && layerId === "water_quality_ndci"
+        ? [
+            "/data/mithi/jalnetra-history/ndci_chlorophyll.kml",
+            "/data/mithi/ndci.kml",
+            "/data/mithi/WATERQ-Pollution/chlorophyll.kml",
+          ]
+        : endpoint === "water-quality" && layerId === "water_quality_tss"
+          ? [
+              "/data/mithi/jalnetra-history/tss_turbidity.kml",
+              "/data/mithi/jalnetra-history/water-quality1_21-10-2026__18-11-2026.kml",
+              "/data/mithi/WATERQ-Pollution/tss.kml",
+              "/data/mithi/water_quality.kml",
+            ]
+          : [];
     const urls = [
+      ...wqSpecific,
       localKmlUrl(endpoint, "history"),
       localKmlUrl(endpoint, "active"),
       FRONTEND_KML[endpoint]?.history,
@@ -229,10 +261,7 @@ async function kmlForRef(endpoint, ref) {
     return null;
   };
 
-  // Prefer durable local snapshots (embedded PNG + Mithi LatLonBox) before remote URLs that expire.
-  const localFirst = await tryLocal();
-  if (localFirst) return localFirst;
-
+  // Try live/stored remote KML link first so live water-quality (TSS/NDCI), eutrophication, etc. render.
   const candidates = [];
   if (ref?.id) candidates.push(kmlDownloadUrl(endpoint, ref.id));
   if (ref?.url) candidates.push(kmlDownloadUrl(endpoint, ref.url));
@@ -249,12 +278,52 @@ async function kmlForRef(endpoint, ref) {
       lastErr = err;
     }
   }
+
+  // Fallback to durable local snapshots if remote URL expired or failed.
+  const localFallback = await tryLocal();
+  if (localFallback) return localFallback;
+
   throw lastErr;
+}
+
+function schemeClassesWithLiveStats(scheme, categories) {
+  const live = classesFrom(categories);
+  if (!scheme?.classes?.length) return live;
+  if (!live.length) return scheme.classes;
+  return scheme.classes.map((sc, idx) => {
+    const match =
+      live.find(
+        (lc) =>
+          (sc.kmlClass && lc.label.toLowerCase() === sc.kmlClass.toLowerCase()) ||
+          lc.label.toLowerCase() === sc.label.toLowerCase() ||
+          (sc.id && lc.id.toLowerCase() === sc.id.toLowerCase()),
+      ) || live[idx];
+    return match?.pct ? { ...sc, pct: match.pct } : sc;
+  });
 }
 
 function overlayDef(id, title, parsed, categories) {
   if (parsed.bounds) warnIfOffCorridor(id, parsed.bounds);
-  const depthClasses = id === "water_depth" ? WATER_DEPTH_CLASSES : classesFrom(categories);
+  const parsedBankClasses = id === "bank_erosion" ? bankErosionClassesFromKml(parsed.text) : [];
+  const scheme = WQ_LAYER_SCHEMES[id] || null;
+  const depthClasses =
+    id === "water_depth"
+      ? WATER_DEPTH_CLASSES
+      : id === "bank_erosion"
+        ? parsedBankClasses.length
+          ? parsedBankClasses
+          : BANK_EROSION_CLASSES
+        : scheme
+          ? schemeClassesWithLiveStats(scheme, categories)
+          : classesFrom(categories);
+  const resolvedTitle = scheme?.title || title;
+  const resolvedSubtitle =
+    id === "water_depth"
+      ? "Satellite Bathymetry · 1.5–8.0 m"
+      : scheme?.subtitle ||
+        (id === "landuse_lulc" || id === "vegetation_extent" || id === "vegetation_health"
+          ? "JalNetra · Mithi LatLonBox"
+          : "JalNetra");
   if (parsed.ground) {
     const landUse =
       id === "landuse_lulc" || id === "vegetation_extent" || id === "vegetation_health";
@@ -264,7 +333,7 @@ function overlayDef(id, title, parsed, categories) {
         : parsed.bounds;
     return {
       id,
-      name: title,
+      name: resolvedTitle,
       available: true,
       type: "groundOverlay",
       bounds,
@@ -274,34 +343,50 @@ function overlayDef(id, title, parsed, categories) {
       gridSegments: 112,
       liftM: 0.55,
       flipV: true,
-      legendTitle: id === "water_depth" ? "Water Depth (Sentinel-2)" : title,
-      legendSubtitle:
-        id === "water_depth"
-          ? "Satellite Bathymetry · 1.5–8.0 m"
-          : landUse
-            ? "JalNetra · Mithi LatLonBox"
-            : "JalNetra",
+      legendTitle: id === "water_depth" ? "Water Depth (Sentinel-2)" : resolvedTitle,
+      legendSubtitle: resolvedSubtitle,
+      unit: scheme?.unit || null,
       legendClasses: depthClasses,
       classes: depthClasses,
     };
   }
   if (parsed.polygons) {
+    const pollution = id.startsWith("pollution_");
     const blob = URL.createObjectURL(new Blob([parsed.text], { type: "application/vnd.google-earth.kml+xml" }));
     return {
       id,
-      name: title,
+      name: resolvedTitle,
       available: true,
       type: "kmlPolygons",
       data: blob,
-      opacity: 0.82,
-      liftM: 0.45,
-      legendTitle: id === "water_depth" ? "Water Depth (Sentinel-2)" : title,
-      legendSubtitle: id === "water_depth" ? "Satellite Bathymetry · 1.5–8.0 m" : "JalNetra",
+      opacity: pollution ? 0.97 : 0.82,
+      waterSurface: pollution,
+      liftM: pollution ? 0.9 : 0.45,
+      legendTitle: id === "water_depth" ? "Water Depth (Sentinel-2)" : resolvedTitle,
+      legendSubtitle: resolvedSubtitle,
+      unit: scheme?.unit || null,
       classes: depthClasses,
       legendClasses: depthClasses,
     };
   }
   return null;
+}
+
+function refsWithSavedPollutionDocs(body) {
+  const docs = Array.isArray(body?._pollutionDocuments) ? body._pollutionDocuments : [];
+  return collectKmlRefs(body).map((ref, index) => {
+    const doc = docs.find((entry) =>
+      (entry.path && entry.path === ref.path) ||
+      (entry.id && entry.id === ref.id) ||
+      (entry.url && entry.url === ref.url),
+    ) || docs[index];
+    if (!doc) return ref;
+    return {
+      ...ref,
+      ...(doc.status === "loaded" && doc.kmlText ? { inlineKml: doc.kmlText } : {}),
+      ...(doc.status !== "loaded" ? { _kmlError: doc.error || "KML unavailable" } : {}),
+    };
+  });
 }
 
 function pickNamed(refs, source) {
@@ -344,29 +429,15 @@ async function resolveEndpointBody(source, session) {
   const endpoints = [source.endpoint, ...(source.fallbackEndpoints || [])].filter(Boolean);
   const siltMonths = source.mode === "months";
 
-  // Instant local demo KML payload (jalnetra-history) — prefer before stale remote URLs.
+  // 1) Prefer live/DB session payload whenever it already carries KML refs.
   for (const ep of endpoints) {
-    const url = localKmlUrl(ep, "history") || localKmlUrl(ep, "active");
-    if (!url || !FRONTEND_KML[ep]) continue;
-    const body = snapshotToPayload({
-      component: ep,
-      version: 1,
-      logicalName: FRONTEND_KML[ep].logicalName,
-      url,
-      startDate: "21-10-2026",
-      endDate: "18-11-2026",
-    });
-    if (body) {
-      session.results[ep] = body;
-      return { body, endpoint: ep, localSnapshot: true };
+    const existing = session.results?.[ep];
+    if (existing && collectKmlRefs(existing).length > 0) {
+      return { body: existing, endpoint: ep };
     }
   }
 
-  for (const ep of endpoints) {
-    if (session.results?.[ep]) return { body: session.results[ep], endpoint: ep };
-  }
-
-  // Silt: never block the map for minutes. Prefer live results; otherwise fall through
+  // 2) Silt: never block the map for minutes. Prefer live results; otherwise fall through
   // to an immediate river-AOI preview while JalNetra keeps running in the background.
   if (siltMonths) {
     const pending = endpoints.some((ep) => session.pending?.[ep]);
@@ -384,6 +455,7 @@ async function resolveEndpointBody(source, session) {
     return { body: null, endpoint: source.endpoint };
   }
 
+  // 3) Wait for in-flight JalNetra boot/DB request, then check again.
   for (const ep of endpoints) {
     if (session.pending?.[ep]) {
       const until = Date.now() + 240000;
@@ -391,15 +463,39 @@ async function resolveEndpointBody(source, session) {
         await new Promise((r) => setTimeout(r, 400));
       }
     }
-    if (session.results?.[ep]) return { body: session.results[ep], endpoint: ep };
+    const afterWait = session.results?.[ep];
+    if (afterWait && collectKmlRefs(afterWait).length > 0) {
+      return { body: afterWait, endpoint: ep };
+    }
   }
 
+  // 4) Fetch live from JalNetra API (and persist to DB).
   if (session.kmlText && source.endpoint) {
     try {
       const body = await fetchEndpointNow(source.endpoint);
-      if (body) return { body, endpoint: source.endpoint };
+      if (body && collectKmlRefs(body).length > 0) {
+        return { body, endpoint: source.endpoint };
+      }
     } catch (err) {
       session.errors[source.endpoint] = err?.message || String(err);
+    }
+  }
+
+  // 5) Fallback to local snapshot KMLs when live API + DB are unavailable.
+  for (const ep of endpoints) {
+    const url = localKmlUrl(ep, "history") || localKmlUrl(ep, "active");
+    if (!url || !FRONTEND_KML[ep]) continue;
+    const body = snapshotToPayload({
+      component: ep,
+      version: 1,
+      logicalName: FRONTEND_KML[ep].logicalName,
+      url,
+      startDate: "21-10-2026",
+      endDate: "18-11-2026",
+    });
+    if (body) {
+      session.results[ep] = body;
+      return { body, endpoint: ep, localSnapshot: true };
     }
   }
 
@@ -623,6 +719,33 @@ async function build(id) {
   const session = getRiverSession();
   if (!source) return null;
 
+  // Supplied annual Mithi rasters are the historical source of truth. Do not
+  // read JalNetra/Postgres or make a network request to paint these years.
+  if (id === "landuse_lulc") {
+    return {
+      id,
+      name: "LULC",
+      available: true,
+      type: "lulcYears",
+      years: MITHI_LULC_YEARS,
+      defaultYear: MITHI_LULC_YEARS[MITHI_LULC_YEARS.length - 1]?.year,
+      opacity: 0.9,
+      liftM: 0.45,
+      gridSegments: 112,
+      legendTitle: "LULC",
+      legendSubtitle: "Mithi supplied annual classification",
+      legendClasses: [
+        { label: "Forest", color: "#006400" },
+        { label: "Crop Land", color: "#E6A23C" },
+        { label: "Barren Land", color: "#A9A9A9" },
+        { label: "Water Bodies", color: "#2196F3" },
+        { label: "Settlements", color: "#C62828" },
+      ],
+      classes: [],
+      source: "local-project-data",
+    };
+  }
+
   let resolved = await resolveEndpointBody(source, session);
   let body = resolved.body;
   let activeEndpoint = resolved.endpoint || source.endpoint;
@@ -646,7 +769,7 @@ async function build(id) {
     }
     return null;
   }
-  const refs = collectKmlRefs(body);
+  let refs = refsWithSavedPollutionDocs(body);
   if (!refs.length) {
     if (source.mode === "months" && session.kmlText) {
       const offline = buildOfflineSiltDef(id, session);
@@ -817,21 +940,44 @@ async function build(id) {
   if (!ref) return null;
   let loaded;
   try {
-    loaded = await kmlForRef(activeEndpoint, ref);
+    loaded = await kmlForRef(activeEndpoint, ref, id);
   } catch (err) {
+    const isPollutionOrWqEndpoint = [
+      "eutrophication",
+      "nitrogen",
+      "coliform",
+      "foam",
+      "water-quality",
+    ].includes(activeEndpoint);
+    if (isPollutionOrWqEndpoint && session?.kmlText) {
+      // Postgres can contain a valid analysis response whose temporary KML ID
+      // has expired. Re-run that one analysis, store its fresh KML, then render it.
+      console.warn(`[jalnetra] ${activeEndpoint} KML stale — refreshing this endpoint`, err?.message || err);
+      const fresh = await fetchEndpointNow(activeEndpoint, { forceLive: true });
+      if (fresh) {
+        body = fresh;
+        refs = refsWithSavedPollutionDocs(body);
+        const freshRef = source.mode === "named" ? pickNamed(refs, source) : refs[0];
+        if (!freshRef) throw err;
+        loaded = await kmlForRef(activeEndpoint, freshRef, id);
+      } else {
+        throw err;
+      }
+    } else {
     // Same-day DB often keeps expired Railway KML URLs — force a fresh river-AOI POST once.
-    const landUseEp =
-      activeEndpoint === "lulc" ||
-      activeEndpoint === "vegetation-type" ||
-      activeEndpoint === "vegetation-health";
-    if (!landUseEp || !session?.kmlText) throw err;
-    console.warn(`[jalnetra] ${activeEndpoint} KML stale — live refresh`, err?.message || err);
-    const fresh = await fetchEndpointNow(activeEndpoint, { forceLive: true });
-    body = fresh || body;
-    const freshRefs = collectKmlRefs(body);
-    const freshRef = source.mode === "named" ? pickNamed(freshRefs, source) : freshRefs[0];
-    if (!freshRef) throw err;
-    loaded = await kmlForRef(activeEndpoint, freshRef);
+      const landUseEp =
+        activeEndpoint === "lulc" ||
+        activeEndpoint === "vegetation-type" ||
+        activeEndpoint === "vegetation-health";
+      if (!landUseEp || !session?.kmlText) throw err;
+      console.warn(`[jalnetra] ${activeEndpoint} KML stale — live refresh`, err?.message || err);
+      const fresh = await fetchEndpointNow(activeEndpoint, { forceLive: true });
+      body = fresh || body;
+      const freshRefs = collectKmlRefs(body);
+      const freshRef = source.mode === "named" ? pickNamed(freshRefs, source) : freshRefs[0];
+      if (!freshRef) throw err;
+      loaded = await kmlForRef(activeEndpoint, freshRef);
+    }
   }
   const text = loaded.text;
   const parsed = { ...parseOverlayKml(text, loaded.href), text };
@@ -885,6 +1031,60 @@ export async function ensureLiveOverlay(id) {
     .finally(() => inflight.delete(id));
   inflight.set(id, job);
   return job;
+}
+
+/** Load only a newly requested 2027+ LULC year, after the boot API queue. */
+export function loadUpdatedLulcYear(year) {
+  const targetYear = Number(year);
+  const localMaxYear = Math.max(...MITHI_LULC_YEARS.map((row) => Number(row.year)));
+  if (
+    !Number.isInteger(targetYear) ||
+    targetYear < 2027 ||
+    targetYear <= localMaxYear ||
+    targetYear > new Date().getFullYear()
+  ) {
+    return Promise.resolve(null);
+  }
+  if (updatedLulcRequests.has(targetYear)) return updatedLulcRequests.get(targetYear);
+  const request = (async () => {
+    const body = await loadLulcYearBody(targetYear);
+    const refs = collectKmlRefs(body);
+    for (let index = 0; index < refs.length; index++) {
+      const rawYear = Number(
+        refs[index]?.year ||
+          String(refs[index]?.date || refs[index]?.name || refs[index]?.path || "").match(/20\d{2}/)?.[0],
+      );
+      if (!Number.isInteger(rawYear) || rawYear !== targetYear) continue;
+      const loaded = await kmlForRef("lulc", refs[index]);
+      const parsed = { ...parseOverlayKml(loaded.text, loaded.href), text: loaded.text };
+      let entry = null;
+      if (parsed.ground && isMithiLatLonBox(parsed.bounds)) {
+        entry = {
+          year: targetYear,
+          type: "groundOverlay",
+          overlay: parsed.image,
+          bounds: parsed.bounds,
+        };
+      } else if (parsed.polygons) {
+        entry = {
+          year: targetYear,
+          type: "kmlPolygons",
+          data: URL.createObjectURL(new Blob([loaded.text], { type: "application/vnd.google-earth.kml+xml" })),
+          classes: classesFrom(refs[index].categories || body.categories || body.legend),
+        };
+      }
+      if (!entry) continue;
+      const current = defs.get("landuse_lulc");
+      if (current) {
+        current.years = [...(current.years || []).filter((row) => Number(row.year) !== targetYear), entry]
+          .sort((a, b) => Number(a.year) - Number(b.year));
+      }
+      return entry;
+    }
+    return null;
+  })();
+  updatedLulcRequests.set(targetYear, request);
+  return request;
 }
 
 /** endpoint id → live overlay layer ids that must rebuild when data swaps. */

@@ -42,25 +42,42 @@ export function mountChainageRuler(root, dataset) {
     })
     .join("");
 
-  const isMulaMutha = /mula[\s-]*mutha/i.test(dataset?.riverName || "");
-  const effectiveDestinations = (dataset?.destinations && dataset.destinations.length > 0)
-    ? dataset.destinations
-    : (dataset?.osm?.places && dataset.osm.places.length > 0)
-      ? dataset.osm.places.map((p) => ({
-          id: p.name || p.id,
-          name: p.name,
-          chainage_m: p.chainage_m ?? p.meters ?? p.along ?? 0,
-        }))
-      : (isMulaMutha ? CHAINAGE_DESTINATIONS : []);
+  function resolveDestinationsList() {
+    const isMulaMutha = /mula[\s-]*mutha/i.test(dataset?.riverName || "");
+    if (dataset?.destinations && dataset.destinations.length > 0) {
+      return dataset.destinations;
+    }
+    if (dataset?.providedDestinations && dataset.providedDestinations.length > 0) {
+      return dataset.providedDestinations;
+    }
+    if (dataset?.osm?.places && dataset.osm.places.length > 0) {
+      return dataset.osm.places.map((p) => ({
+        id: p.id || p.name,
+        name: p.name,
+        chainage_m: p.chainage_m ?? p.meters ?? p.along ?? 0,
+      }));
+    }
+    return isMulaMutha ? CHAINAGE_DESTINATIONS : [];
+  }
 
-  const destinationsHtml = effectiveDestinations.map(dest => {
-    const pct = ((dest.chainage_m - minM) / spanM) * 100;
-    if (pct < 0 || pct > 100) return "";
-    const letter = dest.name.charAt(0).toUpperCase();
-    return `<button type="button" class="chainage-destination-marker" data-meters="${dest.chainage_m}" style="left:${pct}%" aria-label="${dest.name}" title="${dest.name}">
-      ${letter}
-    </button>`;
-  }).join("");
+  function renderDestinationsHtml(list) {
+    return list.map((dest) => {
+      const m = Number(dest.chainage_m ?? dest.meters);
+      if (!Number.isFinite(m)) return "";
+      const pct = ((m - minM) / spanM) * 100;
+      if (pct < 0 || pct > 100) return "";
+      const name = String(dest.name || "").trim();
+      if (!name) return "";
+      const letter = name.charAt(0).toUpperCase();
+      const station = dest.chainageLabel || metersToStation(m);
+      const id = dest.id || name;
+      return `<button type="button" class="chainage-destination-marker" data-meters="${m}" data-dest-id="${escapeAttr(id)}" data-base-pct="${pct}" style="left:${pct}%" aria-label="${escapeAttr(name)} (${escapeAttr(station)})" title="${escapeAttr(name)} (${escapeAttr(station)})">
+        ${escapeAttr(letter)}
+      </button>`;
+    }).join("");
+  }
+
+  const destinationsHtml = renderDestinationsHtml(resolveDestinationsList());
 
   el.innerHTML = `
     <div class="chainage-ruler-bands-head" id="chainage-ruler-bands-head" hidden></div>
@@ -99,13 +116,13 @@ export function mountChainageRuler(root, dataset) {
     return Math.min(maxM, Math.max(minM, rounded));
   }
 
-  function dispatchSelect(meters, { focus = true, dragging = false, source = "ruler" } = {}) {
+  function dispatchSelect(meters, { focus = true, dragging = false, source = "ruler", destinationId = null } = {}) {
     if (!Number.isFinite(meters)) return;
     const m = snap10m(meters);
     state.selectedChainageMeters = m;
     state.showChainage = true;
     document.dispatchEvent(
-      new CustomEvent("chainage-select", { detail: { meters: m, focus, dragging, source } }),
+      new CustomEvent("chainage-select", { detail: { meters: m, focus, dragging, source, destinationId } }),
     );
   }
 
@@ -155,13 +172,50 @@ export function mountChainageRuler(root, dataset) {
     const btn = e.target.closest("[data-meters]");
     if (!btn) return;
     const m = snap10m(Number(btn.dataset.meters));
-    dispatchSelect(m, { focus: true, dragging: false, source: "ruler-tick" });
+    const isDest = btn.classList.contains("chainage-destination-marker");
+    dispatchSelect(m, {
+      focus: true,
+      dragging: false,
+      source: isDest ? "ruler-destination" : "ruler-tick",
+      destinationId: isDest ? (btn.dataset.destId || null) : null,
+    });
   });
+
+  /** Keep adjacent destination letter badges separated so close locations (e.g. 7+700 & 7+760) stay clickable. */
+  function layoutDestinations(w) {
+    const destEls = [...track.querySelectorAll(".chainage-destination-marker")];
+    if (!destEls.length || !w) return;
+    const minGap = 24;
+    const items = destEls
+      .map((btn) => {
+        const basePct = Number(btn.dataset.basePct);
+        const x = (basePct / 100) * w;
+        return { btn, baseX: x, x };
+      })
+      .sort((a, b) => a.baseX - b.baseX);
+    for (let pass = 0; pass < 4; pass++) {
+      for (let i = 1; i < items.length; i++) {
+        const gap = items[i].x - items[i - 1].x;
+        if (gap < minGap) {
+          const push = (minGap - gap) * 0.5;
+          items[i - 1].x -= push;
+          items[i].x += push;
+        }
+      }
+      for (const it of items) {
+        it.x = Math.max(11, Math.min(w - 11, it.x));
+      }
+    }
+    for (const it of items) {
+      it.btn.style.left = `${(it.x / w) * 100}%`;
+    }
+  }
 
   /** Hide tick labels that would collide with a kept neighbour (ends always kept). */
   function layoutTicks() {
     const w = track.clientWidth;
     if (!w) return;
+    layoutDestinations(w);
     const boxes = tickEls.map((t) => {
       const half = t.querySelector(".chainage-ruler-label").offsetWidth / 2;
       const x = (Number(t.style.left.replace("%", "")) / 100) * w;
@@ -182,16 +236,22 @@ export function mountChainageRuler(root, dataset) {
 
   function updateVisuals(meters) {
     const hasSel = Number.isFinite(meters);
+    const destBtns = track.querySelectorAll(".chainage-destination-marker");
     if (!hasSel) {
       for (const t of tickEls) {
         t.classList.toggle("is-active", false);
         t.classList.toggle("active", false);
       }
+      for (const d of destBtns) d.classList.toggle("is-active", false);
       cursor.hidden = true;
       fill.style.width = "0%";
       return;
     }
     const clamped = snap10m(meters);
+    for (const d of destBtns) {
+      const dm = Number(d.dataset.meters);
+      d.classList.toggle("is-active", Number.isFinite(dm) && Math.abs(dm - clamped) < 5);
+    }
     const activeTick = majors[nearestMajor(clamped)];
     for (const t of tickEls) {
       const on = !!activeTick && Number(t.dataset.meters) === activeTick.meters && Math.abs(activeTick.meters - clamped) <= 500;
@@ -289,11 +349,23 @@ export function mountChainageRuler(root, dataset) {
   }
   document.addEventListener("chainage-bands", onBands);
 
+  function onDestinationsUpdated() {
+    track.querySelectorAll(".chainage-destination-marker").forEach((n) => n.remove());
+    const html = renderDestinationsHtml(resolveDestinationsList());
+    if (html && cursor) {
+      cursor.insertAdjacentHTML("beforebegin", html);
+      layoutTicks();
+      updateVisuals(state.selectedChainageMeters);
+    }
+  }
+  document.addEventListener("river-destinations-updated", onDestinationsUpdated);
+
   function dispose() {
     window.cancelAnimationFrame(inputRaf);
     window.clearTimeout(dragDispatchTimer);
     document.removeEventListener("chainage-bands", onBands);
     document.removeEventListener("river-journey-progress", onJourneyProgress);
+    document.removeEventListener("river-destinations-updated", onDestinationsUpdated);
     ro.disconnect();
     el.remove();
   }

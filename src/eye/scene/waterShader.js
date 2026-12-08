@@ -207,8 +207,9 @@ const frag = /* glsl */ `
     if (uIsFlood > 0.5) {
       float t = clamp((depthM - uMinDepth) / max(0.001, uMaxDepth - uMinDepth), 0.0, 1.0);
       float te = smoothstep(0.0, 1.0, pow(t, 0.85));
-      vec3 c = mix(uC1, uC2, smoothstep(0.0, 0.45, te));
-      c = mix(c, uC3, smoothstep(0.40, 1.0, te));
+      // Flood = red: light red at the shallow fringe -> deep crimson where water is deepest.
+      vec3 c = mix(vec3(1.00, 0.55, 0.50), vec3(0.95, 0.12, 0.10), smoothstep(0.0, 0.5, te));
+      c = mix(c, vec3(0.55, 0.02, 0.04), smoothstep(0.45, 1.0, te));
       return c;
     }
 
