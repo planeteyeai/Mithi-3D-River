@@ -4906,6 +4906,26 @@
 #ui-root.gis-ui.map-focus.geology-focus .focus-theme-classes {
   top: calc(max(14px, env(safe-area-inset-top)) + 64px);
 }
+#ui-root.gis-ui.bathymetry-mode .focus-theme-classes,
+#ui-root.gis-ui.map-focus.geology-focus.bathymetry-mode .focus-theme-classes {
+  position: fixed !important;
+  top: auto !important;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 64px) !important;
+  right: 20px !important;
+  left: auto !important;
+  transform: none !important;
+  width: max-content !important;
+  max-width: calc(100vw - 40px) !important;
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  justify-content: flex-end !important;
+  gap: 14px !important;
+  z-index: 32 !important;
+}
+#ui-root.gis-ui.map-focus.geology-focus.bathymetry-mode .chainage-step-hud,
+#ui-root.gis-ui.map-focus.geology-focus.bathymetry-mode.lu-theme-classes-open .chainage-step-hud {
+  top: calc(max(14px, env(safe-area-inset-top)) + 78px) !important;
+}
 #ui-root.gis-ui.map-focus .chainage-step-hud,
 #ui-root.gis-ui.map-focus.lu-theme-classes-open .chainage-step-hud {
   top: calc(max(14px, env(safe-area-inset-top)) + 132px) !important;

@@ -20,12 +20,12 @@ export const MITHI_DEPTH_MAX_M = 5.5;
 export const MITHI_DEPTH_OVERLAY_URL = "/data/mithi/mithi_river_depth_overlay.png";
 export const MITHI_DEPTH_META_URL = "/data/mithi/mithi_river_water_depth.json";
 
-/** Bright cerulean legend classes (0.2–5.5 m) — no navy/black deep. */
+/** Light Blue → Dark Navy legend classes (0.2–5.5 m) matching WATER DEPTH MITHI.kml. */
 export const MITHI_DEPTH_CLASSES = [
-  { id: "shallow", label: "Shallow (<1.5 m)", color: "#8FEAF8", range: "< 1.5 m", minDepth: 0.2, maxDepth: 1.5 },
-  { id: "moderate", label: "Moderate (1.5–3.0 m)", color: "#55C4EE", range: "1.5–3.0 m", minDepth: 1.5, maxDepth: 3.0 },
-  { id: "medium_deep", label: "Medium-Deep (3.0–4.5 m)", color: "#3AA0D6", range: "3.0–4.5 m", minDepth: 3.0, maxDepth: 4.5 },
-  { id: "deep", label: "Deep (>4.5 m)", color: "#2B86C0", range: "> 4.5 m", minDepth: 4.5, maxDepth: 5.5 },
+  { id: "shallow", label: "Shallow (<1.5 m)", color: "#4FC9F6", range: "< 1.5 m", minDepth: 0.2, maxDepth: 1.5 },
+  { id: "moderate", label: "Moderate (1.5–3.0 m)", color: "#1D8FE1", range: "1.5–3.0 m", minDepth: 1.5, maxDepth: 3.0 },
+  { id: "medium_deep", label: "Medium-Deep (3.0–4.5 m)", color: "#0A569E", range: "3.0–4.5 m", minDepth: 3.0, maxDepth: 4.5 },
+  { id: "deep", label: "Deep (>4.5 m)", color: "#002A4E", range: "> 4.5 m", minDepth: 4.5, maxDepth: 5.5 },
 ];
 
 const GYOR = [

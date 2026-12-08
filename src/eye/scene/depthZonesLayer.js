@@ -36,9 +36,9 @@ export const MANDOVI_BATHYMETRY_OVERLAY = {
   maxDepth: 5.5,
   source: "WATER DEPTH MITHI.kml",
   provenance: "RELATIVE ESTIMATE · Light Blue–Dark Navy depth 0.2–5.5 m",
-  /** Source PNG is Light Blue → Dark Navy; paint twin blue depth classes. */
+  /** Source PNG is already Light Blue → Dark Navy — render original KML colours directly. */
   remapToHydroBlues: false,
-  remapToLegendClasses: true,
+  remapToLegendClasses: false,
   sourceIsGyor: false,
 };
 
@@ -55,12 +55,12 @@ export const MANDOVI_DEPTH_RAMP_GYOR = [
   "#FF0000", // Deep (>6.0m)
 ];
 
-/** Bathymetry class colors — cerulean → royal/navy deep. */
+/** Bathymetry class colors — Light Blue → Dark Navy (matching WATER DEPTH MITHI.kml). */
 export const MANDOVI_DEPTH_RAMP = [
-  "#8FEAF8", // Shallow
-  "#55C4EE", // Moderate
-  "#3AA0D6", // Medium-Deep
-  "#2B86C0", // Deep (bright, not navy)
+  "#4FC9F6", // Shallow (<1.5 m)
+  "#1D8FE1", // Moderate (1.5–3.0 m)
+  "#0A569E", // Medium-Deep (3.0–4.5 m)
+  "#002A4E", // Deep (>4.5 m)
 ];
 
 /** Display palette matching Permanent Water reference (cerulean sheet). */
@@ -75,7 +75,7 @@ export const MANDOVI_HYDRO_DISPLAY_RAMP = [
   "#0C4A7A",
 ];
 
-const PICK_MIN_ALPHA = 40;
+const PICK_MIN_ALPHA = 77;
 const GRID_SEG_X = 420;
 const GRID_SEG_Z = 84;
 
@@ -227,8 +227,9 @@ export function createDepthZonesLayer(dataset) {
       void main() {
         vec4 c = texture2D(uMap, vUv);
         float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-        float a = clamp(c.a * 1.45, 0.0, 1.0);
-        if (a < 0.02 || (uRemap > 0.5 && lum < 0.035)) discard;
+        // Strictly clip to solid river water pixels (alpha >= 77/255 ≈ 0.30) — never colour banks/land.
+        if (c.a < 0.30 || (uRemap > 0.5 && lum < 0.035)) discard;
+        float a = clamp((c.a - 0.24) / 0.46, 0.0, 1.0);
         float edge = uReveal * 1.08;
         float mask = 1.0 - smoothstep(edge - 0.08, edge, vUv.x);
         vec3 col = c.rgb;
@@ -337,17 +338,15 @@ export function createDepthZonesLayer(dataset) {
     const depth = isMandovi
       ? (sourceIsGyor || remapMode === 2
           ? mandoviColorToDepth(d[i], d[i + 1], d[i + 2], box.minDepth, box.maxDepth)
-          : remapLegend
-            ? hydroBlueToDepth(d[i], d[i + 1], d[i + 2], box.minDepth, box.maxDepth)
-            : mandoviColorToDepth(d[i], d[i + 1], d[i + 2], box.minDepth, box.maxDepth))
+          : hydroBlueToDepth(d[i], d[i + 1], d[i + 2], box.minDepth, box.maxDepth))
       : colorToDepth(d[i], d[i + 1], d[i + 2], box.minDepth, box.maxDepth);
     return { depth, lon, lat };
   };
 
   group.userData.update = (dt) => {
     if (!group.visible) return;
-    // Keep translucent so glassy river still reads underneath
-    material.uniforms.uOpacity.value = Math.max(0.35, Math.min(0.72, state.glassyWaterOpacity ?? 0.55));
+    // Render Light Blue → Dark Navy depth overlay crisply like the source KML.
+    material.uniforms.uOpacity.value = Math.max(0.82, Math.min(0.96, state.glassyWaterOpacity ?? 0.94));
     if (state.glassyRevealActive || revealT < 1) {
       revealT = Math.min(1, revealT + dt * 0.45);
       material.uniforms.uReveal.value = revealT;
