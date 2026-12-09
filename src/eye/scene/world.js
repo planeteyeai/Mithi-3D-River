@@ -36,6 +36,7 @@ import { createWaterEffects } from "./waterEffects.js";
 import { createRiverRain } from "./riverRain.js";
 import { createRainfallSimulationParticles } from "./rainfallSimulationParticles.js";
 import { createChainageLayer, nearestChainage } from "./chainageMarkers.js";
+import { nearestMithiStation } from "../data/mithi/mithiLocations.js";
 import { createProjectionValidation } from "./validation.js";
 import { createCoordinateGrid, mountCoordinateLabels } from "./coordinateGrid.js";
 import { createRiverBankOverlay } from "./riverBanks.js";
@@ -54,7 +55,7 @@ import { createBathymetrySurveyLayer } from "./bathymetrySurveyLayer.js";
 import { createProjectLandmarksLayer } from "./projectLandmarksLayer.js";
 import { createUpdatesOverlayLayers } from "./updatesOverlayLayers.js";
 import { createSeaConnectionLayer } from "./seaConnectionLayer.js";
-import { loadLiveWaterMask } from "../geo/liveWaterMask.js";
+import { loadLiveWaterMask, mergeChannelRingIntoMask } from "../geo/liveWaterMask.js";
 import { addLiveWaterSurfaceLayer } from "../layers/liveWaterSurfaceLayer.js";
 import {
   fitCorridorBanksToWaterMask,
@@ -263,6 +264,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       return null;
     }),
   ]);
+  if (dataset.isMandovi && liveWaterMask?.available) mergeChannelRingIntoMask(liveWaterMask, dataset.ringLocal, dataset.corridor?.stations || []);
   dataset.liveWaterMask = liveWaterMask;
 
   if (dataset.isMandovi && liveWaterMask?.available && liveWaterMask.isWaterAtLocal) {
@@ -1170,12 +1172,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     );
   }
 
-  // Yield one frame so the canvas can present, then load the 50 m river-side strip.
-  const urbanDone = new Promise((resolve) => {
-  requestAnimationFrame(() => {
-      setTimeout(() => loadUrbanLayers().finally(resolve), 50);
-    });
-  });
+  const urbanDone = loadUrbanLayers();
 
   const fishingDone = createFishingSystem(dataset, canvas, getCamera, uiRoot, {
     waterEffects: waterFx,
@@ -1206,11 +1203,14 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   /** Show CHAINAGE card only while the cursor is near a marker — never permanently pinned. */
   function showChainageTipAt(clientX, clientY, p) {
     if (!p) return;
+    const station = dataset.isMandovi ? nearestMithiStation(p.meters) : null;
     state.chainageTipActive = true;
     tooltip.show(clientX, clientY, {
       chainageHover: true,
       label: p.label,
       meters: p.meters,
+      stationName: station?.name || "",
+      stationFullName: station?.fullName || station?.name || "",
     });
   }
 
@@ -1905,6 +1905,30 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       if (!river || !river.mesh) return;
       if (river.mesh.material) {
         setWaterSiltMode(river.mesh.material, active, points);
+      }
+      // The translucent water volume under the sheet would still tint (and hide) the silt heap —
+      // cut it out over the selected polygon too, so the silt rises from the bed with no water on it.
+      for (const fillMat of [waterFill?.material, river.bed?.material, liveWaterSurface?.bed?.material]) {
+        if (!fillMat) continue;
+        if (active && points && points.length >= 3) {
+          let cx = 0, cz = 0;
+          for (const q of points) { cx += q.x; cz += q.z; }
+          cx /= points.length; cz /= points.length;
+          const planes = [];
+          for (let i = 0; i < points.length; i++) {
+            const p1 = points[i], p2 = points[(i + 1) % points.length];
+            const n = new THREE.Vector3(-(p2.z - p1.z), 0, p2.x - p1.x).normalize();
+            if (n.dot(new THREE.Vector3(cx - p1.x, 0, cz - p1.z)) > 0) n.negate();
+            planes.push(new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(p1.x, 0, p1.z)));
+          }
+          fillMat.clippingPlanes = planes;
+          fillMat.clipIntersection = true;
+          renderer.localClippingEnabled = true;
+        } else {
+          fillMat.clippingPlanes = null;
+          fillMat.clipIntersection = false;
+        }
+        fillMat.needsUpdate = true;
       }
     },
     coordinateGrid,
@@ -2976,6 +3000,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
 
   return {
     whenReady,
+    whenUrbanReady: urbanDone,
     setCamera: (mode) => {
       if (cinematic.isActive()) cinematic.finish();
       cam.applyMode(mode);
@@ -3161,15 +3186,19 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       if (simulationActive) {
         const targetRise = Math.max(0, hydrologySimulationRiseM);
         if (Math.abs(targetRise - hydrologyRiseShown) > 0.0005) {
-          const step = Math.max(0.05, Math.abs(targetRise - hydrologyRiseShown) * 1.8) * dt;
-          hydrologyRiseShown += Math.sign(targetRise - hydrologyRiseShown) * Math.min(step, Math.abs(targetRise - hydrologyRiseShown));
+          // Slow, asymmetric follow: the drawn water lags the hydrograph so it creeps up
+          // from nothing, crests, and then drains back down gently (falls slower than it rises).
+          const gap = targetRise - hydrologyRiseShown;
+          const rate = gap > 0 ? 0.55 : 0.28; // 1/s  (tau ~1.8 s rising, ~3.6 s falling)
+          const step = Math.max(0.01, Math.abs(gap) * rate) * dt;
+          hydrologyRiseShown += Math.sign(gap) * Math.min(step, Math.abs(gap));
         } else {
           hydrologyRiseShown = targetRise;
         }
         renderedHydrologySimulationRiseShown = hydrologyRiseShown;
       } else if (!apiFloodActive) {
         // Ease back to the neutral level gradually (was collapsing to ~0 in a single frame).
-        renderedHydrologySimulationRiseShown = hydrologyRiseShown * (1 - Math.min(1, dt * 0.8));
+        renderedHydrologySimulationRiseShown = hydrologyRiseShown * (1 - Math.min(1, dt * 0.28));
         hydrologyRiseShown = renderedHydrologySimulationRiseShown;
         if (hydrologyRiseShown < 0.0005) renderedHydrologySimulationRiseShown = hydrologyRiseShown = 0;
       }

@@ -305,8 +305,41 @@
   letter-spacing: 0.03em;
   white-space: nowrap;
   text-shadow: 0 2px 3px #000, 0 0 7px #000, 0 0 14px rgba(0, 0, 0, 0.95);
-  margin-bottom: 3px;
+  margin-bottom: 1px;
+  order: 4;
+}
+.chainage-current-place {
+  color: #f0c14a;
+  font: 800 16px/1.1 "Segoe UI", Arial, sans-serif;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 2px 3px #000, 0 0 8px rgba(0, 0, 0, 0.95);
+  margin: 2px 0 8px;
   order: 3;
+}
+.chainage-current-place:empty {
+  display: none;
+}
+.chainage-station-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transform: translateY(-10px);
+}
+.chainage-station-ch {
+  color: #fff;
+  font: 800 22px/1 "Segoe UI", Arial, sans-serif;
+  letter-spacing: 0.03em;
+  text-shadow: 0 2px 3px #000, 0 0 7px #000;
+}
+.chainage-station-name {
+  color: #f0c14a !important;
+  font-size: 13px !important;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-shadow: 0 2px 3px #000, 0 0 8px rgba(0, 0, 0, 0.95);
 }
 .chainage-current-target {
   position: relative;
@@ -727,3 +760,5 @@
 .dt-risk-bar__fill[data-status="ok"] { background: #00e5b4; }
 .dt-risk-bar__fill[data-status="warn"] { background: #ffc832; }
 .dt-risk-bar__fill[data-status="critical"] { background: #ff3232; }
+
+.area-label.is-visible { pointer-events: auto; cursor: help; }

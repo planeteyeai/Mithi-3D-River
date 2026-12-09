@@ -518,6 +518,7 @@ export async function buildDatasetFromKml(prepared, onProgress) {
           id: loc.id,
           srNo: loc.srNo,
           name: loc.name,
+          fullName: loc.fullName || loc.name,
           letter: loc.name.charAt(0).toUpperCase(),
           chainageLabel: loc.chainageLabel,
           lon: loc.lon,
@@ -620,6 +621,7 @@ export async function buildDatasetFromKml(prepared, onProgress) {
 
   onProgress?.(0.7, "Resolving local geographical areas & landmarks...");
 
+  let osmLoadPromise = null;
   const ds = {
     lite: false,
     points,
@@ -669,17 +671,28 @@ export async function buildDatasetFromKml(prepared, onProgress) {
       : null,
     isMandovi,
     isMulaMutha: !isMandovi,
-    loadOsmLater: async () => {
+    loadOsmLater: () => {
+      if (!osmLoadPromise) {
+        osmLoadPromise = (async () => {
       if (isMandovi) {
         try {
           const res = await fetch("/data/mithi/osm_mithi_corridor.json");
           if (res.ok) {
             const data = await res.json();
+            const treesPromise = loadMandoviBundledTrees(frame);
+            const aeroPromise = fetch("/data/mithi/osm_mithi_aeroway.json")
+              .then((aeroRes) => (aeroRes.ok ? aeroRes.json() : null))
+              .catch(() => null);
+            let sliceAt = performance.now();
             
             // 1. Process verified OSM buildings & houses
             const buildings = [];
             const buildingIds = new Set();
             for (const b of data.buildings || []) {
+              if (performance.now() - sliceAt >= 28) {
+                await new Promise((r) => setTimeout(r, 0));
+                sliceAt = performance.now();
+              }
               if (!b.coordinates || b.coordinates.length < 3) continue;
               const verts = [];
               let sumX = 0, sumZ = 0;
@@ -711,6 +724,10 @@ export async function buildDatasetFromKml(prepared, onProgress) {
             const roads = [];
             const roadIds = new Set();
             for (const r of data.roads || []) {
+              if (performance.now() - sliceAt >= 28) {
+                await new Promise((r) => setTimeout(r, 0));
+                sliceAt = performance.now();
+              }
               if (!r.coordinates || r.coordinates.length < 2) continue;
               const verts = [];
               let sumX = 0, sumZ = 0;
@@ -751,6 +768,10 @@ export async function buildDatasetFromKml(prepared, onProgress) {
             const green = [];
             const greenIds = new Set();
             for (const lu of data.landuse || []) {
+              if (performance.now() - sliceAt >= 28) {
+                await new Promise((r) => setTimeout(r, 0));
+                sliceAt = performance.now();
+              }
               if (!lu.coordinates || lu.coordinates.length < 3) continue;
               const verts = [];
               let sumX = 0, sumZ = 0;
@@ -795,16 +816,15 @@ export async function buildDatasetFromKml(prepared, onProgress) {
 
             // 5. Bundled OSM trees (offline). Do NOT await live Overpass here —
             // that blocked vegetation for minutes and left the layer empty.
-            const trees = await loadMandoviBundledTrees(frame);
+            const trees = await treesPromise;
 
             // 6. CSIA / Santa Cruz aeroway (runways, taxiways, aprons + hangars).
             const aeroway = [];
             let stands = [];
             let taxiRoutes = [];
             try {
-              const aeroRes = await fetch("/data/mithi/osm_mithi_aeroway.json");
-              if (aeroRes.ok) {
-                const aeroData = await aeroRes.json();
+              const aeroData = await aeroPromise;
+              if (aeroData) {
                 stands = Array.isArray(aeroData.stands) ? aeroData.stands : [];
                 taxiRoutes = Array.isArray(aeroData.taxiRoutes) ? aeroData.taxiRoutes : [];
                 for (const a of aeroData.aeroway || []) {
@@ -985,6 +1005,9 @@ export async function buildDatasetFromKml(prepared, onProgress) {
         ds.bridges = liveOsm.bridges;
       }
       return liveOsm;
+        })();
+      }
+      return osmLoadPromise;
     },
   };
 

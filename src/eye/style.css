@@ -859,3 +859,43 @@ html, body, #app {
 #loading .card #load-title {
   margin-bottom: 22px;
 }
+
+/* Landing film behind the loader; progress card sits low and translucent so the film stays visible. */
+#loading .loading-film {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #02070e;
+  z-index: 1;
+}
+#loading .loading-film-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(to top, rgba(2, 7, 14, 0.78) 0%, rgba(2, 7, 14, 0) 38%);
+}
+#loading {
+  align-items: flex-end;
+}
+#loading .card {
+  margin-bottom: clamp(28px, 7vh, 72px);
+  min-height: 0;
+  padding: 18px 32px 16px;
+  background: rgba(5, 20, 32, 0.55);
+}
+
+/* Landing film UI (src/eye/ui/landingFilm.js) replaces the plain progress card. */
+#loading .card { display: none !important; }
+#loading .loading-film-shade { display: none; }
+#loading .landing-film-ui {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+#loading .landing-film-ui .film-quick-controls,
+#loading .landing-film-ui .film-quick-controls button { pointer-events: auto; }
+#loading .flood-spill-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

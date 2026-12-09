@@ -61,7 +61,7 @@ export function mountPollutionHud(root, hooks = {}) {
       ${POLLUTION_OPTIONS.map(
         (o) => `
         <button type="button"
-          class="poll-hud__item ${o.tone}"
+          class="poll-hud__item glass-surface glass-btn ${o.tone}"
           data-poll="${o.id}"
           data-tip="${escapeAttr(o.tip)}"
           aria-label="${escapeAttr(o.tip)}"

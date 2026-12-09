@@ -469,7 +469,7 @@ export async function createVegetation(dataset, opts = {}) {
       mesh.setMatrixAt(i, dummy.matrix);
       box.expandByPoint(dummy.position);
       const hue = (p.x * 0.001 + p.z * 0.0013) % 1;
-      color.set(foliageHex(assetId)).offsetHSL((hue - 0.5) * 0.04, 0.14, isMandoviRiver ? 0.06 : -0.02);
+      color.set(foliageHex(assetId)).offsetHSL((hue - 0.5) * 0.07, (hue - 0.5) * 0.1, (hue - 0.5) * 0.12 + (isMandoviRiver ? 0.01 : -0.02));
       mesh.setColorAt(i, color);
     }
     mesh.instanceMatrix.needsUpdate = true;

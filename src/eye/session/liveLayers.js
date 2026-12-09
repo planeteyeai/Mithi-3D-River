@@ -35,7 +35,7 @@ const SOURCE = {
   vegetation_extent: { endpoint: "vegetation-type", mode: "overlay" },
   vegetation_health: { endpoint: "vegetation-health", mode: "overlay" },
   bank_erosion: { endpoint: "bank-erosion", mode: "overlay" },
-  geology: { endpoint: "lithology", mode: "overlay" },
+  // geology is the local Mithi Lithology.kmz — never fetched from JalNetra.
   water_depth: { endpoint: "water-depth", mode: "overlay" },
   water_quality_tss: { endpoint: "water-quality", mode: "named", match: /tss|turbid/i },
   water_quality_ndci: { endpoint: "water-quality", mode: "named", match: /ndci|chloro/i },
@@ -1089,7 +1089,6 @@ export function loadUpdatedLulcYear(year) {
 
 /** endpoint id → live overlay layer ids that must rebuild when data swaps. */
 const ENDPOINT_LAYERS = {
-  lithology: ["geology"],
   "bank-erosion": ["bank_erosion"],
   salinity: ["salinity"],
   "water-quality": WQ_ORDER.slice(),

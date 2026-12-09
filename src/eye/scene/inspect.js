@@ -77,11 +77,22 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
     .then((g) => { lulc = g; })
     .catch((err) => console.warn("Hover land cover unavailable:", err.message));
   const featureIndex = createFeatureIndex(dataset);
-  /** Pointer-down position — a click after a map pan is not a silt point. */
+  /** Pointer-down position — a grab/pan must not become a click when the button comes up. */
   let downXY = null;
-  canvas.addEventListener("pointerdown", (e) => {
-    downXY = { x: e.clientX, y: e.clientY };
-  });
+  let grabMoved = false;
+  const GRAB_PX = 6;
+  function notePointerDown(e) {
+    if (e.button != null && e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    downXY = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    grabMoved = false;
+  }
+  function notePointerMove(e) {
+    if (!downXY || (e.pointerId != null && downXY.id != null && e.pointerId !== downXY.id)) return;
+    if ((e.buttons & 7) === 0) return;
+    if (Math.hypot(e.clientX - downXY.x, e.clientY - downXY.y) > GRAB_PX) grabMoved = true;
+  }
+  canvas.addEventListener("pointerdown", notePointerDown);
+  window.addEventListener("pointermove", notePointerMove, true);
   const SURVEY_PICK_R2 = 14 * 14;
   /** After click, keep the compact card visible for ~5 seconds. */
   let stickySurveyPoint = null;
@@ -488,12 +499,7 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
       e.preventDefault?.();
       e.stopPropagation?.();
       e.stopImmediatePropagation?.();
-      let wasDrag = false;
-      if (downXY) {
-        if (Math.hypot(e.clientX - downXY.x, e.clientY - downXY.y) > 14) wasDrag = true;
-        downXY = null;
-      }
-      if (wasDrag) return;
+      if (grabMoved) return;
       const hotspot = siltAreaTool?.pickHotspot?.(raycaster);
       if (hotspot) {
         siltAreaTool.selectHotspot(hotspot.id);
@@ -1526,21 +1532,31 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
     inspect(e);
   }
 
-  window.addEventListener("pointerdown", (e) => {
-    downXY = { x: e.clientX, y: e.clientY };
-  }, true);
+  window.addEventListener("pointerdown", notePointerDown, true);
+
+  function inspectClick(e) {
+    if (e.__mapClickHandled) return;
+    e.__mapClickHandled = true;
+    const moved =
+      grabMoved ||
+      (downXY && Math.hypot(e.clientX - downXY.x, e.clientY - downXY.y) > GRAB_PX);
+    grabMoved = false;
+    downXY = null;
+    if (moved) return;
+    inspect(e, { fromClick: true });
+  }
 
   window.addEventListener("click", (e) => {
     if (siltAreaTool?.isAccepting?.()) {
       if (e.target.closest("button, input, select, textarea, .silt-pro-top-bar, .silt-pro-dashboard, .right-toolbar, .gis-tools-stack")) {
         return;
       }
-      inspect(e, { fromClick: true });
+      inspectClick(e);
     }
   }, true);
 
   canvas.addEventListener("pointermove", onMove);
-  canvas.addEventListener("click", (e) => inspect(e, { fromClick: true }));
+  canvas.addEventListener("click", inspectClick);
   canvas.addEventListener("pointerleave", () => {
     clearStickySurvey();
     state.landUseTipActive = false;

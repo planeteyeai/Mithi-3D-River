@@ -18,7 +18,7 @@ const SILT_SEVERITY_FACTOR = [0.16, 0.42, 0.72, 0.97];
 /** Mithi silt classes: low, moderate, high, and very high. */
 const SILT_CLASS_COLORS = [0x00ff00, 0xffff00, 0xffa500, 0xff0000];
 const SURFACE_CLEARANCE_M = 0.04;
-const RISE_MS = 1400;
+const RISE_MS = 2200;
 
 function sedimentTopY(bedY, factor) {
   const column = Math.max(0, SURFACE_Y - bedY);
@@ -602,7 +602,7 @@ export function createSiltAreaTool() {
       if (!isCurrentSiltRun(id, runId, active)) return;
       result = res;
       drawOutline(res.ring, true);
-      if (res.clip) buildSparseOverlay(res.clip);
+      if (res.clip) buildOverlay(res.clip);
       console.info("[silt-model] analysis", {period:res.source?.classPeriod,raster:res.raster,insideCells:res.insideCells,classifiedCells:res.validCells,classes:res.classes?.map(c=>({label:c.label,cells:c.cells})),mesh:meshDiagnostics});
       if (res.hotspots?.length) buildHotspots(res.hotspots);
 

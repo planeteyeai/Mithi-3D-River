@@ -66,7 +66,7 @@ export function mountWaterQualityHud(root, hooks = {}) {
       ${WATER_QUALITY_OPTIONS.map(
         (o) => `
         <button type="button"
-          class="wq-hud__item ${o.tone}"
+          class="wq-hud__item glass-surface glass-btn ${o.tone}"
           data-wq="${o.id}"
           data-tip="${escapeAttr(o.tip)}"
           aria-label="${escapeAttr(o.tip)}"

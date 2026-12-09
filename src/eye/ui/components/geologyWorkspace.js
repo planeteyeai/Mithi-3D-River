@@ -187,7 +187,7 @@ export function mountGeologyWorkspace(root) {
       <div class="geology-modules" role="toolbar" aria-label="Geology modules">
         ${GEOLOGY_TOOLBAR.map(
           (m) => `
-          <button type="button" class="geology-module-btn"
+          <button type="button" class="geology-module-btn glass-surface glass-btn"
             data-geo-module="${m.moduleId}"
             data-geo-key="${m.key || m.moduleId}"
             data-tip="${m.tip}"
@@ -213,16 +213,13 @@ export function mountGeologyWorkspace(root) {
             <strong>Spectral lithology</strong>
             <span class="spectral-lithology-legend__dot" aria-hidden="true"></span>
           </header>
-          <ul class="spectral-lithology-legend__list">
-            ${LITHOLOGY_CLASSES.map(
-              (c) => `
-              <li class="spectral-lithology-legend__row" title="${c.label}">
-                <span class="spectral-lithology-legend__swatch" style="background:${c.color}"></span>
-                <strong class="spectral-lithology-legend__pct">${c.pct}</strong>
-                <span class="spectral-lithology-legend__label">${c.label}</span>
-              </li>`,
-            ).join("")}
-          </ul>
+          <img
+            class="spectral-lithology-legend__img"
+            src="/data/mithi/lithology/files/legend.png"
+            alt="Mithi lithology legend"
+            width="384"
+            height="272"
+          />
         </aside>
       </section>
 

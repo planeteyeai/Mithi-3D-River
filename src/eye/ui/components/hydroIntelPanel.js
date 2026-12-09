@@ -598,9 +598,6 @@ export function mountHydroIntelPanel(root) {
     const cov = _histCoverage;
     const period = formatSelectedPeriod(_histSelection, cov);
     const stretch = _currentStretch();
-    const classLabel = _mode === "historic"
-      ? "HISTORICAL · MODELLED · PROVISIONAL · UNVERIFIED"
-      : "LIVE · MODELLED · PROVISIONAL";
     const clock = _mode === "historic" && _historicAt
       ? (parseAtToLocalParts(_historicAt)?.label || _historicAt)
       : null;
@@ -613,7 +610,6 @@ export function mountHydroIntelPanel(root) {
         <span><b>Stretch:</b> ${stretch.from_name} → ${stretch.to_name}</span>
         <span><b>Hydro range:</b> ${period}</span>
         <span><b>Source:</b> NadiTwin</span>
-        <span><b>Class:</b> ${classLabel}</span>
         <span class="hip-fresh" data-fresh="HISTORICAL">${_lastUpdateAt ? new Date(_lastUpdateAt).toLocaleTimeString() : "—"}</span>`;
       return;
     }
@@ -622,7 +618,6 @@ export function mountHydroIntelPanel(root) {
       <span><b>Coverage:</b> ${cov.earliest || "—"} – ${cov.latest || "—"}</span>
       <span><b>Stretch:</b> ${stretch.from_name} → ${stretch.to_name}</span>
       <span><b>Hydro range:</b> ${period}</span>
-      <span><b>Class:</b> ${classLabel}</span>
       <span class="hip-fresh">${_lastUpdateAt ? new Date(_lastUpdateAt).toLocaleTimeString() : "—"}</span>`;
   }
 

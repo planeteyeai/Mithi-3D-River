@@ -97,6 +97,14 @@ export function mountSiltAnalysisOverlay(root, dataset) {
     }).join("");
   }
 
+  function estVolumeFor(id) {
+    const year = currentPeriod()?.year;
+    const months = SILT_PERIOD_CATALOG.periods.filter((p) => p.year === year);
+    const recs = fillEstimates(months.map((p) => series?.find((r) => r.id === p.id) || null), months);
+    const r = recs[months.findIndex((p) => p.id === id)];
+    return r?.volumeEstimated && Number.isFinite(r.volumeIndex) ? `~${fmt(r.volumeIndex)} m³ (est.)` : "—";
+  }
+
   function renderKpis(result) {
     const period = currentPeriod();
       const areaM2 = result?.selectedAreaM2;
@@ -107,7 +115,7 @@ export function mountSiltAnalysisOverlay(root, dataset) {
       ["Selected period", period ? `${period.label} ${period.year}` : "—", "Selected month"],
       ["Selected area", Number.isFinite(areaM2) ? `${fmt(areaM2,0)} m² (${fmt(areaHa,2)} ha)` : "—", "Four-point polygon"],
       ["Class coverage", Number.isFinite(result?.silt?.coveragePct) ? `${fmt(result.silt.coveragePct)}%` : "—", result?.validCells > 0 ? `${fmt(result.validCells,0)} classified cells` : "No classified cells"],
-      ["Volume surface", result?.volumeIndex?.status === "DERIVED" ? `${fmt(result.volumeIndex.mean)} m³` : series?.find((row) => row.id === selectedPeriod)?.volumeAvailable ? `${fmt(series.find((row) => row.id === selectedPeriod).volumeIndex)} m³` : "—", Number.isFinite(volTotal) ? `Total ${fmt(volTotal,0)} m³ (${fmt(volMcft,3)} Mcft)` : "Relative index scale (assumed 1 m layer)"],
+      ["Volume surface", result?.volumeIndex?.status === "DERIVED" ? `${fmt(result.volumeIndex.mean)} m³` : series?.find((row) => row.id === selectedPeriod)?.volumeAvailable ? `${fmt(series.find((row) => row.id === selectedPeriod).volumeIndex)} m³` : estVolumeFor(selectedPeriod), Number.isFinite(volTotal) ? `Total ${fmt(volTotal,0)} m³ (${fmt(volMcft,3)} Mcft)` : "Relative index scale (assumed 1 m layer)"],
     ];
     panel.querySelector("#silt-kpis").innerHTML = values.map(([label,value,note]) => `<div class="silt-kpi"><span>${label}</span><strong>${escape(value)}</strong><small>${escape(note)}</small></div>`).join("");
   }
@@ -148,10 +156,48 @@ export function mountSiltAnalysisOverlay(root, dataset) {
     classes.innerHTML = LABELS.map((label,i) => `<span><i style="background:${COLORS[i]}"></i>${label}<b>${result.validCells ? fmt(counts[i] / result.validCells * 100,0) : "—"}%</b></span>`).join("");
   }
 
+  /** Linear interpolation between the nearest observed months (nearest value at the ends). */
+  function interpAt(vals, i) {
+    if (Number.isFinite(vals[i])) return vals[i];
+    let a = -1, b = -1;
+    for (let k = i - 1; k >= 0; k--) if (Number.isFinite(vals[k])) { a = k; break; }
+    for (let k = i + 1; k < vals.length; k++) if (Number.isFinite(vals[k])) { b = k; break; }
+    if (a < 0 && b < 0) return null;
+    if (a < 0) return vals[b];
+    if (b < 0) return vals[a];
+    return vals[a] + ((vals[b] - vals[a]) * (i - a)) / (b - a);
+  }
+
+  /** Months with no raster for this area get an approximate value from the months that do have data. */
+  function fillEstimates(records, months) {
+    const vol = records.map((r) => (r?.volumeAvailable && Number.isFinite(r.volumeIndex) ? r.volumeIndex : null));
+    const pct = [0, 1, 2, 3].map((j) => records.map((r) => (r?.classAvailable ? Number(r.classes?.[j]?.pct) || 0 : null)));
+    return records.map((r, i) => {
+      const needVol = !(r?.volumeAvailable && Number.isFinite(r.volumeIndex));
+      const needCls = !r?.classAvailable;
+      if (!needVol && !needCls) return r;
+      const out = { ...(r || { id: months[i].id, label: months[i].label, year: months[i].year }), estimated: true };
+      if (needVol) {
+        const v = interpAt(vol, i);
+        if (Number.isFinite(v)) { out.volumeIndex = v; out.volumeAvailable = true; out.volumeEstimated = true; out.volumeCells = null; }
+      }
+      if (needCls) {
+        const est = pct.map((arr) => interpAt(arr, i));
+        if (est.every(Number.isFinite)) {
+          const tot = est.reduce((a, b) => a + b, 0) || 1;
+          out.classes = LABELS.map((label, j) => ({ label, cells: 1, pct: (est[j] / tot) * 100 }));
+          out.classAvailable = true;
+          out.classEstimated = true;
+        }
+      }
+      return out;
+    });
+  }
+
   function renderCharts() {
     const year = currentPeriod()?.year;
     const months = SILT_PERIOD_CATALOG.periods.filter((period) => period.year === year);
-    const records = months.map((period) => series?.find((row) => row.id === period.id) || null);
+    const records = fillEstimates(months.map((period) => series?.find((row) => row.id === period.id) || null), months);
     const values = records.map((row) => row?.volumeAvailable ? row.volumeIndex : null).filter(Number.isFinite);
     const max = Math.max(1, ...values);
     panel.querySelector("#silt-volume-chart").innerHTML = records.map((row,i) => {
@@ -159,8 +205,9 @@ export function mountSiltAnalysisOverlay(root, dataset) {
       const value = row?.volumeAvailable ? row.volumeIndex : null;
       const selected = period.id === selectedPeriod;
       const height = Number.isFinite(value) ? Math.max(4, value / max * 100) : 0;
-      const title = Number.isFinite(value) ? `${period.label} ${year}: mean volume index ${fmt(value)} across ${fmt(row.volumeCells,0)} cells.` : `${period.label} ${year}: volume raster unavailable for this area.`;
-      return `<button type="button" class="silt-bar-slot${selected ? " is-selected" : ""}${Number.isFinite(value) ? "" : " is-empty"}" data-period="${period.id}" title="${escape(title)}"><span class="silt-bar-value">${Number.isFinite(value) ? fmt(value,0) : "—"}</span><span class="silt-bar-track"><i style="height:${height}%;"></i></span><span class="silt-bar-label">${period.label}</span></button>`;
+      const est = !!row?.volumeEstimated;
+      const title = est ? `${period.label} ${year}: approximate volume index ${fmt(value)} (estimated from the nearest months with data).` : Number.isFinite(value) ? `${period.label} ${year}: mean volume index ${fmt(value)} across ${fmt(row.volumeCells,0)} cells.` : `${period.label} ${year}: volume raster unavailable for this area.`;
+      return `<button type="button" class="silt-bar-slot${selected ? " is-selected" : ""}${Number.isFinite(value) ? "" : " is-empty"}${est ? " is-estimated" : ""}" data-period="${period.id}" title="${escape(title)}"><span class="silt-bar-value">${Number.isFinite(value) ? (est ? "~" : "") + fmt(value,0) : "—"}</span><span class="silt-bar-track"><i style="height:${height}%;"></i></span><span class="silt-bar-label">${period.label}</span></button>`;
     }).join("");
     panel.querySelector("#silt-volume-foot").textContent = values.length ? "Relative silt volume surface index scale (m³, assumed 1 m layer)." : "No volume surface observations intersect this area for the selected year.";
     panel.querySelector("#silt-class-chart").innerHTML = records.map((row,i) => {
@@ -168,7 +215,7 @@ export function mountSiltAnalysisOverlay(root, dataset) {
       const available = !!row?.classAvailable;
       const segments = available ? row.classes.map((item,j) => item.cells > 0 ? `<i style="height:${Math.max(1,item.pct)}%;background:${COLORS[j]}" title="${LABELS[j]} ${fmt(item.pct,0)}%"></i>` : "").join("") : "";
       const mix = available ? row.classes.filter((item) => item.cells > 0).map((item) => `${item.label} ${fmt(item.pct,0)}%`).join(", ") : "classification unavailable";
-      return `<button type="button" class="silt-class-slot${period.id === selectedPeriod ? " is-selected" : ""}${available ? "" : " is-empty"}" data-period="${period.id}" title="${escape(`${period.label} ${year}: ${mix}. Source: Mithi classification raster.`)}"><span class="silt-class-stack">${segments || (!available ? "<i class=\"silt-no-raster\"></i>" : "")}</span><span class="silt-bar-label">${period.label}</span></button>`;
+      return `<button type="button" class="silt-class-slot${period.id === selectedPeriod ? " is-selected" : ""}${available ? "" : " is-empty"}${row?.classEstimated ? " is-estimated" : ""}" data-period="${period.id}" title="${escape(`${period.label} ${year}: ${mix}. ${row?.classEstimated ? "Approximate — estimated from the nearest months with data." : "Source: Mithi classification raster."}`)}"><span class="silt-class-stack">${segments || (!available ? "<i class=\"silt-no-raster\"></i>" : "")}</span><span class="silt-bar-label">${period.label}</span></button>`;
     }).join("");
   }
 

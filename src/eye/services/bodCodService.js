@@ -66,44 +66,43 @@ export async function fetchBodCodViewerData(viewerId) {
   const session = typeof window !== "undefined" ? window.__RIVER_SESSION__ : null;
   const key = riverFingerprint(session) || (isMandoviContext() ? "mithi" : "");
 
-  if (memoryCache?.reaches?.length && (!key || memoryCache._riverKey === key)) {
-    if (
-      !viewerId ||
-      memoryCache._viewerId === viewerId ||
-      memoryCache._source === "default-kml" ||
-      memoryCache._source === "bundled-raw" ||
-      memoryCache._source === "mandovi-csv" ||
-      memoryCache._source === "main-bod-cod"
-    ) {
-      return memoryCache;
-    }
-  } else if (memoryCache && key && memoryCache._riverKey !== key) {
+  if (memoryCache && key && memoryCache._riverKey && memoryCache._riverKey !== key) {
     memoryCache = null;
   }
 
-  // Prefer live JalNetra main-bod-cod (fetched once per page load).
-  const liveCached = getMainBodCodCache();
-  if (liveCached?.reaches?.length) {
-    memoryCache = { ...liveCached, _riverKey: key || "mithi" };
+  const publishLive = (live) => {
+    if (!live?.reaches?.length) return null;
+    memoryCache = {
+      ...live,
+      _riverKey: key || "mithi",
+      _viewerId: "main-bod-cod",
+      _source: "main-bod-cod",
+      source: "main-bod-cod",
+    };
+    return memoryCache;
+  };
+
+  // Today's JalNetra main-bod-cod (same-day DB or the in-flight live POST) always wins
+  // over the bundled pixel KML. The pollution BOD–COD button must show that series.
+  const already = publishLive(getMainBodCodCache());
+  if (already) return already;
+
+  try {
+    const live = await ensureMainBodCodLive({ chainage: mandoviChainage() });
+    const published = publishLive(live);
+    if (published) return published;
+  } catch (err) {
+    console.warn("[bod-cod] main-bod-cod unavailable, falling back", err?.message || err);
+  }
+
+  if (
+    memoryCache?.reaches?.length &&
+    (!key || !memoryCache._riverKey || memoryCache._riverKey === key) &&
+    (!viewerId || memoryCache._viewerId === viewerId || memoryCache._source === "default-kml")
+  ) {
     return memoryCache;
   }
 
-  const { getMainBodCodStatus } = await import("./mainBodCodService.js");
-  if (getMainBodCodStatus() !== "loading") {
-    try {
-      const live = await ensureMainBodCodLive({
-        chainage: mandoviChainage(),
-      });
-      if (live?.reaches?.length) {
-        memoryCache = { ...live, _riverKey: key || "mithi" };
-        return memoryCache;
-      }
-    } catch (err) {
-      console.warn("[bod-cod] main-bod-cod unavailable, falling back", err?.message || err);
-    }
-  }
-
-  // Instant local pixels until live returns / if live fails.
   const local = await tryMandoviCsv(key);
   if (local?.reaches?.length) return local;
 

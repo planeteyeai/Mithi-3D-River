@@ -68,7 +68,7 @@ export function mountLandUseHud(root, hooks = {}) {
       ${LAND_USE_OPTIONS.map(
         (o) => `
         <button type="button"
-          class="lu-hud__item ${o.tone}"
+          class="lu-hud__item glass-surface glass-btn ${o.tone}"
           data-lu="${o.id}"
           data-tip="${escapeAttr(o.tip)}"
           aria-label="${escapeAttr(o.tip)}"

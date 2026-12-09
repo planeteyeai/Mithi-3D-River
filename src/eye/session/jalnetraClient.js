@@ -80,7 +80,7 @@ export async function hydrateHistoryIntoSession(session) {
   // 2) Postgres wins over local when present (newer live stores). These are
   // read-only cache lookups, so resolve them together; only live JalNetra POSTs
   // below remain strictly sequential.
-  await Promise.all([...HISTORY_COMPONENTS].filter((component) => component !== "lulc").map(async (id) => {
+  await Promise.all([...HISTORY_COMPONENTS].filter((component) => component !== "lulc" && component !== "lithology").map(async (id) => {
     if (session.results[id] && !session.results[id]?.source?.includes?.("local")) {
       window.dispatchEvent(
         new CustomEvent("planeteye-endpoint", {
@@ -724,15 +724,20 @@ async function hasSameDayHistory(componentId) {
 const RECENT_CACHE_MS = 24 * 60 * 60 * 1000;
 function isRecentTimestamp(value) {
   const time = Date.parse(String(value || ""));
+  if (!Number.isFinite(time)) return false;
   const age = Date.now() - time;
-  return Number.isFinite(time) && age >= 0 && age < RECENT_CACHE_MS;
+  // Allow a few hours of clock skew so a row stored "just ahead" is still today's cache.
+  return age < RECENT_CACHE_MS && age > -6 * 60 * 60 * 1000;
 }
 
 async function getRecentHistory(componentId) {
   if (!HISTORY_COMPONENTS.has(componentId)) return null;
   try {
     const cached = await getLatestComponentHistory(componentId);
-    return cached?.payload && isRecentTimestamp(cached.fetchedAt) ? cached : null;
+    if (!cached?.payload) return null;
+    if (isRecentTimestamp(cached.fetchedAt)) return cached;
+    if (asLocalYmd(cached.dataDate) === todayYmd()) return cached;
+    return null;
   } catch {
     return null;
   }
@@ -783,7 +788,8 @@ export function runJalNetra(onProgress) {
     for (const spec of ENDPOINTS) {
       // Mithi's supplied 2021–2026 LULC rasters are bundled with the project.
       // Keep this endpoint registered for a future-year, user-triggered request only.
-      if (spec.id === "lulc") {
+      if (spec.id === "lulc" || spec.id === "lithology") {
+        // Lithology is the bundled Mithi Lithology.kmz — never POST /api/lithology.
         session.pending[spec.id] = false;
         continue;
       }
@@ -880,6 +886,14 @@ export async function loadLulcYearBody(year) {
  * @param {{ forceLive?: boolean }} [opts] forceLive skips same-day DB reuse when KML URLs expired
  */
 export async function fetchEndpointNow(id, opts = {}) {
+  if (id === "lithology") {
+    return {
+      source: "local-kmz",
+      name: "Mithi Lithology.kmz",
+      kml_download_url: "/data/mithi/lithology/doc.kml",
+      kml_url: "/data/mithi/lithology/doc.kml",
+    };
+  }
   const session = getRiverSession();
   if (!session?.kmlText) throw new Error("Upload a river KML before requesting JalNetra layers");
   const spec = ENDPOINTS.find((e) => e.id === id);

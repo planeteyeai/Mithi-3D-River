@@ -470,6 +470,32 @@ body.silt-analysis-mode #ui-root > *:not(#silt-pro-overlay):not(#tooltip-contain
 
 #ui-root .gis-tools-stack { pointer-events: auto !important; }
 
+/* Silt mode: full right-hand operations sit just under Close, above the dashboard. */
+body.silt-analysis-mode #ui-root .gis-tools-stack {
+  z-index: 1100;
+  top: 72px !important;
+  bottom: min(48vh, 430px);
+  height: auto;
+  max-height: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  justify-content: flex-start;
+  gap: 6px;
+  padding-bottom: 8px;
+  scrollbar-width: none;
+}
+body.silt-analysis-mode #ui-root .gis-tools-stack::-webkit-scrollbar { display: none; }
+body.silt-analysis-mode #ui-root .zoom-controls {
+  position: static;
+  top: auto;
+  right: auto;
+  transform: none;
+}
+/* Compass hidden in silt mode so every right-hand operation fits above the dashboard. */
+body.silt-analysis-mode #ui-root .compass-nav { display: none !important; }
+.silt-bar-slot.is-estimated .silt-bar-track i { opacity: 0.45; background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.25) 0 4px, transparent 4px 8px); }
+.silt-class-slot.is-estimated .silt-class-stack { opacity: 0.5; }
+
 
 .silt-source-status { display:block; font-size:11px; margin-bottom:2px; color:#9fd8ff; }
 .silt-source-status[data-state="fallback"] { color:#ffb74d; }

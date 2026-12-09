@@ -15,9 +15,9 @@ const MANIFEST_URL = "/data/mithi/jalnetra-history/manifest.json";
  */
 export const FRONTEND_KML = {
   lithology: {
-    history: "/data/mithi/jalnetra-history/lithology1_21-10-2026__18-11-2026.kml",
-    active: "/data/mithi/lithology.kml",
-    logicalName: "lithology1_21-10-2026|18-11-2026",
+    history: "/data/mithi/lithology/doc.kml",
+    active: "/data/mithi/lithology/doc.kml",
+    logicalName: "Mithi Lithology.kmz",
   },
   "vegetation-health": {
     history: "/data/mithi/jalnetra-history/vegetation-health1_21-10-2026__18-11-2026.kml",

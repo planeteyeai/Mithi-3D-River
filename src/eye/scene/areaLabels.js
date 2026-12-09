@@ -23,6 +23,17 @@ const UPDATE_MIN_MS = 100;
 const MAX_VISIBLE = 3;
 const EDGE_PX = 10;
 const LIFT_PX = 24;
+const AREA_FULL_NAMES = {
+  bkc: "Bandra Kurla Complex (BKC)",
+  "n–mahim": "North Mahim",
+  "n-mahim": "North Mahim",
+  vakola: "Vakola, Santacruz East",
+  kurla: "Kurla (Mumbai)",
+  kalina: "Kalina, Santacruz East",
+  dharavi: "Dharavi",
+  "mahim creek mouth": "Mahim Creek mouth (Arabian Sea outfall)",
+};
+
 /** Camera proximity thresholds (metres): show location name only when camera is near. */
 const CAMERA_SHOW_M = 400;
 const CAMERA_HIDE_M = 480;
@@ -62,6 +73,12 @@ export function createAreaLabels(dataset, opts = {}) {
     el.dataset.areaId = area.id;
     el.innerHTML = `<span class="area-label__text"></span>`;
     el.querySelector(".area-label__text").textContent = area.name;
+    // Short station names (BKC, N–Mahim …) reveal their full name on mouse hover.
+    const full = AREA_FULL_NAMES[String(area.name).trim().toLowerCase()] || area.name;
+    el.title = full;
+    el.dataset.fullName = full;
+    el.addEventListener("mouseenter", () => { el.querySelector(".area-label__text").textContent = full; });
+    el.addEventListener("mouseleave", () => { el.querySelector(".area-label__text").textContent = area.name; });
     layer.appendChild(el);
     const groundY = terrainHeightAt(area.x, area.z, stations);
     const anchorY = (Number.isFinite(groundY) ? Math.max(groundY, SURFACE_Y) : SURFACE_Y) + 12;

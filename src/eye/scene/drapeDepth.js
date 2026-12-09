@@ -1,17 +1,23 @@
 /**
  * Terrain-draped overlay depth handling.
  *
- * Draped KML / KMZ overlays sit on the DTM and must be hidden by the OSM layers
- * above it (bridges, buildings, trees). They depth-test normally, but their
- * depth is pulled toward the camera by a few metres so coarse drape grids do
- * not sink into the terrain between vertices. Only depth is changed — the
- * projected screen position is untouched.
+ * Class-color KMLs sit on the terrain and the water, then bridges, trees and
+ * roads draw over them. Depth is pulled a few metres toward the camera so the
+ * color stays on the water instead of sinking under it. Only depth changes —
+ * the projected screen position is untouched.
  */
 
 export const DRAPE_DEPTH_PULL_M = 4.5;
 
-/** Above every draped overlay's renderOrder, so roads draw after them. */
+/** Road asphalt / markings. Drawn after the class-color KMLs. */
 export const OSM_ROADS_RENDER_ORDER = 60;
+
+/**
+ * Lithology, LULC, silt, vegetation and water-quality KMLs.
+ * After the river surface (4) so the color shows on the water,
+ * before bridges (12) and roads (60) so those stay on top.
+ */
+export const KML_COLOR_RENDER_ORDER = 6;
 
 /**
  * @param {import("three").Material} material

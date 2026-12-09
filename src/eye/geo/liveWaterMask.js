@@ -257,3 +257,79 @@ function empty() {
     textureUrl: LIVE_WATER_PNG_URL,
   };
 }
+
+
+let _ringMerged = false;
+/**
+ * The MNDWI footprint misses water under mangrove canopy (centreline dry over ~1.5 km of the
+ * reaches at 1000–2500 m and 5500–6500 m). Fill a centreline band (clipped to the surveyed river border) into the mask
+ * (in place) so water, terrain carve and depth all treat the whole channel as river.
+ * @param {{mask:Uint8Array|null,width:number,height:number,bounds:object}} m
+ * @param {{lon:number,lat:number}[]} ring river border polygon (WGS84)
+ * @returns {number} pixels added
+ */
+export function mergeChannelRingIntoMask(m, ring, stations = []) {
+  if (_ringMerged || !m?.available || !m.mask || !Array.isArray(ring) || ring.length < 3) return 0;
+  if (typeof document === "undefined") return 0;
+  const { width, height, bounds } = m;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return 0;
+  const toPx = (lon, lat) => [
+    ((lon - bounds.west) / (bounds.east - bounds.west)) * width,
+    ((bounds.north - lat) / (bounds.north - bounds.south)) * height,
+  ];
+  const mPerPx =
+    (Math.abs(bounds.east - bounds.west) * 111320 * Math.cos((((bounds.north + bounds.south) / 2) * Math.PI) / 180)) /
+    width;
+  // 1) A narrow band along the river centreline (corridor half-width) — NOT the whole border
+  //    polygon, which also covers the wide mangrove flats that must stay vegetated land.
+  ctx.strokeStyle = "#fff";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  let prev = null;
+  for (const st of stations) {
+    let ll;
+    try {
+      ll = localToLonLat(st.x, st.z);
+    } catch {
+      ll = null;
+    }
+    if (!ll) continue;
+    const pt = toPx(ll.lon, ll.lat);
+    if (prev) {
+      ctx.lineWidth = Math.max(2, (2 * Math.max(8, Number(st.halfWidth) || 20)) / mPerPx);
+      ctx.beginPath();
+      ctx.moveTo(prev[0], prev[1]);
+      ctx.lineTo(pt[0], pt[1]);
+      ctx.stroke();
+    }
+    prev = pt;
+  }
+  // 2) Keep only where that band lies inside the surveyed river border.
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  ring.forEach((c, i) => {
+    const [u, v] = toPx(c.lon, c.lat);
+    if (i) ctx.lineTo(u, v);
+    else ctx.moveTo(u, v);
+  });
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+  const px = ctx.getImageData(0, 0, width, height).data;
+  let added = 0;
+  for (let i = 0, k = 3; i < m.mask.length; i++, k += 4) {
+    if (px[k] >= 128 && !m.mask[i]) {
+      m.mask[i] = 1;
+      added++;
+    }
+  }
+  _ringMerged = true;
+  m.waterPixels = (m.waterPixels || 0) + added;
+  console.info("[liveWaterMask] merged centreline band ∩ river border", { added });
+  return added;
+}

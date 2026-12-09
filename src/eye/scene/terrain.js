@@ -245,11 +245,12 @@ export async function createTerrain(dataset) {
       tmp.copy(cGrass).lerp(cBank, 0.28 + wet * 0.2);
       tmp.lerp(cWet, wet * 0.22);
     } else if (activeDtm) {
-      const hn = THREE.MathUtils.clamp((y - minY) / ySpan, 0, 1);
-      tmp.copy(cLow).lerp(cGrass, smooth(hn, 0.05, 0.32));
-      tmp.lerp(cOlive, smooth(hn, 0.28, 0.58));
-      tmp.lerp(cEarth, smooth(hn, 0.5, 0.78));
-      tmp.lerp(cStone, smooth(hn, 0.72, 1));
+      // Fixed height window above the water (not min..max of the whole DTM): hills up to ~80 m would
+      // otherwise squeeze the river plain into the darkest green band.
+      const hn = THREE.MathUtils.clamp((y - (SURFACE_Y - 2)) / 28, 0, 1);
+      tmp.copy(cGrass).lerp(cOlive, smooth(hn, 0.02, 0.3));
+      tmp.lerp(cEarth, smooth(hn, 0.45, 0.8));
+      tmp.lerp(cStone, smooth(hn, 0.72, 1) * 0.6);
       // Light understory tint only — avoid flat green spray paint.
       if (lat > half * 0.55 && lat < half * 2.6) {
         const t = 1 - Math.abs(lat - half * 1.35) / (half * 1.35);
@@ -749,7 +750,9 @@ export function carveTerrainUnderRiver(
     const x = pos.getX(i);
     const z = pos.getZ(i);
     if (x >= minX - pad - cellDiag && x <= maxX + pad + cellDiag && z >= minZ - pad - cellDiag && z <= maxZ + pad + cellDiag) {
-      const near = locate(x, z);
+      // With a live mask only wet vertices need the (costly) station lookup / edge distance.
+      const inLive = !!liveWaterMask?.isWaterAtLocal?.(x, z);
+      const near = liveWaterMask?.isWaterAtLocal && !inLive ? null : locate(x, z);
       let d = Infinity;
       if (near) {
         if (hasWet) {
@@ -761,7 +764,6 @@ export function carveTerrainUnderRiver(
         }
       }
       // Exact KML water only — do NOT probe neighbours (that painted a wide blue flood).
-      const inLive = !!liveWaterMask?.isWaterAtLocal?.(x, z);
       // Corridor ribbon only when no live mask (legacy rivers).
       const inRibbon =
         !liveWaterMask?.isWaterAtLocal && Number.isFinite(d) && d < carveReach;

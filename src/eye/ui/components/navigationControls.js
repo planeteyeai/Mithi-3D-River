@@ -1,4 +1,4 @@
-import { MapPinned, Layers, Settings, Ruler, Plane, CloudDrizzle, Waves, Flame } from "lucide";
+import { MapPinned, Layers, Settings, Ruler, Plane, CloudDrizzle, Waves } from "lucide";
 import { state } from "../../state.js";
 import { lucideHtml } from "../icons.js";
 
@@ -50,7 +50,7 @@ export function mountNavigationControls(root, {
       <span class="map-ctrl-label">Silt</span>
     </button>
     <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button pollution-hotspot-toggle-button" id="mph-btn" aria-label="Pollution Hotspots" aria-pressed="false" title="Pollution Hotspots" data-tip="Pollution Hotspots">
-      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Flame, { size: 20, className: "map-ctrl-svg" })}</span>
+      <span class="map-ctrl-icon map-ctrl-emoji" aria-hidden="true">☣️</span>
       <span class="map-ctrl-label">Hotspots</span>
     </button>
     <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button layers-toggle-button" id="layers-btn" aria-label="Layers" aria-pressed="false">

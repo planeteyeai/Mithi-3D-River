@@ -40,31 +40,13 @@
       </div>
       <div id="api-status" class="gate-status" hidden></div>
       <div id="loading">
-        <!-- Big Full-Screen Tactical Hydrology Background Loader -->
-        <div class="loading-bg-loader" aria-hidden="true">
-          <div class="bg-loader-grid"></div>
-          <div class="bg-loader-vignette"></div>
-          <div class="bg-loader-core-glow"></div>
-          <div class="bg-loader-radar-sweep"></div>
-          <div class="bg-loader-ripple ripple-1"></div>
-          <div class="bg-loader-ripple ripple-2"></div>
-          <div class="bg-loader-ripple ripple-3"></div>
-          <div class="bg-loader-ripple ripple-4"></div>
-          <div class="bg-loader-ring ring-outer-dashed"></div>
-          <div class="bg-loader-ring ring-mid-ticks"></div>
-          <div class="bg-loader-ring ring-inner-scanner"></div>
-          <div class="bg-loader-crosshairs">
-            <span class="ch-line ch-h"></span>
-            <span class="ch-line ch-v"></span>
-            <span class="ch-badge ch-n">000&deg; N</span>
-            <span class="ch-badge ch-e">090&deg; E</span>
-            <span class="ch-badge ch-s">180&deg; S</span>
-            <span class="ch-badge ch-w">270&deg; W</span>
-            <span class="ch-dist d-1">5 KM</span>
-            <span class="ch-dist d-2">10 KM</span>
-            <span class="ch-dist d-3">15 KM</span>
-          </div>
-        </div>
+        <!-- Landing film plays behind the loading progress; the loader hides when the app is ready. -->
+        <video class="loading-film" autoplay muted playsinline preload="auto" disablepictureinpicture
+          poster="/video/landing-film-poster.jpg" aria-hidden="true">
+          <source src="/video/landing-film-1080.mp4" type="video/mp4" media="(min-width: 1900px)" />
+          <source src="/video/landing-film-720.mp4" type="video/mp4" />
+        </video>
+        <div class="loading-film-shade" aria-hidden="true"></div>
         <div class="card">
           <div class="card-kicker"><span class="card-kicker-dot"></span> RIVER EYE</div>
           <h1 id="load-title">MITHI RIVER 3D</h1>

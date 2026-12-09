@@ -4,7 +4,8 @@ import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { SURFACE_Y } from "./river.js";
 import { state } from "../state.js";
-import { CHAINAGE_DESTINATIONS, getDestinations, interpolateChainage } from "../geo/chainage.js";
+import { CHAINAGE_DESTINATIONS, interpolateChainage } from "../geo/chainage.js";
+import { nearestMithiStation } from "../data/mithi/mithiLocations.js";
 
 /** Flat markers sit just above water surface. */
 const MARKER_Y = SURFACE_Y + 0.55;
@@ -183,9 +184,8 @@ export function createChainageLayer(dataset) {
 
   const destinationEls = [];
   const isMulaMutha = /mula[\s-]*mutha/i.test(dataset.riverName || "");
-  // For Mithi, location names are rendered by areaLabels.js at exact Excel lat/lon when camera is near.
   const effectiveDestinations = dataset.isMandovi
-    ? []
+    ? (dataset.providedDestinations || [])
     : (dataset.destinations && dataset.destinations.length > 0)
       ? dataset.destinations
       : (dataset.osm?.places && dataset.osm.places.length > 0)
@@ -197,16 +197,18 @@ export function createChainageLayer(dataset) {
         : (isMulaMutha ? CHAINAGE_DESTINATIONS : []);
   for (const dest of effectiveDestinations) {
     const el = document.createElement("div");
-    el.className = "chainage-destination-marker";
+    el.className = "chainage-destination-marker chainage-station-label";
     el.hidden = true;
+    const full = dest.fullName || dest.name || "";
+    el.title = full;
     el.innerHTML = `
-      <div class="chainage-destination-banner">
-        <div class="chainage-destination-name">${dest.name.toUpperCase()}</div>
-        <div class="chainage-destination-dist"></div>
+      <div class="chainage-destination-banner chainage-station-stack">
+        <div class="chainage-station-ch">${dest.chainageLabel || metersToStation(dest.chainage_m)}</div>
+        <div class="chainage-destination-name chainage-station-name">${String(dest.name || "").toUpperCase()}</div>
       </div>
     `;
     domContainer.appendChild(el);
-    destinationEls.push({ dest, el });
+    destinationEls.push({ dest, el, full });
   }
 
   const currentMarkerEl = document.createElement("div");
@@ -215,6 +217,7 @@ export function createChainageLayer(dataset) {
   currentMarkerEl.innerHTML = `
     <div class="chainage-current-pin"></div>
     <div class="chainage-current-label"></div>
+    <div class="chainage-current-place"></div>
     <div class="chainage-current-target" aria-hidden="true"></div>
   `;
   domContainer.appendChild(currentMarkerEl);
@@ -298,81 +301,21 @@ export function createChainageLayer(dataset) {
 
     if (show && (inspecting || isOverview)) {
       const sel = state.selectedChainageMeters;
-      
-      // Determine what to show (prev / next / arrived current)
-      let prev = null;
-      let next = null;
-      let current = null;
-      if (!isOverview && sel != null) {
-        const dests = getDestinations(sel, effectiveDestinations);
-        prev = dests.prev;
-        next = dests.next;
-        current = dests.current;
-      }
 
-      // Update the 8 destination markers
-      for (const item of destinationEls) {
-        let shouldShow = false;
-        let distText = "";
-        let absDist = Infinity;
-
-        // Overview landmark labels are placed by bridgeLabels.js (shared collision pass).
-        if (!isOverview && sel != null) {
-          absDist = Math.abs(item.dest.chainage_m - sel);
-          if (current && current.id === item.dest.id) {
-            shouldShow = true;
-            distText = formatStation(item.dest.chainage_m);
-          } else if (prev && prev.id === item.dest.id && absDist <= 1200) {
-            shouldShow = true;
-            distText = formatRelativeDistance(item.dest.chainage_m - sel);
-          } else if (next && next.id === item.dest.id && absDist <= 1200) {
-            shouldShow = true;
-            distText = formatRelativeDistance(item.dest.chainage_m - sel);
-          }
-        }
-
-        if (shouldShow) {
-          const destPoint = interpolateChainage(points, item.dest.chainage_m);
-          if (destPoint) {
-            // Grow a little as you approach; at the exact point go bigger (not only higher).
-            let scale = 1;
-            let arrived = false;
-            let near = false;
-            let labelY = DEST_LABEL_Y;
-            if (!isOverview && Number.isFinite(absDist)) {
-              if (absDist <= DEST_ARRIVED_M) {
-                arrived = true;
-                scale = 1.42;
-                labelY = DEST_LABEL_Y_ARRIVED;
-              } else if (absDist <= DEST_NEAR_M) {
-                near = true;
-                const t = 1 - (absDist - DEST_ARRIVED_M) / (DEST_NEAR_M - DEST_ARRIVED_M);
-                scale = 1 + 0.42 * Math.max(0, Math.min(1, t));
-                labelY = DEST_LABEL_Y + (DEST_LABEL_Y_ARRIVED - DEST_LABEL_Y) * Math.max(0, Math.min(1, t));
-              }
-            }
-            updateDomBanner(item.el, destPoint.x, labelY, destPoint.z, camera, distText, {
-              scale,
-              arrived,
-              near,
-            });
-          } else {
-            item.el.hidden = true;
-          }
-        } else {
-          item.el.hidden = true;
-          item.el.classList.remove("is-arrived", "is-near");
-        }
-      }
-
-      // Update the current selection marker
+      // Update the current selection marker first so other station names can step aside.
+      let currentScreen = null;
       if (sel != null && !isOverview) {
         const cur = interpolateChainage(points, sel);
         if (cur) {
           const label = currentMarkerEl.querySelector(".chainage-current-label");
+          const place = currentMarkerEl.querySelector(".chainage-current-place");
+          const station = dataset.isMandovi ? nearestMithiStation(sel) : null;
           if (label) label.textContent = formatStation(sel);
-          // Project the yellow pin onto the lookAt point (screen-center when
-          // the camera locks onto this chainage). Label stacks above the pin.
+          if (place) {
+            place.textContent = station ? String(station.name || "").toUpperCase() : "";
+            place.title = station?.fullName || "";
+            currentMarkerEl.title = station?.fullName || "";
+          }
           if (!camera) {
             currentMarkerEl.hidden = true;
           } else {
@@ -386,8 +329,8 @@ export function createChainageLayer(dataset) {
               const sx = (_v.x * 0.5 + 0.5) * w;
               const sy = (1 - (_v.y * 0.5 + 0.5)) * h;
               currentMarkerEl.hidden = false;
-              // Yellow target centered on the chainage lookAt (screen center).
               currentMarkerEl.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%)`;
+              currentScreen = { sx, sy };
             }
           }
         } else {
@@ -395,6 +338,37 @@ export function createChainageLayer(dataset) {
         }
       } else {
         currentMarkerEl.hidden = true;
+      }
+
+      // Named stations: chainage number with the place name underneath.
+      // Skip any label that would sit on the selected chainage or on another station.
+      const shownScreens = currentScreen ? [currentScreen] : [];
+      for (const item of destinationEls) {
+        const destPoint = interpolateChainage(points, item.dest.chainage_m);
+        const nearSelected = sel != null && Math.abs(item.dest.chainage_m - sel) <= 80;
+        if (!destPoint || nearSelected) {
+          item.el.hidden = true;
+          continue;
+        }
+        _v.set(destPoint.x, SURFACE_Y + 22, destPoint.z);
+        _v.project(camera);
+        if (_v.z > 1 || _v.z < -1) {
+          item.el.hidden = true;
+          continue;
+        }
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const sx = (_v.x * 0.5 + 0.5) * w;
+        const sy = (1 - (_v.y * 0.5 + 0.5)) * h;
+        const crowded = shownScreens.some((p) => Math.hypot(p.sx - sx, p.sy - sy) < 88);
+        if (crowded) {
+          item.el.hidden = true;
+          continue;
+        }
+        shownScreens.push({ sx, sy });
+        updateDomBanner(item.el, destPoint.x, SURFACE_Y + 22, destPoint.z, camera, undefined, {
+          scale: 1,
+        });
       }
     }
   }

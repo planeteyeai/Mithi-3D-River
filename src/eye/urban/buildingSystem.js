@@ -133,7 +133,7 @@ export async function createBuildingSystem(dataset, opts = {}) {
     useMidMaterial: true,
   });
 
-  const distantGroup = buildFarLodExtrusions(distantRecs, stations);
+  const distantGroup = await buildFarLodExtrusions(distantRecs, stations);
   const hlodGroup = buildCityHlod(distantRecs, stations);
 
   group.add(heroGroup);
@@ -171,12 +171,13 @@ export async function createBuildingSystem(dataset, opts = {}) {
   return group;
 }
 
-function buildFarLodExtrusions(list, stations) {
+async function buildFarLodExtrusions(list, stations) {
   const group = new THREE.Group();
   group.name = "buildingsFarLod";
   const tmp = new THREE.Color();
   const CHUNK = 2200;
   const geos = [];
+  let sliceAt = performance.now();
 
   for (let i = 0; i < list.length; i++) {
     const { building, metrics, classification } = list[i];
@@ -203,6 +204,11 @@ function buildFarLodExtrusions(list, stations) {
     tmp.copy(neighborhoodPaletteColor(classification.paletteSeed ?? building.id ?? i, metrics.centroidX, metrics.centroidZ));
     paintWallRoofGeo(geo, tmp);
     geos.push(geo);
+
+    if (performance.now() - sliceAt > 28) {
+      await new Promise((r) => setTimeout(r, 0));
+      sliceAt = performance.now();
+    }
 
     if (geos.length >= CHUNK) {
       const mesh = flushFarChunk(geos);

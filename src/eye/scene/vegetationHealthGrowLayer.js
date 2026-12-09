@@ -683,7 +683,7 @@ export async function createVegetationHealthGrowLayer(dataset, opts = {}) {
       mesh.setMatrixAt(i, dummy.matrix);
       box3.expandByPoint(dummy.position);
       color.copy(tintForHealth(p.healthId, p.healthColor, assetId));
-      color.offsetHSL((rng() - 0.5) * 0.02, 0.03, (rng() - 0.5) * 0.025);
+      color.offsetHSL((rng() - 0.5) * 0.05, (rng() - 0.5) * 0.08, (rng() - 0.5) * 0.09);
       mesh.setColorAt(i, color);
     }
     mesh.instanceMatrix.needsUpdate = true;
@@ -760,18 +760,13 @@ function healthToKind(id) {
   return "grass";
 }
 
-/** Bright foliage tint — healthy trees read as proper green, not dark silhouettes. */
-function tintForHealth(healthId, healthColor, assetId) {
+/** Natural foliage tint: stressed trees dry toward olive / straw — never orange or red. */
+function tintForHealth(healthId, _healthColor, assetId) {
   const natural = new THREE.Color(foliageHex(assetId));
-  // Lift lightness so instance multiply stays vivid under daylight.
-  natural.offsetHSL(0.02, 0.12, 0.1);
-  if (healthId === "poor" || healthId === "critical") {
-    return natural.lerp(new THREE.Color(healthColor || "#FF8C00"), 0.28);
-  }
-  if (healthId === "moderate") {
-    return natural.lerp(new THREE.Color("#9ccc4a"), 0.18);
-  }
-  return natural.lerp(new THREE.Color("#6ec050"), 0.2);
+  if (healthId === "critical") return natural.lerp(new THREE.Color("#8d8a4a"), 0.34);
+  if (healthId === "poor") return natural.lerp(new THREE.Color("#7f9444"), 0.26);
+  if (healthId === "moderate") return natural.lerp(new THREE.Color("#8fa84a"), 0.16);
+  return natural.lerp(new THREE.Color("#5f8f45"), 0.12);
 }
 
 /**

@@ -405,9 +405,12 @@ export function createTooltip(root) {
         return;
       }
       if (info.chainageHover) {
+        const full = info.stationFullName || "";
+        const short = info.stationName || "";
         el.innerHTML = `
           <h3>CHAINAGE</h3>
           <div class="kv"><span class="k">Station</span><span class="v">${info.label ?? "—"}</span></div>
+          ${full ? `<div class="kv"><span class="k">Name</span><span class="v">${full}</span></div>` : short ? `<div class="kv"><span class="k">Name</span><span class="v">${short}</span></div>` : ""}
           <div class="kv"><span class="k">Meters</span><span class="v depth">${info.meters != null ? Math.round(info.meters) + " m" : "—"}</span></div>
         `;
         return;

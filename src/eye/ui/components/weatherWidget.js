@@ -25,6 +25,23 @@ import { mountWeatherOverview } from "../../weather/WeatherOverview.js";
 import { streamBodCodAtPoint } from "../../data/streamsBodCod.js";
 import { state } from "../../state.js";
 
+/** Cursor spotlight for frosted glass controls. One listener for the whole page. */
+function bindGlassSpot() {
+  if (window.__glassSpotBound) return;
+  window.__glassSpotBound = true;
+  document.addEventListener(
+    "pointermove",
+    (e) => {
+      const node = e.target?.closest?.(".glass-surface");
+      if (!node) return;
+      const r = node.getBoundingClientRect();
+      node.style.setProperty("--mouse-x", `${e.clientX - r.left}px`);
+      node.style.setProperty("--mouse-y", `${e.clientY - r.top}px`);
+    },
+    { passive: true },
+  );
+}
+
 /**
  * Top-right LIVE WEATHER + always-on BOD/COD + chainage-live discharge.
  * Weather icon opens Open-Meteo past/future detail graphs.
@@ -37,33 +54,29 @@ export function mountWeatherWidget(root) {
     <button type="button" class="weather-icon" id="weather-icon-btn" title="Open live weather details" aria-label="Open live weather details">
       ${lucideHtml(CloudSun, { size: 18 })}
     </button>
-    <button type="button" class="weather-wq" id="weather-wq-open" aria-label="Live discharge, BOD, and COD at selected chainage" title="Open BOD–COD along the river">
-      <div class="weather-wq-row is-q">
-        <i data-short="Discharge">Discharge</i>
-        <b id="weather-discharge">—</b>
-        <em id="weather-discharge-unit">m³/s</em>
-      </div>
-      <div class="weather-wq-row is-bod">
-        <i data-short="BOD">BOD</i>
-        <b id="weather-bod">—</b>
-        <em>mg/L</em>
-      </div>
-      <div class="weather-wq-row is-cod">
-        <i data-short="COD">COD</i>
-        <b id="weather-cod">—</b>
-        <em>mg/L</em>
+    <button type="button" class="weather-wq glass-surface glass-panel-card" id="weather-wq-open" data-open-bod aria-label="Live discharge, BOD, and COD at selected chainage" title="Open BOD–COD along the river">
+      <div class="metrics-table">
+        <span class="metric-label">DISCHARGE</span>
+        <b class="metric-val" id="weather-discharge">—</b>
+        <em class="metric-unit" id="weather-discharge-unit">m³/s</em>
+        <span class="metric-label">BOD</span>
+        <b class="metric-val" id="weather-bod">—</b>
+        <em class="metric-unit">mg/L</em>
+        <span class="metric-label">COD</span>
+        <b class="metric-val" id="weather-cod">—</b>
+        <em class="metric-unit">mg/L</em>
       </div>
     </button>
-    <button type="button" class="weather-copy weather-copy-btn" id="weather-open-detail" title="Open live weather details">
-      <strong>LIVE WEATHER</strong>
+    <button type="button" class="weather-copy weather-copy-btn glass-surface glass-panel-card weather-card" id="weather-open-detail" title="Open live weather details">
+      <strong class="weather-title">LIVE WEATHER</strong>
       <b id="weather-temp" class="weather-temp">— °C</b>
-      <i id="weather-condition" class="weather-condition">Weather unavailable</i>
-      <small id="weather-wind">Wind —</small>
-      <small id="weather-location">Station —</small>
+      <i id="weather-condition" class="weather-sub">Weather unavailable</i>
+      <small id="weather-wind" class="weather-sub">Wind —</small>
+      <small id="weather-location" class="weather-sub">Station —</small>
     </button>
-    <div class="weather-time-block" aria-label="Local date and time">
-      <time class="weather-date" datetime="">—</time>
-      <time class="weather-time" datetime="">--:--</time>
+    <div class="weather-time-block glass-surface glass-panel-card datetime-card" aria-label="Local date and time">
+      <time class="weather-date date-text" datetime="">—</time>
+      <time class="weather-time time-text" datetime="">--:--</time>
     </div>
   `;
   root.appendChild(el);
@@ -270,9 +283,11 @@ export function mountWeatherWidget(root) {
       return;
     }
 
-    // River click: show the same BOD/COD as the inspect popup.
+    // River click only when no station is selected. A selected chainage
+    // (Station 5+270) must match the BOD–COD reach card for that station.
     if (
       lastClickWq &&
+      !Number.isFinite(state.selectedChainageMeters) &&
       applyExactWq(
         lastClickWq,
         Number.isFinite(lastClickWq.lat) && Number.isFinite(lastClickWq.lon)
@@ -284,33 +299,26 @@ export function mountWeatherWidget(root) {
     }
 
     const meters =
-      lastMeters != null
-        ? lastMeters
-        : Number.isFinite(state.selectedChainageMeters)
-          ? state.selectedChainageMeters
+      Number.isFinite(state.selectedChainageMeters)
+        ? state.selectedChainageMeters
+        : lastMeters != null
+          ? lastMeters
           : 0;
 
-    // Prefer exact click / station lat-lon, then chainage sample.
+    // One sample for the station. Lon/lat blending was a different number
+    // from the chainage the reach card uses.
     const chain = chainagePoints();
     const liveLoading = getMainBodCodStatus() === "loading";
+    const fromChain = sampleBodCodAtChainage(chain, meters);
     const fromLl =
-      Number.isFinite(lastPoint?.lat) && Number.isFinite(lastPoint?.lon)
+      !fromChain && Number.isFinite(lastPoint?.lat) && Number.isFinite(lastPoint?.lon)
         ? sampleBodCodAtLonLat(lastPoint.lon, lastPoint.lat)
         : null;
-    const fromChain = sampleBodCodAtChainage(chain, meters);
     const hit =
-      (fromLl?.source === "main-bod-cod" &&
-      (Number.isFinite(fromLl.bod) || Number.isFinite(fromLl.cod))
-        ? fromLl
-        : null) ||
-      (fromChain?.source === "main-bod-cod" &&
-      (Number.isFinite(fromChain.bod) || Number.isFinite(fromChain.cod))
-        ? fromChain
-        : null) ||
-      (fromLl && (Number.isFinite(fromLl.bod) || Number.isFinite(fromLl.cod)) ? fromLl : null) ||
       (fromChain && (Number.isFinite(fromChain.bod) || Number.isFinite(fromChain.cod))
         ? fromChain
-        : null);
+        : null) ||
+      (fromLl && (Number.isFinite(fromLl.bod) || Number.isFinite(fromLl.cod)) ? fromLl : null);
 
     if (hit) {
       const live = hit.source === "main-bod-cod";
@@ -526,7 +534,8 @@ export function mountWeatherWidget(root) {
   document.addEventListener("bod-cod-time-change", onBodCodTime);
 
   function onMainBodCodReady(e) {
-    // Live JalNetra main-bod-cod replaces local default pixels.
+    // Live JalNetra main-bod-cod replaces local default pixels and any click sample taken before it arrived.
+    lastClickWq = null;
     const live = e?.detail;
     if (live?.reaches?.length) {
       bodData = live;
@@ -633,21 +642,24 @@ export function mountWeatherWidget(root) {
   }
   el.querySelector("#weather-icon-btn")?.addEventListener("click", openDetail);
   el.querySelector("#weather-open-detail")?.addEventListener("click", openDetail);
-  el.querySelector("#weather-wq-open")?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    document.dispatchEvent(
-      new CustomEvent("open-bod-cod", {
-        detail: {
-          meters:
-            lastMeters != null
-              ? lastMeters
-              : Number.isFinite(state.selectedChainageMeters)
-                ? state.selectedChainageMeters
-                : 0,
-        },
-      }),
-    );
+  el.querySelectorAll("[data-open-bod]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      document.dispatchEvent(
+        new CustomEvent("open-bod-cod", {
+          detail: {
+            meters:
+              lastMeters != null
+                ? lastMeters
+                : Number.isFinite(state.selectedChainageMeters)
+                  ? state.selectedChainageMeters
+                  : 0,
+          },
+        }),
+      );
+    });
   });
+  bindGlassSpot();
 
   // Prefetch twin + live Q so numbers appear without waiting for Water Quality open
   void ensureBodData().then(() => renderBodCod());

@@ -13,7 +13,7 @@ import { rotateAboutCentre } from "../geo/kmlPlacement.js";
 import { overlayBoxToLocalBounds } from "../utils/floodGeometry.js";
 import { terrainHeightAt } from "./terrain.js";
 import { SURFACE_Y } from "./river.js";
-import { applyDrapeDepth } from "./drapeDepth.js";
+import { applyDrapeDepth, KML_COLOR_RENDER_ORDER } from "./drapeDepth.js";
 import { createPollutionGarbageLayer } from "./pollutionGarbageLayer.js";
 import mithiTssProxyKmlUrl from "../../data/Turbidity  TSS Proxy.kml?url";
 /** Bundled asset — Vite always serves this (public/data new files can 404 as HTML). */
@@ -402,18 +402,24 @@ const BUILTIN_LAYER_DEFS = {
     available: true,
     type: "groundOverlay",
     crs: "EPSG:4326",
-    kmlUrl: "/data/mithi/jalnetra-history/lithology1_21-10-2026__18-11-2026.kml",
-    kmlUrlFallbacks: ["/data/mithi/lithology.kml"],
-    overlay: "",
-    opacity: 0.88,
+    kmlUrl: "/data/mithi/lithology/doc.kml",
+    kmlUrlFallbacks: ["/data/mithi/lithology/mithi_lithology.kmz"],
+    overlay: "/data/mithi/lithology/files/overlay.png",
+    bounds: {
+      north: 19.09426087118359,
+      south: 19.03848197896383,
+      east: 72.88661777120646,
+      west: 72.82722078868055,
+    },
+    opacity: 0.92,
     gridSegments: 144,
     liftM: 1.8,
     flipU: false,
     flipV: true,
     renderType: "terrainDrapedTexture",
     legendTitle: "Spectral Lithology",
-    legendSubtitle: "lithology1_21-10-2026|18-11-2026",
-    source: "lithology1_21-10-2026|18-11-2026",
+    legendSubtitle: "Mithi Lithology.kmz",
+    source: "Mithi Lithology.kmz",
   },
   water_depth: {
     id: "water_depth",
@@ -654,6 +660,21 @@ const BUILTIN_LAYER_DEFS = {
   },
 };
 
+/** Color on the water and terrain, underneath bridges, trees and roads. */
+function placeKmlUnderOsm(mesh) {
+  mesh.renderOrder = KML_COLOR_RENDER_ORDER;
+  const mats = [].concat(mesh.material || []);
+  for (const mat of mats) {
+    if (!mat) continue;
+    mat.transparent = true;
+    if (Number(mat.opacity) < 0.96) mat.opacity = 0.96;
+    const keyed = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey() : "";
+    if (!String(keyed).includes("drape")) applyDrapeDepth(mat);
+    mat.depthTest = true;
+    mat.depthWrite = false;
+  }
+}
+
 const CLASS_COLOR = {
   Low: "#2ECC71",
   Moderate: "#F39C12",
@@ -844,8 +865,11 @@ export function createHydrologyLayer(dataset) {
       ) {
         // Geology / erosion: prefer live JalNetra; if still pending, keep loading
         // (do not hard-block with DATA UNAVAILABLE while Earth Engine runs).
-        if ((id === "geology" || id === "bank_erosion") && !live) {
-          const ep = id === "geology" ? "lithology" : "bank-erosion";
+        // Geology is the bundled Mithi Lithology.kmz — never wait on JalNetra.
+        if (id === "geology") {
+          /* fall through to bundled GroundOverlay */
+        } else if (id === "bank_erosion" && !live) {
+          const ep = "bank-erosion";
           const pending = !!(session.pending?.[ep]);
           if (pending || !err) {
             return {
@@ -1353,7 +1377,7 @@ export function createHydrologyLayer(dataset) {
         if (!onWater) applyDrapeDepth(mat);
         const mesh = new THREE.Mesh(merged, mat);
         mesh.name = `${id}_${bucket.label.replace(/\s+/g, "_")}`;
-        mesh.renderOrder = onWater ? 110 : 52;
+        placeKmlUnderOsm(mesh);
         mesh.frustumCulled = false;
         mesh.userData.hydrology = id;
         mesh.userData.class_label = bucket.label;
@@ -2922,7 +2946,7 @@ function buildBankErosionRibbon(stations, texture, bounds) {
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = "bankErosionRibbon";
-  mesh.renderOrder = 58;
+  placeKmlUnderOsm(mesh);
   mesh.frustumCulled = false;
   mesh.userData.riverPaste = true;
   mesh.userData.bankErosionRibbon = true;
@@ -3470,10 +3494,9 @@ async function buildDrapedGridMesh({
         toneMapped: false,
       });
   applyDrapeDepth(mat);
-  if (highContrast || animateBankErosion) mat.depthTest = false;
   const mesh = new THREE.Mesh(draped, mat);
   mesh.name = `hydrology_${id}`;
-  mesh.renderOrder = highContrast || animateBankErosion ? 48 : 18;
+  placeKmlUnderOsm(mesh);
   mesh.frustumCulled = !(highContrast || animateBankErosion);
   mesh.visible = false;
   mesh.userData.hydrology = id;
@@ -3553,15 +3576,10 @@ async function buildFlatGroundOverlayMesh({
         toneMapped: false,
         blending: THREE.NormalBlending,
       });
-  if (isBankErosion) {
-    mat.depthTest = false;
-    mat.depthWrite = false;
-  } else if (!isJalNetraFlat) {
-    applyDrapeDepth(mat);
-  }
+  if (!isBankErosion && !isJalNetraFlat) applyDrapeDepth(mat);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = `hydrology_${id}`;
-  mesh.renderOrder = isJalNetraFlat ? 58 : 48;
+  placeKmlUnderOsm(mesh);
   mesh.userData.animateBankErosion = isBankErosion;
   mesh.frustumCulled = false;
   mesh.visible = false;
@@ -4088,7 +4106,7 @@ function buildSalinityFlatMesh({ id, bounds, texture, opacity, lift }) {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = `hydrology_${id}_raster`;
-  mesh.renderOrder = 120;
+  placeKmlUnderOsm(mesh);
   mesh.frustumCulled = false;
   mesh.userData.hydrology = id;
   mesh.userData.flatGroundOverlay = true;

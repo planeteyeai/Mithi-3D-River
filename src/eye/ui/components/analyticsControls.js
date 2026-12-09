@@ -59,7 +59,7 @@ export function mountAnalyticsControls(root, dataset) {
   el.setAttribute("role", "toolbar");
   el.innerHTML = NAV_ITEMS.map(
     ({ icon, tip, name, type, tone, badge }) =>
-      `<button type="button" class="nav-button ${tone}" data-analytics="${type}" data-tip="${tip}" aria-label="${tip}" title="${tip}" aria-pressed="false">` +
+      `<button type="button" class="nav-button glass-surface glass-btn ${tone}" data-analytics="${type}" data-tip="${tip}" aria-label="${tip}" title="${tip}" aria-pressed="false">` +
       `<span class="nav-button-icon" aria-hidden="true">${lucideHtml(icon, { size: 20, strokeWidth: 1.75, className: "nav-icon-svg" })}</span>` +
       `<span class="nav-button-name">${name}</span>` +
       (badge

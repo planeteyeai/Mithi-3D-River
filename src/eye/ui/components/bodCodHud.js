@@ -5,6 +5,7 @@ import {
   DEFAULT_BOD_COD_VIEWER_ID,
   classShortLabel,
   formatMgL,
+  classFromBod,
   buildBodCodTimeline,
   sampleReachAt,
   sampleAllReachesAt,
@@ -15,6 +16,7 @@ import {
   formatTimelineScaleLabel,
   supportStyle,
 } from "../../services/bodCodService.js";
+import { sampleBodCodAtChainage } from "../../services/bodCodPixelService.js";
 
 /**
  * BOD–COD live twin HUD (JalNetra):
@@ -313,7 +315,18 @@ export function mountBodCodHud(root, hooks = {}) {
       cardEl.hidden = true;
       return;
     }
-    const cls = String(t.cls || "—").toUpperCase();
+    const meters = Number(state.selectedChainageMeters);
+    const km = Array.isArray(r.km) ? r.km.map(Number) : null;
+    const inReach =
+      Number.isFinite(meters) &&
+      km &&
+      meters / 1000 >= km[0] - 1e-6 &&
+      meters / 1000 <= km[1] + 1e-3;
+    const chain = window.__MM_DATASET__?.chainage || window.__MM_SCENE__?.dataset?.chainage || [];
+    const station = inReach ? sampleBodCodAtChainage(chain, meters) : null;
+    const bod = Number.isFinite(station?.bod) ? station.bod : t.p50;
+    const cod = Number.isFinite(station?.cod) ? station.cod : t.cod_p50;
+    const cls = String(classFromBod(bod, data?.bod_edges) || t.cls || "—").toUpperCase();
     const color = data?.class_colors?.[cls] || "#E8A13D";
     const alert = alertsForDate(data, t.date).find((a) => a.reach_id === r.id);
     cardEl.innerHTML = `
@@ -325,12 +338,12 @@ export function mountBodCodHud(root, hooks = {}) {
       <div class="bod-cod-metrics">
         <div class="bod-cod-metric">
           <span class="bod-cod-metric-lab">BOD</span>
-          <strong>${escapeHtml(formatMgL(t.p50))}</strong>
+          <strong>${escapeHtml(formatMgL(bod))}</strong>
           <em>${escapeHtml(formatMgL(t.p10))} – ${escapeHtml(formatMgL(t.p90))}</em>
         </div>
         <div class="bod-cod-metric">
           <span class="bod-cod-metric-lab">COD</span>
-          <strong>${escapeHtml(formatMgL(t.cod_p50))}</strong>
+          <strong>${escapeHtml(formatMgL(cod))}</strong>
           <em>${escapeHtml(formatMgL(t.cod_p10))} – ${escapeHtml(formatMgL(t.cod_p90))}</em>
         </div>
         <div class="bod-cod-metric is-class" style="--bod-class-color:${escapeAttr(color)}">
@@ -421,6 +434,7 @@ export function mountBodCodHud(root, hooks = {}) {
     if (idx === reachIndex) {
       const r = reaches()[idx];
       if (r) window.__MM_SCENE__?.focusBodCodReach?.(r.id, { preferMeters: m });
+      renderCard();
       bumpIdleAdvance();
       return;
     }

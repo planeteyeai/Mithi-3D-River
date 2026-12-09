@@ -96,8 +96,8 @@ export function createCameraSystem(canvas, dataset) {
 
   const controls = new OrbitControls(perspCamera, canvas);
   controls.enableDamping = true;
-  // Softer damping = smoother, less twitchy orbit (inspection-friendly)
-  controls.dampingFactor = 0.08;
+  // High factor so the view tracks the grab and stops with the button, instead of coasting.
+  controls.dampingFactor = 0.42;
   controls.maxPolarAngle = Math.PI * 0.495;
   controls.minDistance = 12;
   controls.maxDistance = diag * 3.2;
@@ -107,7 +107,6 @@ export function createCameraSystem(canvas, dataset) {
   controls.screenSpacePanning = true;
   // Slower mouse / wheel so users can study drainage & terrain without overshoot
   const ORBIT_SPEED = { rotate: 0.28, zoom: 0.48, pan: 0.38 };
-  const JOINING_ORBIT_SPEED = { rotate: 0.2, zoom: 0.38, pan: 0.28 };
   controls.rotateSpeed = ORBIT_SPEED.rotate;
   controls.zoomSpeed = ORBIT_SPEED.zoom;
   controls.panSpeed = ORBIT_SPEED.pan;
@@ -341,18 +340,29 @@ export function createCameraSystem(canvas, dataset) {
     },
     { passive: true },
   );
+  function releaseGrab() {
+    const flight = activeCamera.userData?.joiningStreamsFlight;
+    if (flight?.active) {
+      flight.active = false;
+      activeCamera.userData.joiningStreamsFlight = null;
+      controls.enabled = true;
+      state.cameraMode = "orbit";
+      state.playing = false;
+    }
+    takeManualControl();
+  }
+
   canvas.addEventListener(
     "pointerdown",
     (e) => {
-      // Cancel fly-to on drag (any button) so orbit/pan feel immediate;
-      // plain click still lets the zoom finish.
-      if (!localTransition && !orientTransition && !zoomTransition) return;
+      // A real grab cancels fly-to and Joining Streams flights immediately.
+      // A click that does not move still lets those finishes play out.
       if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
       const startX = e.clientX;
       const startY = e.clientY;
       const onMove = (ev) => {
         if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 3) {
-          takeManualControl();
+          releaseGrab();
           cleanup();
         }
       };
@@ -754,9 +764,7 @@ export function createCameraSystem(canvas, dataset) {
   function update(dt) {
     const camera = activeCamera;
 
-    // Precision orbit while inspecting Joining Streams drainages
-    const joining = !!state.joiningStreamsMode;
-    const spd = joining ? JOINING_ORBIT_SPEED : ORBIT_SPEED;
+    const spd = ORBIT_SPEED;
     controls.rotateSpeed = spd.rotate;
     controls.zoomSpeed = spd.zoom;
     controls.panSpeed = spd.pan;

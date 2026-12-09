@@ -1,5 +1,6 @@
 import { state } from "../../state.js";
 import { metersToStation } from "../../scene/chainageMarkers.js";
+import { nearestMithiStation } from "../../data/mithi/mithiLocations.js";
 
 /**
  * Top-center chainage step control: ←  0+710  →
@@ -137,6 +138,10 @@ export function mountChainageStepHud(root, dataset) {
     const idx = currentIndex();
     const label = metersToStation(state.selectedChainageMeters);
     stationEl.textContent = label;
+    const station = dataset?.isMandovi ? nearestMithiStation(state.selectedChainageMeters) : null;
+    stationEl.title = station?.fullName
+      ? `${station.fullName} · ${label}`
+      : label;
 
     prevBtn.disabled = idx <= 0;
     nextBtn.disabled = idx < 0 || idx >= points.length - 1;
@@ -156,7 +161,7 @@ export function mountChainageStepHud(root, dataset) {
     ".aqi-classes",
     ".bod-cod-classes",
   ];
-  const TOP_ROW_SELECTORS = [".analytics-controls", ".top-navigation", ...SUB_ROW_SELECTORS];
+  const TOP_ROW_SELECTORS = [".analytics-controls", ".top-navigation", ".weather-widget", ...SUB_ROW_SELECTORS];
   const GAP_PX = 10;
 
   function isVisible(node) {

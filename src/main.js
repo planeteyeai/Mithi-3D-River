@@ -23,6 +23,8 @@ import { buildDatasetFromKml, prepareRiverUpload } from "./eye/geo/datasetFromKm
 import { loadFabdemDtmWithTimeout } from "./eye/geo/dtm.js";
 import { loadMithiDepthRaster } from "./eye/geo/applyMithiRiverDepth.js";
 import { loadLiveWaterMask } from "./eye/geo/liveWaterMask.js";
+import { initLandingFilm } from "./eye/ui/landingFilm.js";
+import { state as eyeState } from "./eye/state.js";
 import { loadOsmWater } from "./eye/geo/osmWater.js";
 import { loadLulcClassGrid } from "./eye/geo/lulcRaster.js";
 import { ensureMainBodCodLive } from "./eye/services/mainBodCodService.js";
@@ -366,7 +368,7 @@ async function maybeDtm(dataset, session) {
       dataset.frame,
       dataset.corridor,
       () => {},
-      15000,
+      60000,
       { maxSampleDim: 512 }
     );
     if (localDtm) {
@@ -410,6 +412,36 @@ async function boot() {
   const canvas = document.getElementById("scene");
   const uiRoot = document.getElementById("ui-root");
   const loadingScene = createLoadingScene(document.getElementById("loading-scene"));
+  // Stop decoding the loading film once the loader is dismissed.
+  const loadingFilm = loading?.querySelector?.(".loading-film");
+  // Landing film: ticker, Replay / Skip, title card, and the "opening the digital twin" hold card.
+  const landing = initLandingFilm(loading);
+  // Warm the HTTP cache for the urban / vegetation data now, behind the film, so the
+  // buildings, roads, bridges and trees stage only parses instead of downloading.
+  // River depth / water-mask / land-cover rasters (memoised) — decoded now so the
+  // "River awakening" stage of the scene build doesn't wait on them.
+  for (const load of [loadLiveWaterMask, loadOsmWater, loadLulcClassGrid, loadMithiDepthRaster]) {
+    try { Promise.resolve(load()).catch(() => {}); } catch { /* ignore */ }
+  }
+  for (const u of [
+    "/data/mithi/osm_mithi_corridor.json",
+    "/data/mithi/osm_mithi_trees.json",
+    "/data/mithi/osm_mithi_aeroway.json",
+  ]) {
+    fetch(u).then((r) => r.arrayBuffer()).catch(() => {});
+  }
+  for (const u of [
+    "/data/hydrology/vegetation/vegetation_health_meta.json",
+    "/data/hydrology/vegetation/vegetation_health_overlay.png",
+  ]) {
+    fetch(u, { cache: "force-cache" }).then((r) => r.arrayBuffer()).catch(() => {});
+  }
+  if (loadingFilm && typeof MutationObserver !== "undefined") {
+    new MutationObserver(() => {
+      if (loading.classList.contains("hidden")) setTimeout(() => loadingFilm.pause(), 1000);
+      else loadingFilm.play?.().catch(() => {});
+    }).observe(loading, { attributes: true, attributeFilter: ["class"] });
+  }
   const pill = statusPill();
 
   let target = 0;
@@ -420,6 +452,7 @@ async function boot() {
     if (Math.abs(target - shown) < 0.08) shown = target;
     if (loadBar) loadBar.style.width = `${shown}%`;
     if (loadPercent) loadPercent.textContent = `${Math.round(shown)}%`;
+    landing.setProgress(shown, loadMsg?.textContent);
     if (shown !== target || !loading.classList.contains("hidden")) frame = requestAnimationFrame(paint);
     else frame = 0;
   }
@@ -527,6 +560,8 @@ async function boot() {
       });
 
     progress(0.15, `Reading ${session.riverName}…`);
+    // Keep the intro thread free. Terrain, OSM and the 3D scene start only as the film ends.
+    await landing.whenNearEnd();
     const dataset = await buildDatasetFromKml(prepared, progress);
     window.__RIVER_DATASET__ = dataset;
 
@@ -554,8 +589,13 @@ async function boot() {
       });
 
     progress(0.45, "Loading full 3D elevation topography…");
-    await maybeDtm(dataset, session);
+    const dtmPromise = maybeDtm(dataset, session);
+    if (typeof dataset.loadOsmLater === "function") {
+      dataset.loadOsmLater().catch(() => {});
+    }
+    await dtmPromise;
 
+    progress(0.6, "Preparing the 3D scene…");
     progress(0.85, "Constructing 3D river digital twin…");
 
     const tooltip = createTooltip(uiRoot);
@@ -563,17 +603,28 @@ async function boot() {
     let sceneReady = false;
     const app = await createWorld(canvas, dataset, tooltip, {
       onCoreReady() {
+        // Core scene is built — keep the loading film up until buildings, bridges and the
+        // full vegetation are placed (awaited below), so the user never sees them pop in.
         if (sceneReady) return;
         sceneReady = true;
-        progress(1, "Ready");
-        loading.classList.add("hidden");
-        loadingScene.setVisible(false);
+        progress(0.9, "Loading buildings, bridges & vegetation…");
       },
     });
-    if (!sceneReady) {
+    {
+      // Creep the bar while the urban / vegetation layers load; hard cap so it can never hang.
+      let creep = 0.9;
+      const creeper = setInterval(() => {
+        creep = Math.min(0.99, creep + (0.99 - creep) * 0.06);
+        progress(creep, "Loading buildings, bridges & vegetation…");
+      }, 400);
+      const cap = new Promise((resolve) => setTimeout(resolve, 60000));
+      try {
+        await Promise.race([Promise.resolve(app.whenUrbanReady || app.whenReady).catch(() => {}), cap]);
+      } finally {
+        clearInterval(creeper);
+      }
       progress(1, "Ready");
-      loading.classList.add("hidden");
-      loadingScene.setVisible(false);
+      landing.markLoaded();
     }
 
     mountUI(uiRoot, {
@@ -614,6 +665,48 @@ async function boot() {
     }
     requestAnimationFrame(loop);
     saveSession(session);
+
+    // Film over + everything loaded -> land in the project: whole-river 2D map, then glide down to the
+    // middle chainage in the river-level chainage view (same pose as picking a chainage).
+    await landing.whenReadyToEnter();
+    loading.classList.add("hidden");
+    loadingScene.setVisible(false);
+    setTimeout(() => landing.dispose(), 400);
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    try {
+      document.getElementById("nav-2d")?.click();
+      // Let the 2D transition finish (camera stops moving) — otherwise it overrides the fly-in below.
+      const camKey = () => {
+        const c = window.__MM_SCENE__?.getCamera?.();
+        return c ? `${c.position.x}|${c.position.y}|${c.position.z}|${c.zoom}` : "";
+      };
+      let still = 0;
+      let last = camKey();
+      for (let i = 0; i < 80 && still < 5; i++) {
+        await pause(150);
+        const now = camKey();
+        still = now === last ? still + 1 : 0;
+        last = now;
+      }
+    } catch (err) {
+      console.warn("[landing] 2D positioning skipped", err?.message || err);
+    }
+    try {
+      const chain = dataset.chainage || [];
+      const mid = chain.length ? (chain[0].meters + chain[chain.length - 1].meters) / 2 : 0;
+      // The 2D transition can still be finishing and would override the fly-in (it re-selects 0+000),
+      // so retry until the camera really is in the perspective chainage view at the middle chainage.
+      for (let attempt = 0; attempt < 20; attempt++) {
+        window.__MM_SCENE__?.goToChainageView?.(mid, { dur: 3.4 });
+        await pause(attempt === 0 ? 1200 : 900);
+        const c = window.__MM_SCENE__?.getCamera?.();
+        const sel = Number(eyeState.selectedChainageMeters);
+        if (c && !c.isOrthographicCamera && Number.isFinite(sel) && Math.abs(sel - mid) < 150) break;
+      }
+      console.info("[landing] fly-in done", Math.round(mid), eyeState.selectedChainageMeters);
+    } catch (err) {
+      console.warn("[landing] chainage fly-in skipped", err?.message || err);
+    }
   } catch (err) {
     console.error(err);
     if (loadMsg) loadMsg.textContent = err?.message || String(err);

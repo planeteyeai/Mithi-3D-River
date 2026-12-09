@@ -36,20 +36,20 @@ export const TREE_MANIFEST = [
   { id: "canopy_clump", url: treeAssetUrl("broadleaf.glb"), nativeW: 9, nativeD: 9, nativeH: 5.5, tags: ["canopy", "clump", "forest"] },
 ];
 
-/** Fresh canopy greens — readable at city scale (not near-black mangroves). */
+/** Natural, slightly muted canopy greens (realistic, still readable at city scale). */
 const FOLIAGE_HEX = {
-  grass: "#7db85a",
-  coastal_shrub: "#6fb04e",
-  canopy_clump: "#5cb044",
-  conifer: "#4f9a48",
-  palm: "#62b04a",
-  coconut: "#5eac48",
-  birch: "#7ec85a",
-  broadleaf: "#5eb048",
-  neem: "#5cb044",
-  banyan: "#52a440",
-  avicennia: "#4aa048",
-  rhizophora: "#46a04a",
+  grass: "#86a65a",
+  coastal_shrub: "#668a46",
+  canopy_clump: "#4d7a3a",
+  conifer: "#3f6a3a",
+  palm: "#587f3c",
+  coconut: "#5a8640",
+  birch: "#7a9f52",
+  broadleaf: "#4a7838",
+  neem: "#4e7d3b",
+  banyan: "#3f6c34",
+  avicennia: "#46703c",
+  rhizophora: "#3e6838",
 };
 
 const FOLIAGE_DARK = {
