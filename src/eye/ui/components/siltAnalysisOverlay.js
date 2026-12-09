@@ -114,7 +114,7 @@ export function mountSiltAnalysisOverlay(root, dataset) {
       const values = [
       ["Selected period", period ? `${period.label} ${period.year}` : "—", "Selected month"],
       ["Selected area", Number.isFinite(areaM2) ? `${fmt(areaM2,0)} m² (${fmt(areaHa,2)} ha)` : "—", "Four-point polygon"],
-      ["Class coverage", Number.isFinite(result?.silt?.coveragePct) ? `${fmt(result.silt.coveragePct)}%` : "—", result?.validCells > 0 ? `${fmt(result.validCells,0)} classified cells` : "No classified cells"],
+      ["Class coverage", Number.isFinite(result?.silt?.coveragePct) ? `${fmt(result.silt.coveragePct)}%` : "—", result?.validCells > 0 ? `${fmt(result.validCells,0)} classified cells${result.estimatedCells ? ` · ${fmt(result.estimatedCells,0)} estimated from nearest data` : ""}` : "No classified cells"],
       ["Volume surface", result?.volumeIndex?.status === "DERIVED" ? `${fmt(result.volumeIndex.mean)} m³` : series?.find((row) => row.id === selectedPeriod)?.volumeAvailable ? `${fmt(series.find((row) => row.id === selectedPeriod).volumeIndex)} m³` : estVolumeFor(selectedPeriod), Number.isFinite(volTotal) ? `Total ${fmt(volTotal,0)} m³ (${fmt(volMcft,3)} Mcft)` : "Relative index scale (assumed 1 m layer)"],
     ];
     panel.querySelector("#silt-kpis").innerHTML = values.map(([label,value,note]) => `<div class="silt-kpi"><span>${label}</span><strong>${escape(value)}</strong><small>${escape(note)}</small></div>`).join("");

@@ -85,6 +85,8 @@ const VOLUME_RAMP = { x: 20, top: 27, bottom: 184, width: 271, height: 206 };
 const VOLUME_RAMP_MAX_D2 = 48 * 48 * 3;
 /** Nearest-observation search radius around each clicked point. */
 const NEAREST_SEARCH_M = 60;
+/** Where the polygon has no classified raster, approximate from the nearest classified cells within this distance. */
+const ESTIMATE_SEARCH_M = 700;
 const MAX_HOTSPOTS = 6;
 
 const bitmapCache = new Map();
@@ -413,12 +415,13 @@ export async function analyzeSiltPolygon(points, opts = {}) {
   })();
   const marginPx = Math.ceil(NEAREST_SEARCH_M / Math.min(cellLocal.dxM, cellLocal.dyM)) + 1;
 
+  const cropMarginPx = Math.ceil(ESTIMATE_SEARCH_M / Math.min(cellLocal.dxM, cellLocal.dyM)) + 1;
   const pxs = ringLL.map((p) => lonToPx(p.lon));
   const pys = ringLL.map((p) => latToPy(p.lat));
-  const x0 = Math.max(0, Math.floor(Math.min(...pxs)) - marginPx);
-  const x1 = Math.min(W, Math.ceil(Math.max(...pxs)) + marginPx);
-  const y0 = Math.max(0, Math.floor(Math.min(...pys)) - marginPx);
-  const y1 = Math.min(H, Math.ceil(Math.max(...pys)) + marginPx);
+  const x0 = Math.max(0, Math.floor(Math.min(...pxs)) - cropMarginPx);
+  const x1 = Math.min(W, Math.ceil(Math.max(...pxs)) + cropMarginPx);
+  const y0 = Math.max(0, Math.floor(Math.min(...pys)) - cropMarginPx);
+  const y1 = Math.min(H, Math.ceil(Math.max(...pys)) + cropMarginPx);
 
   const raster = {
     width: W,
@@ -537,6 +540,40 @@ export async function analyzeSiltPolygon(points, opts = {}) {
     }
   }
 
+  // Approximate silt where the raster has no classified cell for this area (it only covers part of the
+  // river): copy the class of the nearest classified cell, on water only. Flagged as estimated.
+  let estimatedCells = 0;
+  if (validCells < insideCells * 0.5) {
+    const waterAt = opts.dataset?.liveWaterMask?.isWaterAtLocal;
+    const rMax = cropMarginPx;
+    for (let iy = 0; iy < ch; iy++) {
+      for (let ix = 0; ix < cw; ix++) {
+        const k = iy * cw + ix;
+        if (!inside[k] || clsIdx[k] >= 0) continue;
+        if (waterAt) { const q = localAt(ix, iy); if (!waterAt(q.x, q.z)) continue; }
+        let best = -1, bestD = Infinity;
+        for (let r = 1; r <= rMax && best < 0; r++) {
+          for (let yy = Math.max(0, iy - r); yy <= Math.min(ch - 1, iy + r); yy++) {
+            const edgeRow = yy === iy - r || yy === iy + r;
+            for (let xx = Math.max(0, ix - r); xx <= Math.min(cw - 1, ix + r); xx += edgeRow ? 1 : 2 * r) {
+              const kk = yy * cw + xx;
+              if (clsIdx[kk] < 0) continue;
+              const d = (xx - ix) ** 2 + (yy - iy) ** 2;
+              if (d < bestD) { bestD = d; best = kk; }
+            }
+          }
+        }
+        if (best < 0) continue;
+        const c = clsIdx[best];
+        clsIdx[k] = c;
+        clip[k * 4 + 3] = 200 + c * 10;
+        classCells[c]++;
+        validCells++;
+        estimatedCells++;
+      }
+    }
+  }
+
   const cellA = cellLocal.areaM2;
   const coveredM2 = Math.min(geom.areaM2, validCells * cellA);
   const siltAreaM2 = coveredM2;
@@ -629,6 +666,7 @@ export async function analyzeSiltPolygon(points, opts = {}) {
     outsideExtent: insideCells === 0,
     insideCells,
     validCells,
+    estimatedCells,
     coverage: {
       coveredM2,
       uncoveredM2: Math.max(0, geom.areaM2 - coveredM2),
