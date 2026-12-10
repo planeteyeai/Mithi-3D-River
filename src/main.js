@@ -29,6 +29,7 @@ import { loadOsmWater } from "./eye/geo/osmWater.js";
 import { loadLulcClassGrid } from "./eye/geo/lulcRaster.js";
 import { ensureMainBodCodLive } from "./eye/services/mainBodCodService.js";
 import { ensureBodCodPixels } from "./eye/services/bodCodPixelService.js";
+import { isLowMemoryDevice } from "./eye/perf/quality.js";
 
 const DB_NAME = "planet-eye-mithi";
 const STORE = "session";
@@ -361,6 +362,9 @@ async function dtmFromBody(dataset, body) {
 }
 
 async function maybeDtm(dataset, session) {
+  const lowMemory = isLowMemoryDevice();
+  const dtmTimeoutMs = lowMemory ? 18_000 : 60_000;
+  const maxSampleDim = lowMemory ? 224 : 512;
   // First load prebundled high-res Mithi FABDEM DTM with full 3D topography
   try {
     const localDtm = await loadFabdemDtmWithTimeout(
@@ -368,8 +372,8 @@ async function maybeDtm(dataset, session) {
       dataset.frame,
       dataset.corridor,
       () => {},
-      60000,
-      { maxSampleDim: 512 }
+      dtmTimeoutMs,
+      { maxSampleDim }
     );
     if (localDtm) {
       dataset.dtm = localDtm;
@@ -428,7 +432,7 @@ async function boot() {
     "/data/mithi/osm_mithi_trees.json",
     "/data/mithi/osm_mithi_aeroway.json",
   ]) {
-    fetch(u).then((r) => r.arrayBuffer()).catch(() => {});
+    fetch(u, { cache: "force-cache" }).catch(() => {});
   }
   for (const u of [
     "/data/hydrology/vegetation/vegetation_health_meta.json",
@@ -565,6 +569,9 @@ async function boot() {
     console.info(`[perf] film gate passed (abs ${Math.round(performance.now())})`);
     const dataset = await buildDatasetFromKml(prepared, progress);
     console.info(`[perf] dataset built (abs ${Math.round(performance.now())})`);
+    // Phones and memory-constrained laptops use the lighter terrain mesh and
+    // urban/tree caps from the start instead of freezing during full-detail setup.
+    if (isLowMemoryDevice()) dataset.lite = true;
     window.__RIVER_DATASET__ = dataset;
 
     // Default BOD/COD pixels open immediately; live main-bod-cod runs in background
@@ -587,6 +594,11 @@ async function boot() {
         }
       })
       .catch((err) => {
+        document.dispatchEvent(
+          new CustomEvent("main-bod-cod-status", {
+            detail: { status: "error", error: err?.message || String(err), liveUnavailable: true },
+          }),
+        );
         console.warn("[boot] main-bod-cod", err?.message || err);
       });
 
@@ -606,19 +618,10 @@ async function boot() {
     const tooltip = createTooltip(uiRoot);
     mountCinematicOverlays(uiRoot, dataset);
     let sceneReady = false;
-    // OSM buildings / trees start building only after we have landed in the twin (see end of boot).
-    let openUrbanGate = () => {};
-    const urbanGate = new Promise((r) => { openUrbanGate = r; });
-    window.__openUrbanGate = () => openUrbanGate();
-    setTimeout(() => openUrbanGate(), 90000); // safety: never leave the OSM layers unloaded
     const app = await createWorld(canvas, dataset, tooltip, {
-      urbanGate,
       onCoreReady() {
-        // Core scene is built — keep the loading film up until buildings, bridges and the
-        // full vegetation are placed (awaited below), so the user never sees them pop in.
         if (sceneReady) return;
         sceneReady = true;
-        progress(0.9, "Loading buildings, bridges & vegetation…");
       },
     });
     // The river digital twin (terrain, river, bathymetry, silt, chainage …) is ready — land in it now.
@@ -708,9 +711,7 @@ async function boot() {
     } catch (err) {
       console.warn("[landing] chainage fly-in skipped", err?.message || err);
     }
-    openUrbanGate();
   } catch (err) {
-    try { window.__openUrbanGate?.(); } catch { /* ignore */ }
     console.error(err);
     if (loadMsg) loadMsg.textContent = err?.message || String(err);
     target = 100;

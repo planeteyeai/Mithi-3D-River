@@ -72,18 +72,18 @@ export async function fetchBodCodViewerData(viewerId) {
 
   const publishLive = (live) => {
     if (!live?.reaches?.length) return null;
+    const isStale = live.stale === true || live._source === "history";
     memoryCache = {
       ...live,
       _riverKey: key || "mithi",
-      _viewerId: "main-bod-cod",
-      _source: "main-bod-cod",
-      source: "main-bod-cod",
+      _viewerId: isStale ? "main-bod-cod-history-stale" : "main-bod-cod",
+      _source: isStale ? "history-stale" : "main-bod-cod",
+      source: isStale ? "main-bod-cod-history-stale" : "main-bod-cod",
     };
     return memoryCache;
   };
 
-  // Today's JalNetra main-bod-cod (same-day DB or the in-flight live POST) always wins
-  // over the bundled pixel KML. The pollution BOD–COD button must show that series.
+  // The in-flight JalNetra request wins; history remains explicitly marked stale.
   const already = publishLive(getMainBodCodCache());
   if (already) return already;
 

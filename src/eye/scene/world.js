@@ -112,7 +112,7 @@ import { hydraulicCalibrationService } from "../services/hydrology/hydraulicCali
 import { historicalHydrologyService } from "../services/hydrology/historicalHydrologyService.js";
 import { verticalDatumPipeline } from "../services/hydrology/verticalDatumPipeline.js";
 
-export async function createWorld(canvas, dataset, tooltip, { onCoreReady, urbanGate } = {}) {
+export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}) {
   const __t0 = performance.now();
   const __mark = (n) => console.info(`[perf] ${n} +${Math.round(performance.now() - __t0)}ms (abs ${Math.round(performance.now())})`);
   const quality = createQualityProfile();
@@ -1215,13 +1215,13 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady, urban
     );
   }
 
-  // The OSM buildings / roads / trees build is heavy and blocks the page — hold it until the caller
-  // says the river twin has been landed in (urbanGate), so the loader finishes without waiting for it.
-  const urbanDone = Promise.resolve(urbanGate).then(() => new Promise((resolve) => {
+  // Start local OSM parsing immediately after the core scene reaches first paint.
+  // The landing animation must not gate buildings, roads or vegetation.
+  const urbanDone = new Promise((resolve) => {
     requestAnimationFrame(() => {
-      setTimeout(() => loadUrbanLayers().finally(resolve), 50);
+      setTimeout(() => loadUrbanLayers().finally(resolve), 16);
     });
-  }));
+  });
 
   const fishingDone = createFishingSystem(dataset, canvas, getCamera, uiRoot, {
     waterEffects: waterFx,

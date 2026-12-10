@@ -676,20 +676,21 @@ export async function buildDatasetFromKml(prepared, onProgress) {
         osmLoadPromise = (async () => {
       if (isMandovi) {
         try {
-          const res = await fetch("/data/mithi/osm_mithi_corridor.json");
+          const res = await fetch("/data/mithi/osm_mithi_corridor.json", { cache: "force-cache" });
           if (res.ok) {
             const data = await res.json();
             const treesPromise = loadMandoviBundledTrees(frame);
-            const aeroPromise = fetch("/data/mithi/osm_mithi_aeroway.json")
+            const aeroPromise = fetch("/data/mithi/osm_mithi_aeroway.json", { cache: "force-cache" })
               .then((aeroRes) => (aeroRes.ok ? aeroRes.json() : null))
               .catch(() => null);
             let sliceAt = performance.now();
+            const sliceBudgetMs = Number(navigator.hardwareConcurrency) <= 4 ? 8 : 14;
             
             // 1. Process verified OSM buildings & houses
             const buildings = [];
             const buildingIds = new Set();
             for (const b of data.buildings || []) {
-              if (performance.now() - sliceAt >= 28) {
+              if (performance.now() - sliceAt >= sliceBudgetMs) {
                 await new Promise((r) => setTimeout(r, 0));
                 sliceAt = performance.now();
               }
@@ -724,7 +725,7 @@ export async function buildDatasetFromKml(prepared, onProgress) {
             const roads = [];
             const roadIds = new Set();
             for (const r of data.roads || []) {
-              if (performance.now() - sliceAt >= 28) {
+              if (performance.now() - sliceAt >= sliceBudgetMs) {
                 await new Promise((r) => setTimeout(r, 0));
                 sliceAt = performance.now();
               }
@@ -768,7 +769,7 @@ export async function buildDatasetFromKml(prepared, onProgress) {
             const green = [];
             const greenIds = new Set();
             for (const lu of data.landuse || []) {
-              if (performance.now() - sliceAt >= 28) {
+              if (performance.now() - sliceAt >= sliceBudgetMs) {
                 await new Promise((r) => setTimeout(r, 0));
                 sliceAt = performance.now();
               }
@@ -814,8 +815,7 @@ export async function buildDatasetFromKml(prepared, onProgress) {
               });
             }
 
-            // 5. Bundled OSM trees (offline). Do NOT await live Overpass here —
-            // that blocked vegetation for minutes and left the layer empty.
+            // 5. Bundled OSM trees (offline) are added after the initial urban pass.
             const trees = await treesPromise;
 
             // 6. CSIA / Santa Cruz aeroway (runways, taxiways, aprons + hangars).

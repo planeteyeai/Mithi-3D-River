@@ -48,19 +48,10 @@ export function getMainBodCodCache() {
   return cache;
 }
 
-function isSameDayStamp(isoOrDate) {
-  if (!isoOrDate) return false;
-  const d = String(isoOrDate).slice(0, 10);
-  const local = new Date();
-  const todayLocal = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, "0")}-${String(local.getDate()).padStart(2, "0")}`;
-  const todayUtc = new Date().toISOString().slice(0, 10);
-  return d === todayLocal || d === todayUtc;
-}
-
 /**
  * Kick off (or await) main-bod-cod for this browser session.
- * Same calendar day: reuse Postgres (no repeat JalNetra POST).
- * First load of the day: live POST → store in DB.
+ * Always attempt the JalNetra POST first. History is only an explicitly
+ * identified fallback when the upstream is unavailable.
  */
 export function ensureMainBodCodLive(opts = {}) {
   if (cache && !opts.force) return Promise.resolve(cache);
@@ -68,41 +59,14 @@ export function ensureMainBodCodLive(opts = {}) {
   status = "loading";
   document.dispatchEvent(new CustomEvent("main-bod-cod-status", { detail: { status } }));
   loadPromise = (async () => {
-    // Same-day DB hit → skip live entirely.
-    if (!opts.force) {
-      try {
-        const cached = await getLatestComponentHistory("main-bod-cod");
-        if (
-          cached?.payload &&
-          (isSameDayStamp(cached.dataDate) || isSameDayStamp(cached.fetchedAt))
-        ) {
-          const normalized = normalizeMainBodCod(cached.payload, opts.chainage);
-          normalized.source = "main-bod-cod-history";
-          normalized._source = "history-same-day";
-          cache = normalized;
-          status = "ready";
-          document.dispatchEvent(
-            new CustomEvent("main-bod-cod-ready", { detail: normalized }),
-          );
-          document.dispatchEvent(
-            new CustomEvent("main-bod-cod-status", {
-              detail: { status, summary: normalized.summary, fromCache: true, sameDay: true },
-            }),
-          );
-          console.info("[main-bod-cod] same-day DB reuse", {
-            dataDate: cached.dataDate,
-            points: normalized.series?.length || 0,
-          });
-          return normalized;
-        }
-      } catch (cacheErr) {
-        console.warn("[main-bod-cod] same-day lookup skipped:", cacheErr.message);
-      }
-    }
-
     try {
       const raw = await postMainBodCod(opts);
       const normalized = normalizeMainBodCod(raw, opts.chainage);
+      const observedDates = normalized.series
+        .map((row) => String(row.date || "").slice(0, 10))
+        .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day))
+        .sort();
+      normalized.observationDate = observedDates.at(-1) || raw?.observation_date || raw?.acquisition_date || raw?.date || null;
       cache = normalized;
       status = "ready";
       try {
@@ -124,7 +88,11 @@ export function ensureMainBodCodLive(opts = {}) {
         points: normalized.series?.length || 0,
         streams: normalized.streams?.length || 0,
         source: normalized.source,
+        observationDate: normalized.observationDate,
       });
+      if (normalized.series?.length) {
+        document.dispatchEvent(new CustomEvent("main-bod-cod-export", { detail: normalized }));
+      }
       return normalized;
     } catch (err) {
       // Live failed → newest Postgres snapshot for pollution BOD/COD
@@ -132,8 +100,11 @@ export function ensureMainBodCodLive(opts = {}) {
         const cached = await getLatestComponentHistory("main-bod-cod");
         if (cached?.payload) {
           const normalized = normalizeMainBodCod(cached.payload, opts.chainage);
-          normalized.source = "main-bod-cod-history";
+          normalized.source = "main-bod-cod-history-stale";
           normalized._source = "history";
+          normalized.dataDate = cached.dataDate || null;
+          normalized.fetchedAt = cached.fetchedAt || normalized.fetchedAt;
+          normalized.stale = true;
           cache = normalized;
           status = "ready";
           document.dispatchEvent(
@@ -141,7 +112,7 @@ export function ensureMainBodCodLive(opts = {}) {
           );
           document.dispatchEvent(
             new CustomEvent("main-bod-cod-status", {
-              detail: { status, summary: normalized.summary, fromCache: true },
+              detail: { status, summary: normalized.summary, fromCache: true, stale: true, dataDate: normalized.dataDate },
             }),
           );
           console.info("[main-bod-cod] using DB fallback", {
@@ -156,7 +127,7 @@ export function ensureMainBodCodLive(opts = {}) {
       status = "error";
       document.dispatchEvent(
         new CustomEvent("main-bod-cod-status", {
-          detail: { status, error: err?.message || String(err) },
+          detail: { status, error: err?.message || String(err), liveUnavailable: true },
         }),
       );
       console.warn("[main-bod-cod] failed", err?.message || err);

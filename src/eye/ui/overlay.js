@@ -152,8 +152,10 @@ export function createTooltip(root) {
             val += ` · ${Number(info.lat).toFixed(6)}, ${Number(info.lon).toFixed(6)}`;
           }
         } else if (info.depthZoneHover) {
-          what = "DEPTH ZONE";
-          val = info.depthClass ? info.depthClass + " m" : "—";
+          what = "RIVER DEPTH";
+          val = info.depthMid != null && Number.isFinite(Number(info.depthMid))
+            ? `${Number(info.depthMid).toFixed(3)} m`
+            : "—";
         } else if (info.compact || info.depth != null) {
           what = "DEPTH";
           if (info.compact) what = "RIVER";
@@ -531,7 +533,7 @@ export function createTooltip(root) {
         el.innerHTML = `
           <h3>💎 BATHYMETRY</h3>
           <div class="kv"><span class="k">Water depth</span><span class="v depth">${info.depthMid != null ? Number(info.depthMid).toFixed(2) + " m" : "—"}</span></div>
-          <div class="kv"><span class="k">Depth class</span><span class="v">${info.depthClass ?? "—"} m</span></div>
+          <div class="kv"><span class="k">Depth value</span><span class="v">${info.depthMid != null && Number.isFinite(Number(info.depthMid)) ? Number(info.depthMid).toFixed(3) + " m" : "—"}</span></div>
           <div class="kv"><span class="k">Elevation</span><span class="v">${info.elevation != null ? Number(info.elevation).toFixed(1) + " m" : "—"}</span></div>
           ${info.lat != null ? `<div class="kv"><span class="k">Latitude</span><span class="v">${Number(info.lat).toFixed(6)}° N</span></div>` : ""}
           ${info.lon != null ? `<div class="kv"><span class="k">Longitude</span><span class="v">${Number(info.lon).toFixed(6)}° E</span></div>` : ""}

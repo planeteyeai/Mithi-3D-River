@@ -331,15 +331,19 @@ export function mountWeatherWidget(root) {
             ? "Default main-bod-cod pixels · live Landsat still loading…"
             : "Survey grid while live BOD/COD loads from JalNetra…"
           : hit.source === "default-kml"
-            ? "Default main-bod-cod pixel KML"
+            ? "Reference BOD/COD from bundled KML · source date not recorded; not confirmed current"
             : "BOD/COD survey grid (fallback)";
       if (bodEl) {
         bodEl.textContent = formatMetricNumber(hit.bod, 1);
-        bodEl.title = tip;
+        bodEl.title = live && getMainBodCodCache()?.observationDate
+          ? `${tip} · Observation ${getMainBodCodCache().observationDate}`
+          : tip;
       }
       if (codEl) {
         codEl.textContent = formatMetricNumber(hit.cod, 1);
-        codEl.title = tip;
+        codEl.title = live && getMainBodCodCache()?.observationDate
+          ? `${tip} · Observation ${getMainBodCodCache().observationDate}`
+          : tip;
       }
       return;
     }
@@ -544,7 +548,12 @@ export function mountWeatherWidget(root) {
     }
     renderBodCod();
   }
-  function onMainBodCodStatus() {
+  function onMainBodCodStatus(e) {
+    if (e?.detail?.status === "error" && e.detail.liveUnavailable) {
+      const unavailable = "Live BOD/COD unavailable · bundled reference values shown";
+      if (bodEl) bodEl.title = unavailable;
+      if (codEl) codEl.title = unavailable;
+    }
     renderBodCod();
   }
   document.addEventListener("main-bod-cod-ready", onMainBodCodReady);

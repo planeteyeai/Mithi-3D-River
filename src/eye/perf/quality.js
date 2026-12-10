@@ -18,7 +18,7 @@ function isLikelySharedOrRemote() {
 export function isLowMemoryDevice() {
   const memoryGb = Number(navigator.deviceMemory || 0);
   const cores = Number(navigator.hardwareConcurrency || 0);
-  const narrowTouchDevice = navigator.maxTouchPoints > 0 && window.innerWidth < 900;
+  const narrowTouchDevice = navigator.maxTouchPoints > 0 && window.innerWidth < 1100;
   return (memoryGb > 0 && memoryGb <= 4) || (cores > 0 && cores <= 4) || narrowTouchDevice;
 }
 
