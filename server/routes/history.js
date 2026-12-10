@@ -73,6 +73,7 @@ historyRouter.get("/:component/latest", async (req, res) => {
   try {
     const row = await getLatest(req.params.component);
     if (!row) return res.status(404).json({ ok: false, error: "no_history" });
+    res.set("Cache-Control", "private, max-age=30, stale-while-revalidate=300");
     res.json({
       ok: true,
       fromCache: true,

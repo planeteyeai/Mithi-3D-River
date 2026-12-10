@@ -11,11 +11,11 @@
   "waterOverlay": "/data/mithi/mithi_river_water_overlay.png",
   "waterKml": "/data/mithi/mithi_river_water.kml",
   "source": {
-    "depth": "WATER DEPTH MITHI.kml (Water Depth - 2026-12-07)",
+    "depth": "mula_mutha_river_depth_styled_full.kml",
     "water": "LIVE WATER MITTHI.kml (Live Water - 2026-12-07)"
   },
-  "minDepth": 0.2,
-  "maxDepth": 5.5,
+  "minDepth": 1.5,
+  "maxDepth": 2.0,
   "unit": "m",
   "palette": "blue_shades",
   "productDepthRange": [

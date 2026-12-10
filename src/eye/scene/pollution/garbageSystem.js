@@ -14,6 +14,7 @@ import { resolveGarbageLOD } from "./garbageLOD.js";
 import { computeGarbageCameraPose } from "./garbageCamera.js";
 import { buildPollutionSides } from "./pollutionSides.js";
 import { renderedTerrainHeightAt } from "../terrain.js";
+import { lonLatToLocal } from "../../geo/geoReference.js";
 
 /**
  * Rest sites on the terrain that is actually drawn: where the rendered ground
@@ -71,7 +72,7 @@ export function createGarbageSystem({ stations = [] } = {}) {
   let loading = null;
   let selectedId = null;
   let time = 0;
-  let labelsEnabled = false;
+  let labelsEnabled = true;
 
   /** Live positions for bobbing / tethered drift */
   const positions = new Map();
@@ -359,6 +360,10 @@ export function createGarbageSystem({ stations = [] } = {}) {
 
   function focusGarbage(record) {
     if (!record) return;
+    if (typeof window !== "undefined" && window.__MM_SCENE__?.isMap2D?.()) {
+      labelsEnabled = true;
+      renderer.setLabelsEnabled(true);
+    }
     const pose = computeGarbageCameraPose(record, {
       isMap2D: !!window.__MM_SCENE__?.isMap2D?.(),
     });
@@ -522,6 +527,40 @@ export function createGarbageSystem({ stations = [] } = {}) {
     }
     if (record.distanceToRiver != null) {
       rows.push({ k: "Distance to River", v: `${record.distanceToRiver.toFixed(1)} m` });
+    }
+    let gx = Number.isFinite(record.homeX) ? record.homeX : record.x;
+    let gz = Number.isFinite(record.homeZ) ? record.homeZ : record.z;
+    if ((!Number.isFinite(gx) || !Number.isFinite(gz)) && Number.isFinite(record.lon) && Number.isFinite(record.lat)) {
+      const w = lonLatToLocal(record.lon, record.lat);
+      gx = w.x;
+      gz = w.z;
+    }
+    const roadHit =
+      typeof window !== "undefined" && Number.isFinite(gx) && Number.isFinite(gz)
+        ? window.__MM_ROAD_AT__?.(gx, gz, Infinity)
+        : null;
+    if (roadHit?.name) {
+      rows.push({ k: "Near Road", v: roadHit.name });
+      if (roadHit.point) {
+        const dRoad = Math.hypot(gx - roadHit.point.x, gz - roadHit.point.z);
+        let dir = "";
+        if (
+          Number.isFinite(record.lat) &&
+          Number.isFinite(record.lon) &&
+          Number.isFinite(roadHit.lat) &&
+          Number.isFinite(roadHit.lng)
+        ) {
+          const dLat = roadHit.lat - record.lat;
+          const dLon = (roadHit.lng - record.lon) * Math.cos((record.lat * Math.PI) / 180);
+          const deg = ((Math.atan2(dLon, dLat) * 180) / Math.PI + 360) % 360;
+          const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+          dir = ` · ${dirs[Math.round(deg / 45) % 8]}`;
+        }
+        rows.push({
+          k: "Distance from Road",
+          v: `${(dRoad / 1000).toFixed(2)} km (${dRoad.toFixed(0)} m)${dir}`,
+        });
+      }
     }
     rows.push({ k: "Status", v: record.associationStatus || "—" });
     if (record.description) rows.push({ k: "Description", v: record.description });

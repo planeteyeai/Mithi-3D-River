@@ -32,10 +32,10 @@ export const MANDOVI_BATHYMETRY_OVERLAY = {
   south: 19.04514933,
   east: 72.87929619,
   west: 72.83456075,
-  minDepth: 0.2,
-  maxDepth: 5.5,
-  source: "WATER DEPTH MITHI.kml",
-  provenance: "RELATIVE ESTIMATE · Light Blue–Dark Navy depth 0.2–5.5 m",
+  minDepth: 1.5,
+  maxDepth: 2.0,
+  source: "mula_mutha_river_depth_styled_full.kml",
+  provenance: "MAPPED DEPTH · Light Blue–Dark Navy depth 1.5–2.0 m",
   /** Source PNG is already Light Blue → Dark Navy — render original KML colours directly. */
   remapToHydroBlues: false,
   remapToLegendClasses: false,
@@ -375,24 +375,24 @@ export function pickDepthZoneAt(group, x, z) {
 
   if (isMandovi) {
     const d = hit.depth;
-    let depthClass = "Shallow (< 1.5 m)";
-    let depthMin = 0.2;
-    let depthMax = 1.5;
+    let depthClass = "Shallow (< 1.63 m)";
+    let depthMin = 1.5;
+    let depthMax = 1.625;
     let color = MANDOVI_DEPTH_RAMP[0];
-    if (d >= 4.5) {
-      depthClass = "Deep (> 4.5 m)";
-      depthMin = 4.5;
-      depthMax = Math.max(maxDepth, 5.5);
+    if (d >= 1.875) {
+      depthClass = "Deep (> 1.88 m)";
+      depthMin = 1.875;
+      depthMax = Math.max(maxDepth, 2.0);
       color = MANDOVI_DEPTH_RAMP[3];
-    } else if (d >= 3.0) {
-      depthClass = "Medium-Deep (3.0–4.5 m)";
-      depthMin = 3.0;
-      depthMax = 4.5;
+    } else if (d >= 1.75) {
+      depthClass = "Medium-Deep (1.75–1.88 m)";
+      depthMin = 1.75;
+      depthMax = 1.875;
       color = MANDOVI_DEPTH_RAMP[2];
-    } else if (d >= 1.5) {
-      depthClass = "Moderate (1.5–3.0 m)";
-      depthMin = 1.5;
-      depthMax = 3.0;
+    } else if (d >= 1.625) {
+      depthClass = "Moderate (1.63–1.75 m)";
+      depthMin = 1.625;
+      depthMax = 1.75;
       color = MANDOVI_DEPTH_RAMP[1];
     }
     return {

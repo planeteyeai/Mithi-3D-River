@@ -4036,7 +4036,44 @@
 #ui-root.gis-ui .weather-copy b.weather-temp { font-size: 20px; }
 #ui-root.gis-ui .weather-copy .weather-condition,
 #ui-root.gis-ui .weather-copy i.weather-condition { font-size: 12px; }
-#ui-root.gis-ui .weather-date { font-size: 11px; white-space: nowrap; overflow: visible; }
+#ui-root.gis-ui .top-sim-loader {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 9500;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+.top-sim-loader.is-done {
+  opacity: 0;
+}
+.top-sim-loader__bar {
+  height: 3px;
+  width: 18%;
+  background: linear-gradient(90deg, #38bdf8, #4ade80, #7dd3fc);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+  transition: width 0.35s ease;
+}
+.top-sim-loader__pill {
+  position: fixed;
+  top: max(6px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(8, 20, 28, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  color: #e0f7ff;
+  font: 600 11px/1.2 'Inter', system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.weather-date { font-size: 11px; white-space: nowrap; overflow: visible; }
 #ui-root.gis-ui .weather-time { font-size: 15px; }
 #ui-root.gis-ui .map-ctrl-label { font-size: 14px; }
 #ui-root.gis-ui .view-toggle-title { font-size: 12px; }
@@ -4129,7 +4166,44 @@
 #ui-root.gis-ui .weather-copy b.weather-temp { font-size: 20px; }
 #ui-root.gis-ui .weather-copy .weather-condition,
 #ui-root.gis-ui .weather-copy i.weather-condition { font-size: 12px; }
-#ui-root.gis-ui .weather-date { font-size: 11px; overflow: visible; }
+#ui-root.gis-ui .top-sim-loader {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 9500;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+.top-sim-loader.is-done {
+  opacity: 0;
+}
+.top-sim-loader__bar {
+  height: 3px;
+  width: 18%;
+  background: linear-gradient(90deg, #38bdf8, #4ade80, #7dd3fc);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+  transition: width 0.35s ease;
+}
+.top-sim-loader__pill {
+  position: fixed;
+  top: max(6px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(8, 20, 28, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  color: #e0f7ff;
+  font: 600 11px/1.2 'Inter', system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.weather-date { font-size: 11px; overflow: visible; }
 #ui-root.gis-ui .weather-time { font-size: 15px; }
 #ui-root.gis-ui .map-ctrl-label { font-size: 12px; }
 #ui-root.gis-ui .view-toggle-title { font-size: 10px; }
@@ -4678,6 +4752,43 @@
   text-align: right;
   overflow: hidden;
 }
+.top-sim-loader {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 9500;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+.top-sim-loader.is-done {
+  opacity: 0;
+}
+.top-sim-loader__bar {
+  height: 3px;
+  width: 18%;
+  background: linear-gradient(90deg, #38bdf8, #4ade80, #7dd3fc);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+  transition: width 0.35s ease;
+}
+.top-sim-loader__pill {
+  position: fixed;
+  top: max(6px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(8, 20, 28, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  color: #e0f7ff;
+  font: 600 11px/1.2 'Inter', system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
 .weather-date {
   display: block;
   max-width: none;
@@ -4687,6 +4798,90 @@
   font: 600 11px/1.15 var(--font-ui);
   letter-spacing: 0.02em;
   white-space: nowrap;
+}
+
+/* Borderless frosted-glass telemetry cards (DISCHARGE/BOD/COD, LIVE WEATHER, Date/Time) */
+#ui-root.gis-ui .weather-widget .weather-wq,
+#ui-root.gis-ui .weather-widget .weather-copy-btn,
+#ui-root.gis-ui .weather-widget .weather-time-block {
+  border-radius: 0 !important;
+  padding: 14px 20px;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.14) 0%, rgba(16, 48, 28, 0.34) 55%, rgba(10, 28, 18, 0.48) 100%) !important;
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  border: none !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28) !important;
+  transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+#ui-root.gis-ui .weather-widget .weather-wq:hover,
+#ui-root.gis-ui .weather-widget .weather-copy-btn:hover,
+#ui-root.gis-ui .weather-widget .weather-time-block:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.20) 0%, rgba(20, 60, 34, 0.42) 55%, rgba(12, 34, 22, 0.56) 100%) !important;
+  border: none !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34) !important;
+}
+#ui-root.gis-ui .weather-widget .weather-wq::after,
+#ui-root.gis-ui .weather-widget .weather-copy-btn::after,
+#ui-root.gis-ui .weather-widget .weather-time-block::after {
+  display: none;
+}
+#ui-root.gis-ui .weather-widget .weather-wq-row i,
+#ui-root.gis-ui .weather-widget .weather-wq-row em,
+#ui-root.gis-ui .weather-widget .weather-copy strong,
+#ui-root.gis-ui .weather-widget .weather-copy i.weather-condition,
+#ui-root.gis-ui .weather-widget .weather-copy small,
+#ui-root.gis-ui .weather-widget .top-sim-loader {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 9500;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+.top-sim-loader.is-done {
+  opacity: 0;
+}
+.top-sim-loader__bar {
+  height: 3px;
+  width: 18%;
+  background: linear-gradient(90deg, #38bdf8, #4ade80, #7dd3fc);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+  transition: width 0.35s ease;
+}
+.top-sim-loader__pill {
+  position: fixed;
+  top: max(6px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(8, 20, 28, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  color: #e0f7ff;
+  font: 600 11px/1.2 'Inter', system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.weather-date {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+#ui-root.gis-ui .weather-widget .weather-wq-row b,
+#ui-root.gis-ui .weather-widget .weather-wq-row.is-q b,
+#ui-root.gis-ui .weather-widget .weather-copy b.weather-temp,
+#ui-root.gis-ui .weather-widget .weather-time {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+  color: #ffffff !important;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 .weather-time {
   display: block;

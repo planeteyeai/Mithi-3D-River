@@ -200,7 +200,7 @@ const frag = /* glsl */ `
   ${WAVE_GLSL}
 
   // Live-water bathymetry: four legend classes (absolute metres).
-  // uC0=Shallow(<1.5) uC1=Moderate(1.5–3) uC2=Medium-Deep(3–4.5) uC3=Deep(>4.5)
+  // uC0=Shallow(<1.63) uC1=Moderate(1.63–1.75) uC2=Medium-Deep(1.75–1.88) uC3=Deep(>1.88)
   vec3 depthColor(float d){
     float depthM = max(d, 0.0);
 
@@ -216,9 +216,9 @@ const frag = /* glsl */ `
     if (uBathymetryMode > 0.5 || uShowDepth > 0.5) {
       // Soft class bands — bright cerulean scale (never crush to navy).
       vec3 c = uC0;
-      c = mix(c, uC1, smoothstep(1.35, 1.65, depthM));
-      c = mix(c, uC2, smoothstep(2.85, 3.15, depthM));
-      c = mix(c, uC3, smoothstep(4.35, 4.65, depthM));
+      c = mix(c, uC1, smoothstep(1.595, 1.655, depthM));
+      c = mix(c, uC2, smoothstep(1.72, 1.78, depthM));
+      c = mix(c, uC3, smoothstep(1.845, 1.905, depthM));
       // Lift overall so deep stays sky-blue, not ink.
       c = mix(c, uC1, 0.12);
       c = max(c, vec3(0.12, 0.42, 0.62));

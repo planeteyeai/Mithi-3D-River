@@ -154,10 +154,10 @@ export const BATHYMETRY_CLASSES = [
 ];
 
 export const MANDOVI_BATHYMETRY_CLASSES = [
-  { id: "shallow", label: "Shallow (<1.5 m)", color: "#4FC9F6", range: "< 1.5 m" },
-  { id: "moderate", label: "Moderate (1.5–3.0 m)", color: "#1D8FE1", range: "1.5–3.0 m" },
-  { id: "medium_deep", label: "Medium-Deep (3.0–4.5 m)", color: "#0A569E", range: "3.0–4.5 m" },
-  { id: "deep", label: "Deep (>4.5 m)", color: "#002A4E", range: "> 4.5 m" },
+  { id: "shallow", label: "Shallow (<1.63 m)", color: "#4FC9F6", range: "< 1.63 m" },
+  { id: "moderate", label: "Moderate (1.63–1.75 m)", color: "#1D8FE1", range: "1.63–1.75 m" },
+  { id: "medium_deep", label: "Medium-Deep (1.75–1.88 m)", color: "#0A569E", range: "1.75–1.88 m" },
+  { id: "deep", label: "Deep (>1.88 m)", color: "#002A4E", range: "> 1.88 m" },
 ];
 
 /**

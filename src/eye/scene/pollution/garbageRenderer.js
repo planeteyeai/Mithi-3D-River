@@ -6,12 +6,124 @@
 import * as THREE from "three";
 import { LOD, markerScaleForCamera } from "./garbageLOD.js";
 import { loadGarbageModel } from "./garbageModels.js";
+import { lonLatToLocal } from "../../geo/geoReference.js";
+
+let _roadsCache = null;
+let _roadsPromise = null;
+
+async function ensureNamedRoads() {
+  if (_roadsCache) return _roadsCache;
+  if (_roadsPromise) return _roadsPromise;
+  _roadsPromise = (async () => {
+    for (const url of ["/data/roads.geojson", "/data/osm_roads.geojson"]) {
+      try {
+        const res = await fetch(url, { cache: "force-cache" });
+        if (!res.ok) continue;
+        const gj = await res.json();
+        const out = [];
+        for (const f of gj?.features || []) {
+          const p = f?.properties || {};
+          const name = String(p["name:en"] || p.name || "").trim();
+          if (!name || /^unnamed\b/i.test(name)) continue;
+          const geom = f.geometry;
+          const lines =
+            geom?.type === "LineString"
+              ? [geom.coordinates]
+              : geom?.type === "MultiLineString"
+                ? geom.coordinates
+                : [];
+          for (const coords of lines) {
+            if (!Array.isArray(coords) || coords.length < 2) continue;
+            const pts = [];
+            for (const c of coords) {
+              const lon = Number(c[0]);
+              const lat = Number(c[1]);
+              if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+              const w = lonLatToLocal(lon, lat);
+              pts.push(w.x, w.z);
+            }
+            if (pts.length >= 4) out.push({ name, pts });
+          }
+        }
+        _roadsCache = out;
+        return out;
+      } catch {
+        /* try next */
+      }
+    }
+    _roadsCache = [];
+    return _roadsCache;
+  })();
+  return _roadsPromise;
+}
+
+function nearestNamedRoad(roads, x, z) {
+  let best = null;
+  let bestD2 = Infinity;
+  for (const r of roads) {
+    const pts = r.pts;
+    for (let i = 0; i < pts.length - 2; i += 2) {
+      const ax = pts[i];
+      const az = pts[i + 1];
+      const bx = pts[i + 2];
+      const bz = pts[i + 3];
+      const abx = bx - ax;
+      const abz = bz - az;
+      const len2 = abx * abx + abz * abz;
+      let t = len2 > 1e-6 ? ((x - ax) * abx + (z - az) * abz) / len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const px = ax + t * abx;
+      const pz = az + t * abz;
+      const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = { name: r.name, x: px, z: pz, dist: Math.sqrt(d2) };
+      }
+    }
+  }
+  return best;
+}
+
+function makeRedArrow(dx, dz) {
+  const g = new THREE.Group();
+  const len = Math.hypot(dx, dz);
+  if (len < 1) return g;
+  const mat = new THREE.LineBasicMaterial({
+    color: 0xff2222,
+    transparent: true,
+    opacity: 0.92,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, 0.5, 0),
+    new THREE.Vector3(dx, 0.5, dz),
+  ]);
+  const line = new THREE.Line(lineGeo, mat);
+  line.renderOrder = 54;
+  g.add(line);
+
+  const headLen = Math.min(6, Math.max(2.2, len * 0.14));
+  const headGeo = new THREE.ConeGeometry(headLen * 0.42, headLen, 8);
+  const headMat = new THREE.MeshBasicMaterial({
+    color: 0xff2222,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const head = new THREE.Mesh(headGeo, headMat);
+  head.position.set(dx, 0.5, dz);
+  const dir = new THREE.Vector3(dx, 0, dz).normalize();
+  head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  head.renderOrder = 54;
+  g.add(head);
+  return g;
+}
 
 /** Scanned pile footprint per density class (metres, largest horizontal extent). */
-const PILE_FOOTPRINT_M = { LOW: 4, MEDIUM: 6, HIGH: 8 };
+const PILE_FOOTPRINT_M = { LOW: 6, MEDIUM: 9, HIGH: 12 };
 /** Piles grow with camera distance (up to MAX) so they stay readable from aerial views. */
-const PILE_BOOST_REF_M = 160;
-const PILE_BOOST_MAX = 2.4;
+const PILE_BOOST_REF_M = 140;
+const PILE_BOOST_MAX = 3.2;
 /** Share of a floating pile that sits below the water line. */
 const PILE_WATER_SINK = 0.35;
 
@@ -224,7 +336,7 @@ export function createGarbageRenderer() {
   let entries = [];
   let selectedId = null;
   let showDensity = false;
-  let labelsEnabled = false;
+  let labelsEnabled = true;
   /** @type {null | 'LOW' | 'MEDIUM' | 'HIGH' | 'ALL'} */
   let classFilter = null;
   /** @type {string|null} */
@@ -327,9 +439,25 @@ export function createGarbageRenderer() {
         fill,
         label,
         models: null,
+        roadArrow: null,
+        roadName: null,
       });
     }
     attachScannedPiles(token);
+    void ensureNamedRoads().then((roads) => {
+      if (token !== buildToken || !roads?.length) return;
+      for (const e of entries) {
+        const r = e.record;
+        const hit = nearestNamedRoad(roads, r.homeX, r.homeZ);
+        if (!hit) continue;
+        e.roadName = hit.name;
+        paintSiteLabel(e.label, siteDisplayName(r), siteChainageLabel(r), hit.name, r.lat, r.lon);
+        const arrow = makeRedArrow(hit.x - r.homeX, hit.z - r.homeZ);
+        arrow.visible = !!e.label?.visible;
+        e.marker.add(arrow);
+        e.roadArrow = arrow;
+      }
+    });
   }
 
   /**
@@ -719,11 +847,12 @@ export function createGarbageRenderer() {
       }
 
       if (e.label) {
-        // Selected always shows proposed dark label; optional labelsEnabled for all
+        // Always show road name + lat/longs when labelsEnabled and not far
         e.label.visible = isSel || (labelsEnabled && !far);
-        const ls = THREE.MathUtils.clamp(camY * 0.008, 4, 12); // Smaller label scale
-        e.label.scale.set(ls * 1.2, ls * 0.35, 1); // Smaller label
-        e.label.position.y = STEM_H + 0.6 + Math.min(4, camY * 0.004); // Closer to marker
+        const ls = THREE.MathUtils.clamp(camY * 0.015, 7, 22);
+        e.label.scale.set(ls * 3.2, ls * 0.9, 1);
+        e.label.position.y = STEM_H + 0.8 + Math.min(5, camY * 0.005);
+        if (e.roadArrow) e.roadArrow.visible = e.label.visible;
       }
     }
   }
@@ -859,13 +988,30 @@ function makeSiteLabel(title, subtitle) {
   return spr;
 }
 
-function paintSiteLabel(spr, title, subtitle) {
+function paintSiteLabel(spr, title, subtitle, roadName = null, lat = null, lon = null) {
   const canvas = spr.userData.canvas || spr.material.map?.image;
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   const w = canvas.width;
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
+
+  if (roadName) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.92)";
+    ctx.shadowBlur = 7;
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 36px Inter, system-ui, sans-serif";
+    ctx.fillText(String(roadName).slice(0, 34), w / 2, h * 0.36);
+    if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
+      ctx.font = "600 26px Inter, system-ui, sans-serif";
+      ctx.fillText(`${Number(lat).toFixed(5)}°, ${Number(lon).toFixed(5)}°`, w / 2, h * 0.70);
+    }
+    ctx.shadowBlur = 0;
+    spr.material.map.needsUpdate = true;
+    return;
+  }
 
   const line = subtitle ? `${title}, ${subtitle}` : String(title || "Site");
   ctx.font = "800 44px Inter, system-ui, sans-serif";

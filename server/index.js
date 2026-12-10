@@ -10,6 +10,7 @@
 import "./loadEnv.js";
 import express from "express";
 import cors from "cors";
+import compression from "compression";
 import { ensureSchema, healthCheck, pool, dbConfigured } from "./db.js";
 import { historyRouter } from "./routes/history.js";
 import { startLiveRefreshSchedule } from "./liveRefresh.js";
@@ -26,6 +27,12 @@ const PORT = Number(
 const HOST = process.env.HOST || "0.0.0.0";
 
 const app = express();
+// Skip proxies (they stream their own encoding); gzip the big JSON payloads from Postgres.
+app.use(compression({
+  threshold: 1024,
+  filter: (req, res) =>
+    !/^\/(jalnetra|rivereye|naditwin)-api|^\/osm-overpass/.test(req.path) && compression.filter(req, res),
+}));
 app.use(cors({ origin: true }));
 app.use(express.json({ limit: "25mb" }));
 

@@ -19,8 +19,10 @@ export function computeGarbageCameraPose(record, opts = {}) {
   const px = -fz;
   const pz = fx;
   const plen = Math.hypot(px, pz) || 1;
-  const nx = px / plen;
-  const nz = pz / plen;
+  // Always place camera on the river side looking toward the bank
+  const riverSide = (record.lateralOffset ?? 0) >= 0 ? -1 : 1;
+  const nx = (px / plen) * riverSide;
+  const nz = (pz / plen) * riverSide;
 
   if (opts.isMap2D) {
     const height = Math.max(opts.cameraY || 500, (opts.mapLookY ?? 9.4) + 400);
@@ -31,17 +33,17 @@ export function computeGarbageCameraPose(record, opts = {}) {
     };
   }
 
-  const dist = 48;
-  const height = 26;
-  const lookLift = 3;
+  const dist = 135;
+  const height = 62;
+  const lookLift = 6;
   return {
     toP: {
-      x: x + nx * dist - fx * 12,
+      x: x + nx * dist - fx * 45,
       y: y + height,
-      z: z + nz * dist - fz * 12,
+      z: z + nz * dist - fz * 45,
     },
     toL: { x, y: y + lookLift, z },
     durMs: 850,
-    fov: 50,
+    fov: 48,
   };
 }

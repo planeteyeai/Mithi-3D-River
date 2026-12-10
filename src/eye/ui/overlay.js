@@ -1321,6 +1321,43 @@ export function mountUI(root, {
     analytics?.syncViewMode?.();
   }
 
+  // Top progress loader while scene, buildings/trees, and live simulations settle
+  const topSimLoader = document.createElement("div");
+  topSimLoader.id = "top-sim-loader";
+  topSimLoader.className = "top-sim-loader";
+  topSimLoader.innerHTML = `
+    <div class="top-sim-loader__bar"></div>
+    <div class="top-sim-loader__pill">Settling scene &amp; simulations…</div>
+  `;
+  root.appendChild(topSimLoader);
+  {
+    const bar = topSimLoader.querySelector(".top-sim-loader__bar");
+    const pill = topSimLoader.querySelector(".top-sim-loader__pill");
+    let pct = 22;
+    let done = false;
+    const setPct = (v, label) => {
+      if (done) return;
+      pct = Math.max(pct, Math.min(100, v));
+      if (bar) bar.style.width = `${pct}%`;
+      if (pill && label) pill.textContent = label;
+      if (pct >= 100) {
+        done = true;
+        topSimLoader.classList.add("is-done");
+        window.setTimeout(() => topSimLoader.remove(), 500);
+      }
+    };
+    const onStep = (e) => {
+      if (e.type === "mm-updates-ready") setPct(55, "Loading urban & hydrology…");
+      else if (e.type === "jalnetra-water-depth-ready") setPct(78, "Settling water & simulations…");
+      else if (e.type === "naditwin-hydrology-change") setPct(100, "Simulations ready");
+    };
+    document.addEventListener("mm-updates-ready", onStep, { once: true });
+    document.addEventListener("jalnetra-water-depth-ready", onStep, { once: true });
+    document.addEventListener("naditwin-hydrology-change", onStep, { once: true });
+    window.setTimeout(() => setPct(65), 1500);
+    window.setTimeout(() => setPct(100, "Ready"), 9000);
+  }
+
   let chainPanel = null;
   let hotspotPanel = null;
   const nav = mountNavigationControls(root, {

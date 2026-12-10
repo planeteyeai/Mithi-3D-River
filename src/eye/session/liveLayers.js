@@ -212,10 +212,10 @@ function normalizeDownload(text) {
 }
 
 export const WATER_DEPTH_CLASSES = [
-  { id: "shallow", label: "Shallow (<1.5 m)", range: "< 1.5 m", color: "#8FEAF8", minDepth: 0.2, maxDepth: 1.5 },
-  { id: "moderate", label: "Moderate (1.5–3.0 m)", range: "1.5–3.0 m", color: "#55C4EE", minDepth: 1.5, maxDepth: 3.0 },
-  { id: "medium_deep", label: "Medium-Deep (3.0–4.5 m)", range: "3.0–4.5 m", color: "#3AA0D6", minDepth: 3.0, maxDepth: 4.5 },
-  { id: "deep", label: "Deep (>4.5 m)", range: "> 4.5 m", color: "#2B86C0", minDepth: 4.5, maxDepth: 5.5 },
+  { id: "shallow", label: "Shallow (<1.63 m)", range: "< 1.63 m", color: "#8FEAF8", minDepth: 1.5, maxDepth: 1.625 },
+  { id: "moderate", label: "Moderate (1.63–1.75 m)", range: "1.63–1.75 m", color: "#55C4EE", minDepth: 1.625, maxDepth: 1.75 },
+  { id: "medium_deep", label: "Medium-Deep (1.75–1.88 m)", range: "1.75–1.88 m", color: "#3AA0D6", minDepth: 1.75, maxDepth: 1.875 },
+  { id: "deep", label: "Deep (>1.88 m)", range: "> 1.88 m", color: "#2B86C0", minDepth: 1.875, maxDepth: 2.0 },
 ];
 
 async function kmlForRef(endpoint, ref, layerId = null) {

@@ -562,7 +562,9 @@ async function boot() {
     progress(0.15, `Reading ${session.riverName}…`);
     // Keep the intro thread free. Terrain, OSM and the 3D scene start only as the film ends.
     await landing.whenNearEnd();
+    console.info(`[perf] film gate passed (abs ${Math.round(performance.now())})`);
     const dataset = await buildDatasetFromKml(prepared, progress);
+    console.info(`[perf] dataset built (abs ${Math.round(performance.now())})`);
     window.__RIVER_DATASET__ = dataset;
 
     // Default BOD/COD pixels open immediately; live main-bod-cod runs in background
@@ -593,15 +595,24 @@ async function boot() {
     if (typeof dataset.loadOsmLater === "function") {
       dataset.loadOsmLater().catch(() => {});
     }
+    const __b0 = performance.now();
     await dtmPromise;
+    console.info(`[perf] DTM ready (waited ${Math.round(performance.now() - __b0)}ms)`);
 
     progress(0.6, "Preparing the 3D scene…");
     progress(0.85, "Constructing 3D river digital twin…");
+    const __w0 = performance.now();
 
     const tooltip = createTooltip(uiRoot);
     mountCinematicOverlays(uiRoot, dataset);
     let sceneReady = false;
+    // OSM buildings / trees start building only after we have landed in the twin (see end of boot).
+    let openUrbanGate = () => {};
+    const urbanGate = new Promise((r) => { openUrbanGate = r; });
+    window.__openUrbanGate = () => openUrbanGate();
+    setTimeout(() => openUrbanGate(), 90000); // safety: never leave the OSM layers unloaded
     const app = await createWorld(canvas, dataset, tooltip, {
+      urbanGate,
       onCoreReady() {
         // Core scene is built — keep the loading film up until buildings, bridges and the
         // full vegetation are placed (awaited below), so the user never sees them pop in.
@@ -610,22 +621,12 @@ async function boot() {
         progress(0.9, "Loading buildings, bridges & vegetation…");
       },
     });
-    {
-      // Creep the bar while the urban / vegetation layers load; hard cap so it can never hang.
-      let creep = 0.9;
-      const creeper = setInterval(() => {
-        creep = Math.min(0.99, creep + (0.99 - creep) * 0.06);
-        progress(creep, "Loading buildings, bridges & vegetation…");
-      }, 400);
-      const cap = new Promise((resolve) => setTimeout(resolve, 60000));
-      try {
-        await Promise.race([Promise.resolve(app.whenUrbanReady || app.whenReady).catch(() => {}), cap]);
-      } finally {
-        clearInterval(creeper);
-      }
-      progress(1, "Ready");
-      landing.markLoaded();
-    }
+    // The river digital twin (terrain, river, bathymetry, silt, chainage …) is ready — land in it now.
+    // OSM buildings / roads / bridges / trees keep streaming in behind it and appear when loaded, so
+    // every river operation is usable immediately and nothing waits on the OSM layer.
+    console.info(`[perf] createWorld total ${Math.round(performance.now() - __w0)}ms (abs ${Math.round(performance.now())}, started abs ${Math.round(__w0)})`);
+    progress(1, "Ready");
+    landing.markLoaded();
 
     mountUI(uiRoot, {
       dataset,
@@ -682,8 +683,8 @@ async function boot() {
       };
       let still = 0;
       let last = camKey();
-      for (let i = 0; i < 80 && still < 5; i++) {
-        await pause(150);
+      for (let i = 0; i < 8 && still < 2; i++) {
+        await pause(100);
         const now = camKey();
         still = now === last ? still + 1 : 0;
         last = now;
@@ -697,8 +698,8 @@ async function boot() {
       // The 2D transition can still be finishing and would override the fly-in (it re-selects 0+000),
       // so retry until the camera really is in the perspective chainage view at the middle chainage.
       for (let attempt = 0; attempt < 20; attempt++) {
-        window.__MM_SCENE__?.goToChainageView?.(mid, { dur: 3.4 });
-        await pause(attempt === 0 ? 1200 : 900);
+        window.__MM_SCENE__?.goToChainageView?.(mid, { dur: attempt === 0 ? 1.8 : 0.8 });
+        await pause(attempt === 0 ? 1900 : 900);
         const c = window.__MM_SCENE__?.getCamera?.();
         const sel = Number(eyeState.selectedChainageMeters);
         if (c && !c.isOrthographicCamera && Number.isFinite(sel) && Math.abs(sel - mid) < 150) break;
@@ -707,7 +708,9 @@ async function boot() {
     } catch (err) {
       console.warn("[landing] chainage fly-in skipped", err?.message || err);
     }
+    openUrbanGate();
   } catch (err) {
+    try { window.__openUrbanGate?.(); } catch { /* ignore */ }
     console.error(err);
     if (loadMsg) loadMsg.textContent = err?.message || String(err);
     target = 100;

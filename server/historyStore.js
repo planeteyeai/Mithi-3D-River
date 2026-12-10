@@ -107,6 +107,7 @@ export function inferMeta(componentType, payload, opts = {}) {
  * Same calendar day keeps a single row that updates for the full day.
  */
 export async function storeSnapshot(componentType, payload, opts = {}) {
+  invalidateLatest(componentType);
   const { dataDate, kmlType } = inferMeta(componentType, payload, opts);
   const fingerprint = fingerprintPayload(payload);
   const kmlRefs = opts.kmlRefs ?? null;
@@ -152,7 +153,27 @@ export async function storeSnapshot(componentType, payload, opts = {}) {
 }
 
 /** Latest snapshot — prefer jalnetra-live over local-demo on the same day. */
-export async function getLatest(componentType) {
+// Short-lived in-memory cache: the same "latest" row is read by many components on every page load.
+const LATEST_TTL_MS = Number(process.env.LATEST_CACHE_TTL_MS) || 60_000;
+const latestCache = new Map(); // component -> { at, row, pending }
+export function invalidateLatest(componentType) {
+  if (componentType) latestCache.delete(componentType);
+  else latestCache.clear();
+}
+
+export function getLatest(componentType) {
+  const hit = latestCache.get(componentType);
+  if (hit?.pending) return hit.pending;
+  if (hit && Date.now() - hit.at < LATEST_TTL_MS) return Promise.resolve(hit.row);
+  const pending = getLatestUncached(componentType).then(
+    (row) => { latestCache.set(componentType, { at: Date.now(), row }); return row; },
+    (err) => { latestCache.delete(componentType); throw err; },
+  );
+  latestCache.set(componentType, { at: 0, row: null, pending });
+  return pending;
+}
+
+async function getLatestUncached(componentType) {
   const r = await pool.query(
     `
     SELECT id, project_id, component_type,

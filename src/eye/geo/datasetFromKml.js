@@ -574,9 +574,9 @@ export async function buildDatasetFromKml(prepared, onProgress) {
     }
   }
   if (isMandovi) {
-    // Matches mithi_river_depth.kml product envelope (0.2–5.5 m).
-    minDepth = Math.min(minDepth, 0.2);
-    maxDepth = Math.min(Math.max(maxDepth, 2.5), 5.5);
+    // Matches the river depth KML envelope (1.5–2.0 m).
+    minDepth = 1.5;
+    maxDepth = 2.0;
   } else {
     minDepth = Math.min(minDepth, 0.8);
     maxDepth = Math.max(maxDepth, 16.5);
@@ -660,10 +660,10 @@ export async function buildDatasetFromKml(prepared, onProgress) {
           south: 19.04514933,
           east: 72.87929619,
           west: 72.83456075,
-          minDepth: 0.2,
-          maxDepth: 5.5,
-          source: "src/data/mithi_river_depth.kml",
-          provenance: "RELATIVE ESTIMATE · band-ratio depth 0.2–5.5 m",
+          minDepth: 1.5,
+          maxDepth: 2.0,
+          source: "mula_mutha_river_depth_styled_full.kml",
+          provenance: "MAPPED DEPTH · 1.5–2.0 m",
           remapToHydroBlues: false,
           remapToLegendClasses: true,
           sourceIsGyor: true,

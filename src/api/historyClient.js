@@ -66,6 +66,7 @@ async function historyFetch(path, options = {}) {
 
 /** Persist a live snapshot (upserted by calendar day + kml_type on server). */
 export async function storeComponentHistory(component, payload, meta = {}) {
+  latestMemo.delete(component);
   return historyFetch(`/${encodeURIComponent(component)}`, {
     method: "POST",
     body: JSON.stringify({
@@ -93,8 +94,17 @@ export async function getTodayHistoryStatus() {
 }
 
 /** Latest stored row for component (API-fail fallback). */
-export async function getLatestComponentHistory(component) {
-  return historyFetch(`/${encodeURIComponent(component)}/latest`);
+const latestMemo = new Map(); // component -> { at, promise }
+const LATEST_MEMO_MS = 45_000;
+export function getLatestComponentHistory(component) {
+  const hit = latestMemo.get(component);
+  if (hit && Date.now() - hit.at < LATEST_MEMO_MS) return hit.promise;
+  const promise = historyFetch(`/${encodeURIComponent(component)}/latest`).catch((err) => {
+    latestMemo.delete(component);
+    throw err;
+  });
+  latestMemo.set(component, { at: Date.now(), promise });
+  return promise;
 }
 
 /** Sorted history index (no heavy payloads). */

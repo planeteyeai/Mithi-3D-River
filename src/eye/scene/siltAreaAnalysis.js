@@ -383,7 +383,7 @@ export async function analyzeSiltPolygon(points, opts = {}) {
     base.bathymetryDepth = {
       status: STATUS.INTERPOLATED,
       ...polyDepthStats,
-      note: "Interpolated from Mithi Sentinel-2 relative-depth KML (0.2–5.5 m; not survey-grade); not silt thickness",
+      note: "Interpolated from the Mithi river depth KML (1.5–2.0 m); not silt thickness",
     };
   }
 

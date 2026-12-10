@@ -22,6 +22,7 @@ import { fetchVegetationForAoi } from "../services/vegetationService.js";
 import { mountVegetationStatus } from "../ui/components/vegetationStatus.js";
 import { createBridges, rebuildBridges, updateBridgeLabels, updateBridgePiers, createMithiBridgeDebugOverlay } from "./bridges.js";
 import { createBridgeLabels } from "./bridgeLabels.js";
+import { createNearRiverRoadLabels } from "./roadLabels.js";
 import { createAreaLabels } from "./areaLabels.js";
 import { DEBUG_MITHI_BRIDGES } from "../config/debugFlags.js";
 import { VISUAL_LOCK, isVisualLocked } from "../config/visualLock.js";
@@ -111,7 +112,9 @@ import { hydraulicCalibrationService } from "../services/hydrology/hydraulicCali
 import { historicalHydrologyService } from "../services/hydrology/historicalHydrologyService.js";
 import { verticalDatumPipeline } from "../services/hydrology/verticalDatumPipeline.js";
 
-export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}) {
+export async function createWorld(canvas, dataset, tooltip, { onCoreReady, urbanGate } = {}) {
+  const __t0 = performance.now();
+  const __mark = (n) => console.info(`[perf] ${n} +${Math.round(performance.now() - __t0)}ms (abs ${Math.round(performance.now())})`);
   const quality = createQualityProfile();
   let q = quality.get();
 
@@ -236,6 +239,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   }
 
   const terrain = await createTerrain(dataset);
+  __mark("terrain built");
   // 3D digital twin: natural DTM materials only — no Google Earth / orthophoto drape.
   // Layers → "Satellite Terrain Texture" remains an optional opt-in.
   setTerrainSatellite(false);
@@ -266,6 +270,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   ]);
   if (dataset.isMandovi && liveWaterMask?.available) mergeChannelRingIntoMask(liveWaterMask, dataset.ringLocal, dataset.corridor?.stations || []);
   dataset.liveWaterMask = liveWaterMask;
+  __mark("water mask + rasters ready");
 
   if (dataset.isMandovi && liveWaterMask?.available && liveWaterMask.isWaterAtLocal) {
     // Fit wet banks from permanent-water mask, then clamp to channel scale
@@ -339,6 +344,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     liveWaterMask: dataset.isMandovi ? liveWaterMask : null,
   });
   console.info("[terrain] carved under river water", { vertices: carved, liveWater: !!liveWaterMask?.available });
+  __mark("first carve done");
   logCorridorLandCover(dataset, landCover);
   river.dtmHeightAt = (x, z) => terrainHeightAt(x, z, dataset.corridor.stations);
   // Mild bed exaggerate so curved DTM carve reads under the original water sheet.
@@ -371,6 +377,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   }
 
   // Always-on: fuse mithi_river_depth.kml into normal water aDepth (accurate scale).
+  __mark("live water surface + re-carve done");
   let mithiDepthSampler = null;
   if (dataset.isMandovi) {
     try {
@@ -383,7 +390,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         dataset.bathymetry.minDepth = dataset.minDepth;
         dataset.bathymetry.maxDepth = dataset.maxDepth;
       }
-      // Shader class breaks are absolute metres — lock product envelope 0.2–5.5 m.
+      // Shader class breaks are absolute metres — lock product envelope 1.5–2.0 m.
       const depthScale = { minDepth: MITHI_DEPTH_MIN_M, maxDepth: MITHI_DEPTH_MAX_M };
       syncWaterDepthRange(river.material, depthScale);
       if (liveWaterSurface?.material) syncWaterDepthRange(liveWaterSurface.material, depthScale);
@@ -640,6 +647,24 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   const validation = createProjectionValidation(dataset);
   const bridges = createBridges(dataset);
   const bridgeLabels = createBridgeLabels(bridges, dataset);
+  const roadLabels = createNearRiverRoadLabels(scene, dataset);
+  {
+    const roadRay = new THREE.Raycaster();
+    const roadNdc = new THREE.Vector2();
+    renderer.domElement.addEventListener("pointermove", (ev) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      roadNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      roadNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      roadRay.setFromCamera(roadNdc, cam.camera);
+      const hits = roadRay.intersectObject(terrain.mesh, false);
+      if (hits.length) {
+        roadLabels.setHoverPoint(hits[0].point.x, hits[0].point.z);
+      } else {
+        roadLabels.setHoverPoint(NaN, NaN);
+      }
+    });
+  }
   const areaLabels = createAreaLabels(dataset, {
     getNavPosition: () => {
       // Ground-plane navigation focus (orbit target), not camera zoom distance.
@@ -876,6 +901,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
 
   // Progressive load: core scene visible first (river + terrain + water)
   onCoreReady?.();
+  __mark("core ready");
 
   const urbanGroup = new THREE.Group();
   urbanGroup.name = "urbanPending";
@@ -1019,12 +1045,25 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
 
   // 50 m bank strip (buildings, roads, trees) always loads after first paint.
   prefetchTreeAssets();
+  // Give the renderer / UI a few clean frames between heavy build steps so the twin stays responsive.
+  const yieldToUi = () => new Promise((resolve) => {
+    let calm = 0, last = performance.now();
+    const tick = (now) => {
+      calm = now - last < 28 ? calm + 1 : 0;
+      last = now;
+      if (calm >= 3) resolve();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    setTimeout(resolve, 1500);
+  });
   const loadUrbanLayers = async () => {
     try {
         const lowTier = quality.get().tier === "low";
       // Lite OSM still loads trees/vegetation; only skips heavy extras
       if (typeof dataset.loadOsmLater === "function" && !dataset.osm?.loaded) {
         const osm = await dataset.loadOsmLater({ lite: dataset.lite === true || lowTier });
+        await yieldToUi();
         clipOsmToTerrain(osm, getTerrainBounds());
         dataset.osm = osm;
         // Mandovi keeps survey-curated bridges only — do not swap in OSM road stubs.
@@ -1035,9 +1074,11 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         ) {
           dataset.bridges = osm.bridges;
         }
+        await yieldToUi();
         rebuildBridges(bridges, dataset);
         bridgeLabels?.refresh?.(bridges, dataset);
         areaLabels?.refresh?.(dataset);
+        await yieldToUi();
 
         if (osm.alignment && !osm.alignment.ok) {
           console.error("OSM–KML ALIGNMENT ISSUE", osm.alignment.issues);
@@ -1055,7 +1096,9 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       }
       const gUrban = await createUrban(dataset, { quality: quality.get() });
       urbanResult = gUrban;
+      document.dispatchEvent(new CustomEvent("mm-urban-ready"));
       urbanGroup.add(gUrban);
+      await yieldToUi();
 
       // Always plant trees across the full Mandovi / river corridor — density follows quality
       const qNow = quality.get();
@@ -1064,7 +1107,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         (qNow.maxTrees || (lowTier ? 5500 : 14000)) * mandoviBoost,
       );
       const pending = [];
-      pending.push(createVegetation(dataset, {
+      pending.push(yieldToUi().then(() => createVegetation(dataset, {
         maxTrees,
         castShadow: !!qNow.treeShadows,
         terrainMesh: terrain.mesh,
@@ -1090,7 +1133,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
             mandovi: !!dataset.isMandovi,
           });
         })
-        .catch((err) => console.warn("Vegetation load failed:", err?.message || err)));
+        .catch((err) => console.warn("Vegetation load failed:", err?.message || err))));
 
       // Mithi: always-on vegetation from vegetation_health (1).kml (category-colored trees).
       // Legacy packs: vegetation_type overlay trees + riparian strip.
@@ -1172,7 +1215,13 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     );
   }
 
-  const urbanDone = loadUrbanLayers();
+  // The OSM buildings / roads / trees build is heavy and blocks the page — hold it until the caller
+  // says the river twin has been landed in (urbanGate), so the loader finishes without waiting for it.
+  const urbanDone = Promise.resolve(urbanGate).then(() => new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      setTimeout(() => loadUrbanLayers().finally(resolve), 50);
+    });
+  }));
 
   const fishingDone = createFishingSystem(dataset, canvas, getCamera, uiRoot, {
     waterEffects: waterFx,
@@ -2998,6 +3047,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     },
   };
 
+  __mark("before return");
   return {
     whenReady,
     whenUrbanReady: urbanDone,
@@ -3415,6 +3465,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         updateBridgeLabels(bridges);
       }
       bridgeLabels.update(cam.camera);
+      roadLabels.update(cam.camera);
       {
         const t = cam?.controls?.target;
         const nav =

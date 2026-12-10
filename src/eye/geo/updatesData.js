@@ -156,13 +156,13 @@ export async function loadUpdatesAssets() {
     name: depthMeta?.name || "Water Depth - Mithi",
     description:
       depthMeta?.description ||
-      "Sentinel-2 relative depth from mithi_river_depth.kml. Depth range: 0.5–8.0 m. Displayed as blue shades. Not survey-grade bathymetry.",
+      "River depth from mula_mutha_river_depth_styled_full.kml. Depth range: 1.5–2.0 m. Displayed as blue shades.",
     provenance: PROVENANCE.RELATIVE_ESTIMATE,
     sourceFilename: WATER_DEPTH_FILE,
     sourcePath: "src/data/mithi_river_depth.kml",
     imageDate: "2026-11-12",
     analysisDate: "2026-11-16",
-    depthRange: [0.5, 8.0],
+    depthRange: [1.5, 2.0],
     note: "RELATIVE ESTIMATE — do not treat as OBSERVED sonar / CSIR-NIO survey depth.",
   };
   report.imported.push(WATER_DEPTH_FILE);
