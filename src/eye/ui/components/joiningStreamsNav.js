@@ -389,7 +389,7 @@ export function mountJoiningStreamsNav(root) {
     if (liveStreams) updateLiveData({ streams: liveStreams, riverWq: payload.riverWq || payload.river_wq });
   });
   window.addEventListener("streams-bod-cod-ready", (event) => {
-    if (event.detail?.live !== true || !Array.isArray(event.detail?.streams)) return;
+    if (event.detail?.backend !== true || !Array.isArray(event.detail?.streams)) return;
     updateLiveData({ streams: event.detail.streams, source: event.detail.meta?.source || "jalnetra-live" });
   });
 
@@ -406,6 +406,10 @@ export function mountJoiningStreamsNav(root) {
       sourceText = mainCache?.stale || mainCache?._source === "history"
         ? `Cached JalNetra history · ${mainCache?.dataDate || mainCache?.observationDate || "date unavailable"}`
         : `JalNetra run · observation ${mainCache?.observationDate || "date unavailable"}`;
+    } else if (/same-day-cache/i.test(String(data.source || ""))) {
+      sourceText = "JalNetra same-day cached analysis · no new POST this session";
+    } else if (/cached-result/i.test(String(data.source || ""))) {
+      sourceText = "JalNetra cached result · no new POST this session";
     } else if (/live|jalnetra/i.test(String(data.source || ""))) {
       sourceText = `JalNetra live response${data.observation ? ` · ${data.observation}` : ""}`;
     } else if (data.source) {

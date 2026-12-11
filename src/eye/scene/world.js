@@ -85,7 +85,7 @@ import {
 import { createFishingSystem } from "../features/fishing/createFishingSystem.js";
 import { createCinematicController } from "../animation/cinematicController.js";
 import { computeActiveSceneBounds, computeSceneBounds } from "../geo/sceneBounds.js";
-import { createQualityProfile, createThrottle, isLowMemoryDevice } from "../perf/quality.js";
+import { applyPerfAttr, createQualityProfile, createThrottle, isLowMemoryDevice } from "../perf/quality.js";
 import { createAtmosphericSky } from "./sky/atmosphericSky.js";
 import { interpolateChainage } from "../geo/chainage.js";
 import { loadLulcClassGrid } from "../geo/lulcRaster.js";
@@ -1908,6 +1908,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     q = quality.get();
     if (q.tier === appliedTier) return;
     appliedTier = q.tier;
+    applyPerfAttr(q.tier);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatioMax));
     renderer.shadowMap.enabled = q.shadows;
     renderer.shadowMap.type = q.softShadow

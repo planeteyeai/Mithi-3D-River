@@ -108,8 +108,19 @@ async function boot() {
 
     let last = performance.now();
     let frameBudget = 0;
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        last = performance.now();
+        frameBudget = 0;
+      }
+    });
     function loop(now) {
       requestAnimationFrame(loop);
+      if (document.hidden) {
+        last = now;
+        frameBudget = 0;
+        return;
+      }
       const rawDt = (now - last) / 1000;
       last = now;
       const q = app.getQuality?.() || { targetFps: 60 };

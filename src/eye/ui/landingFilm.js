@@ -11,8 +11,24 @@
 import "./landing-film.css";
 
 const TITLE_DWELL_MS = 0;
-/** Film time at which the heavy 3D scene build starts. Earlier starts froze the film (shader compiles block the GPU). */
-const NEAR_END_T = 25.7;
+/**
+ * Film time at which the heavy 3D scene build starts.
+ * ~23s leaves enough of the 26s film for dataset + DTM + core scene to finish
+ * so most devices enter right as the film ends (Skip still starts immediately).
+ * Weak devices start a touch later so the film stays smooth while work yields.
+ */
+function nearEndSeconds() {
+  try {
+    const cores = Number(navigator.hardwareConcurrency || 0);
+    const memoryGb = Number(navigator.deviceMemory || 0);
+    if ((cores > 0 && cores <= 4) || (memoryGb > 0 && memoryGb <= 4)) return 24.2;
+    if ((cores > 0 && cores <= 8) || (memoryGb > 0 && memoryGb <= 8)) return 23.4;
+  } catch {
+    /* ignore */
+  }
+  return 22.8;
+}
+const NEAR_END_T = nearEndSeconds();
 const RIVERS = ["Ganga", "Yamuna", "Brahmaputra", "Godavari", "Narmada", "Krishna", "Mithi"];
 
 const MODULES = [

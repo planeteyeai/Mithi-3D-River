@@ -6,21 +6,81 @@ export const TERRAIN_VERTICAL_EXAG = 3.0;
 const BANK_ANCHOR_SCENE = SURFACE_Y + 2.5;
 /** Cap decoded grid size — full FABDEM decode was blocking the loading screen. */
 const MAX_SAMPLE_DIM = 384;
+const DTM_CACHE_DB = "planet-eye-mithi-dtm";
+const DTM_CACHE_STORE = "grids";
+const DTM_CACHE_VERSION = 1;
+
+/** In-flight / warm TIFF buffers keyed by URL. */
+const bufferWarm = new Map();
+/** Decoded elevation grids keyed by url + sample dim. */
+const gridWarm = new Map();
+
+/**
+ * Start downloading the DTM early (behind the intro film) so decode can begin sooner.
+ * @param {string} url
+ */
+export function warmFabdemDtmBuffer(url) {
+  if (!url || bufferWarm.has(url)) return bufferWarm.get(url);
+  const p = fetch(url, { cache: "force-cache" })
+    .then((res) => {
+      if (!res.ok) throw new Error(`DTM fetch failed (${res.status})`);
+      return res.arrayBuffer();
+    })
+    .catch((err) => {
+      bufferWarm.delete(url);
+      throw err;
+    });
+  bufferWarm.set(url, p);
+  return p;
+}
+
+/**
+ * Decode + resample the TIFF as early as possible (no frame needed yet).
+ * Safe to call during the intro film; result is reused by loadFabdemDtm.
+ */
+export function warmFabdemDtmGrid(url, maxSampleDim = MAX_SAMPLE_DIM) {
+  const dim = Math.max(96, Number(maxSampleDim) || MAX_SAMPLE_DIM);
+  const key = `${url}::${dim}`;
+  if (gridWarm.has(key)) return gridWarm.get(key);
+  const p = (async () => {
+    const cached = await readCachedGrid(key);
+    if (cached) return cached;
+    const buf = await warmFabdemDtmBuffer(url);
+    const grid = await decodeFabdemGrid(buf, dim, url);
+    void writeCachedGrid(key, grid);
+    return grid;
+  })().catch((err) => {
+    gridWarm.delete(key);
+    throw err;
+  });
+  gridWarm.set(key, p);
+  return p;
+}
 
 /**
  * Load FABDEM DTM (EPSG:4326) and build a scene-aligned elevation sampler.
  * Vertical offset anchors median bank elevation; exag amplifies hills/valleys.
  */
 export async function loadFabdemDtm(url, frame, corridor, onProgress, options = {}) {
-  onProgress?.("Downloading terrain elevation…");
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`DTM fetch failed (${res.status})`);
-  const buf = await res.arrayBuffer();
+  const maxSampleDim = Math.max(96, Number(options.maxSampleDim) || MAX_SAMPLE_DIM);
+  onProgress?.("Loading terrain elevation…");
+  const grid = await warmFabdemDtmGrid(url, maxSampleDim);
+  return bindFabdemGrid(grid, frame, corridor);
+}
 
-  onProgress?.("Decoding terrain elevation…");
-  // Yield so the loading bar can paint before heavy geotiff work
-  await yieldToBrowser();
+/** Race DTM load against a timeout so the app never hangs on terrain. */
+export function loadFabdemDtmWithTimeout(url, frame, corridor, onProgress, ms = 90_000, options = {}) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`DTM timed out after ${ms}ms`)), ms);
+  });
+  return Promise.race([
+    loadFabdemDtm(url, frame, corridor, onProgress, options).finally(() => clearTimeout(timer)),
+    timeout,
+  ]);
+}
 
+async function decodeFabdemGrid(buf, maxSampleDim, url) {
   const tiff = await fromArrayBuffer(buf);
   const image = await tiff.getImage();
   const nodata = Number(image.getGDALNoData?.());
@@ -28,34 +88,55 @@ export async function loadFabdemDtm(url, frame, corridor, onProgress, options = 
   const fullW = image.getWidth();
   const fullH = image.getHeight();
 
-  const maxSampleDim = Math.max(96, Number(options.maxSampleDim) || MAX_SAMPLE_DIM);
   const scale = Math.min(1, maxSampleDim / Math.max(fullW, fullH));
   const width = Math.max(48, Math.floor(fullW * scale));
   const height = Math.max(48, Math.floor(fullH * scale));
 
-  onProgress?.(
-    scale < 1
-      ? `Sampling terrain ${width}×${height} (from ${fullW}×${fullH})…`
-      : `Reading terrain ${width}×${height}…`,
-  );
-  await yieldToBrowser();
-
-  const data = await image.readRasters({
+  // Nearest is much faster on decode; bilinear still used at sample time.
+  const rasters = await image.readRasters({
     width,
     height,
     interleave: true,
-    resampleMethod: "bilinear",
+    resampleMethod: "nearest",
   });
+  const src = rasters;
+  const data = src instanceof Float32Array ? src : Float32Array.from(src);
 
-  await yieldToBrowser();
+  return {
+    source: url,
+    nodata,
+    west,
+    south,
+    east,
+    north,
+    width,
+    height,
+    fullWidth: fullW,
+    fullHeight: fullH,
+    data,
+  };
+}
 
+function bindFabdemGrid(grid, frame, corridor) {
+  const {
+    source,
+    nodata,
+    west,
+    south,
+    east,
+    north,
+    width,
+    height,
+    fullWidth,
+    fullHeight,
+    data,
+  } = grid;
   const lonSpan = east - west;
   const latSpan = north - south;
 
   function usable(v) {
     if (!Number.isFinite(v)) return false;
     if (Number.isFinite(nodata) && Math.abs(v - nodata) < 0.01) return false;
-    // FABDEM voids are often -9999. Real land elevations stay in this band.
     return v > -100 && v < 9000;
   }
 
@@ -134,13 +215,13 @@ export async function loadFabdemDtm(url, frame, corridor, onProgress, options = 
   }
 
   return {
-    source: url,
+    source,
     crs: "EPSG:4326",
     bounds: { west, south, east, north },
     width,
     height,
-    fullWidth: fullW,
-    fullHeight: fullH,
+    fullWidth,
+    fullHeight,
     verticalOffset,
     medianBankM: medianBank,
     minSceneY,
@@ -152,26 +233,83 @@ export async function loadFabdemDtm(url, frame, corridor, onProgress, options = 
   };
 }
 
-/** Race DTM load against a timeout so the app never hangs on terrain. */
-export function loadFabdemDtmWithTimeout(url, frame, corridor, onProgress, ms = 90_000, options = {}) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`DTM timed out after ${ms}ms`)), ms);
+function openCacheDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      resolve(null);
+      return;
+    }
+    const req = indexedDB.open(DTM_CACHE_DB, DTM_CACHE_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(DTM_CACHE_STORE)) {
+        db.createObjectStore(DTM_CACHE_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
   });
-  return Promise.race([
-    loadFabdemDtm(url, frame, corridor, onProgress, options).finally(() => clearTimeout(timer)),
-    timeout,
-  ]);
 }
 
-function yieldToBrowser() {
-  return new Promise((resolve) => {
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => setTimeout(resolve, 0));
-    } else {
-      setTimeout(resolve, 0);
-    }
-  });
+async function readCachedGrid(key) {
+  try {
+    const db = await openCacheDb();
+    if (!db) return null;
+    const row = await new Promise((resolve) => {
+      const tx = db.transaction(DTM_CACHE_STORE, "readonly");
+      const store = tx.objectStore(DTM_CACHE_STORE);
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+    if (!row?.data || !row.width || !row.height) return null;
+    return {
+      source: row.source,
+      nodata: row.nodata,
+      west: row.west,
+      south: row.south,
+      east: row.east,
+      north: row.north,
+      width: row.width,
+      height: row.height,
+      fullWidth: row.fullWidth,
+      fullHeight: row.fullHeight,
+      data: new Float32Array(row.data),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function writeCachedGrid(key, grid) {
+  try {
+    const db = await openCacheDb();
+    if (!db) return;
+    const payload = {
+      source: grid.source,
+      nodata: grid.nodata,
+      west: grid.west,
+      south: grid.south,
+      east: grid.east,
+      north: grid.north,
+      width: grid.width,
+      height: grid.height,
+      fullWidth: grid.fullWidth,
+      fullHeight: grid.fullHeight,
+      data: grid.data.buffer.slice(
+        grid.data.byteOffset,
+        grid.data.byteOffset + grid.data.byteLength,
+      ),
+    };
+    await new Promise((resolve) => {
+      const tx = db.transaction(DTM_CACHE_STORE, "readwrite");
+      tx.objectStore(DTM_CACHE_STORE).put(payload, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    /* ignore cache write failures */
+  }
 }
 
 function bilinear(data, w, h, col, row, usable) {

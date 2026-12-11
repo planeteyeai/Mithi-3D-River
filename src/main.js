@@ -20,7 +20,7 @@ import {
 } from "./eye/session/jalnetraClient.js";
 import { clearLiveOverlay } from "./eye/session/liveLayers.js";
 import { buildDatasetFromKml, prepareRiverUpload } from "./eye/geo/datasetFromKml.js";
-import { loadFabdemDtmWithTimeout } from "./eye/geo/dtm.js";
+import { loadFabdemDtmWithTimeout, warmFabdemDtmGrid } from "./eye/geo/dtm.js";
 import { loadMithiDepthRaster } from "./eye/geo/applyMithiRiverDepth.js";
 import { loadLiveWaterMask } from "./eye/geo/liveWaterMask.js";
 import { initLandingFilm } from "./eye/ui/landingFilm.js";
@@ -363,8 +363,10 @@ async function dtmFromBody(dataset, body) {
 
 async function maybeDtm(dataset, session) {
   const lowMemory = isLowMemoryDevice();
+  const cores = Number(navigator.hardwareConcurrency || 0);
   const dtmTimeoutMs = lowMemory ? 18_000 : 60_000;
-  const maxSampleDim = lowMemory ? 224 : 512;
+  // 384 is the project visual target; avoid 512 (was ~30s+ on main thread).
+  const maxSampleDim = lowMemory ? 224 : cores >= 12 ? 384 : 320;
   // First load prebundled high-res Mithi FABDEM DTM with full 3D topography
   try {
     const localDtm = await loadFabdemDtmWithTimeout(
@@ -431,8 +433,17 @@ async function boot() {
     "/data/mithi/osm_mithi_corridor.json",
     "/data/mithi/osm_mithi_trees.json",
     "/data/mithi/osm_mithi_aeroway.json",
+    "/data/mithi/water_depth.json",
+    "/data/mithi/mithi_osm_bridges.json",
   ]) {
     fetch(u, { cache: "force-cache" }).catch(() => {});
+  }
+  // Decode FABDEM behind the film so terrain is ready when the dataset finishes.
+  {
+    const lowMemory = isLowMemoryDevice();
+    const cores = Number(navigator.hardwareConcurrency || 0);
+    const dtmDim = lowMemory ? 224 : cores >= 12 ? 384 : 320;
+    warmFabdemDtmGrid("/data/mithi/fabdem_dtm.tif", dtmDim).catch(() => {});
   }
   for (const u of [
     "/data/hydrology/vegetation/vegetation_health_meta.json",
@@ -655,8 +666,21 @@ async function boot() {
 
     let last = performance.now();
     let budget = 0;
+    let pausedByVisibility = false;
+    document.addEventListener("visibilitychange", () => {
+      pausedByVisibility = document.hidden;
+      if (!document.hidden) {
+        last = performance.now();
+        budget = 0;
+      }
+    });
     function loop(now) {
       requestAnimationFrame(loop);
+      if (pausedByVisibility || document.hidden) {
+        last = now;
+        budget = 0;
+        return;
+      }
       const raw = (now - last) / 1000;
       last = now;
       const q = app.getQuality?.() || { targetFps: 60 };

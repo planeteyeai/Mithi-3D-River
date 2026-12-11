@@ -2,31 +2,65 @@
  * Adaptive render quality — shared/remote sessions struggle with full GPU settings.
  *
  * Force modes via URL:
- *   ?quality=low    — phones / weak GPU / 8 GB integrated
+ *   ?quality=low    — phones / weak GPU / small CPUs
  *   ?quality=medium — default smooth profile (most users)
  *   ?quality=high   — max detail (powerful local GPU)
  *
  * Runtime: setTier() + noteFrame() auto-downgrade when FPS tanks.
+ * document.documentElement[data-perf] mirrors the active tier for CSS.
  */
 
-function isLikelySharedOrRemote() {
-  const h = location.hostname || "";
-  if (h === "localhost" || h === "127.0.0.1" || h === "[::1]") return false;
-  return true;
-}
-
+/** Weak CPU / thin laptop / low RAM — keep the scene running like a light build. */
 export function isLowMemoryDevice() {
   const memoryGb = Number(navigator.deviceMemory || 0);
   const cores = Number(navigator.hardwareConcurrency || 0);
-  const narrowTouchDevice = navigator.maxTouchPoints > 0 && window.innerWidth < 1100;
-  const constrainedViewport = window.innerWidth < 900 || window.innerHeight < 620;
-  return (memoryGb > 0 && memoryGb <= 4) || (cores > 0 && cores <= 4) || narrowTouchDevice || constrainedViewport;
+  const saveData = !!(navigator.connection && navigator.connection.saveData);
+  // Capable desktops/laptops must keep full visuals even in a narrow IDE pane.
+  if ((memoryGb >= 12 && cores >= 8) || cores >= 12 || memoryGb >= 24) return false;
+  const weakCpu = cores > 0 && cores <= 4;
+  const thinLaptop = memoryGb > 0 && memoryGb <= 4;
+  // Viewport size only counts on real phones/tablets (or unknown hardware),
+  // never as the sole reason to strip a desktop twin.
+  const phoneLike =
+    navigator.maxTouchPoints > 0 &&
+    (window.innerWidth < 1100 || window.innerHeight < 700) &&
+    (memoryGb === 0 || memoryGb <= 8) &&
+    (cores === 0 || cores <= 8);
+  return weakCpu || thinLaptop || phoneLike || saveData;
 }
 
 /** 8 GB / integrated-class — prefer medium-low defaults when no force flag. */
 export function isMidLowLaptop() {
   const memoryGb = Number(navigator.deviceMemory || 0);
-  return memoryGb > 0 && memoryGb <= 8 && !isLowMemoryDevice();
+  const cores = Number(navigator.hardwareConcurrency || 0);
+  if (isLowMemoryDevice()) return false;
+  if (memoryGb > 0 && memoryGb <= 8) return true;
+  // Many office laptops report 6–8 cores with integrated graphics and struggle at high.
+  if (cores > 0 && cores <= 8 && memoryGb > 0 && memoryGb <= 16) return true;
+  return false;
+}
+
+/** Heuristic for integrated / entry GPUs (best-effort; WebGL may be unavailable). */
+export function isLikelyIntegratedGpu() {
+  try {
+    const canvas = document.createElement("canvas");
+    const gl =
+      canvas.getContext("webgl", { powerPreference: "low-power" }) ||
+      canvas.getContext("experimental-webgl");
+    if (!gl) return false;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = String(
+      (ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) ||
+        gl.getParameter(gl.RENDERER) ||
+        "",
+    ).toLowerCase();
+    gl.getExtension?.("WEBGL_lose_context")?.loseContext?.();
+    return /intel|uhd|iris|radeon\(tm\) graphics|vega|mali|adreno|apple gpu|llvmpipe|swiftshader|microsoft basic/.test(
+      renderer,
+    );
+  } catch {
+    return false;
+  }
 }
 
 function readForcedTier() {
@@ -43,12 +77,27 @@ export function waterQualityForTier(tier) {
   return "high";
 }
 
+export function applyPerfAttr(tier) {
+  try {
+    const el = document.documentElement;
+    if (!el) return;
+    el.dataset.perf = tier || "medium";
+    el.classList.toggle("perf-low", tier === "low");
+    el.classList.toggle("perf-medium", tier === "medium");
+    el.classList.toggle("perf-high", tier === "high");
+  } catch {
+    /* ignore */
+  }
+}
+
 export function createQualityProfile() {
   const forced = readForcedTier();
-  // Default medium for smooth UX; low on weak/remote; mid-low laptops stay medium
+  const integrated = isLikelyIntegratedGpu();
+  // Default medium so visuals stay accurate; weak devices start low; FPS auto-adapts down.
+  // Hosted sessions stay medium unless the machine is actually weak (auto-downgrade handles FPS).
   let tier =
     forced ||
-    (isLowMemoryDevice() || isLikelySharedOrRemote() ? "low" : "medium");
+    (isLowMemoryDevice() ? "low" : "medium");
 
   const settings = () => profileFor(tier);
 
@@ -59,6 +108,7 @@ export function createQualityProfile() {
 
   function emit() {
     const p = settings();
+    applyPerfAttr(tier);
     for (const fn of listeners) {
       try {
         fn(tier, p);
@@ -67,6 +117,8 @@ export function createQualityProfile() {
       }
     }
   }
+
+  applyPerfAttr(tier);
 
   return {
     get tier() {
@@ -111,15 +163,17 @@ export function createQualityProfile() {
       fpsSamples.push(fps);
       if (fpsSamples.length > 40) fpsSamples.shift();
       const now = performance.now();
-      if (now - lastAdapt < 2000 || fpsSamples.length < 25) return;
+      // Adapt a bit faster on mid/low laptops so they settle into a smooth tier.
+      const adaptMs = isMidLowLaptop() || integrated ? 1400 : 2000;
+      if (now - lastAdapt < adaptMs || fpsSamples.length < 20) return;
       lastAdapt = now;
       const avg = fpsSamples.reduce((a, b) => a + b, 0) / fpsSamples.length;
-      if (avg < 32 && tier === "high") {
+      if (avg < 34 && tier === "high") {
         tier = "medium";
         fpsSamples = [];
         console.info("[perf] Auto quality → medium (avg FPS", avg.toFixed(0), ")");
         emit();
-      } else if (avg < 26 && tier === "medium") {
+      } else if (avg < 28 && tier === "medium") {
         tier = "low";
         fpsSamples = [];
         console.info("[perf] Auto quality → low (avg FPS", avg.toFixed(0), ")");
@@ -138,11 +192,11 @@ function profileFor(tier) {
       shadows: false,
       shadowMapSize: 512,
       preserveDrawingBuffer: false,
-      targetFps: 30,
-      labelHz: 6,
-      lodHz: 4,
-      chainageHz: 8,
-      coordLabelHz: 3,
+      targetFps: 28,
+      labelHz: 5,
+      lodHz: 3,
+      chainageHz: 6,
+      coordLabelHz: 2,
       softShadow: false,
       maxTrees: 750,
       maxVegTypeTrees: 1800,
@@ -157,21 +211,22 @@ function profileFor(tier) {
       buildingHeroMax: 80,
       buildingNearMax: 1400,
       buildingMidMax: 2800,
+      glassBlur: false,
     };
   }
   if (tier === "medium") {
     return {
       tier,
-      pixelRatioMax: isMidLowLaptop() ? 1.05 : 1.15,
-      antialias: true,
+      pixelRatioMax: isMidLowLaptop() ? 1.0 : 1.15,
+      antialias: !isMidLowLaptop(),
       shadows: false,
       shadowMapSize: 1024,
       preserveDrawingBuffer: false,
-      targetFps: 50,
-      labelHz: 10,
-      lodHz: 6,
-      chainageHz: 12,
-      coordLabelHz: 5,
+      targetFps: isMidLowLaptop() ? 40 : 50,
+      labelHz: 8,
+      lodHz: 5,
+      chainageHz: 10,
+      coordLabelHz: 4,
       softShadow: false,
       maxTrees: 2800,
       maxVegTypeTrees: 3500,
@@ -186,6 +241,7 @@ function profileFor(tier) {
       buildingHeroMax: 400,
       buildingNearMax: 6000,
       buildingMidMax: 12000,
+      glassBlur: true,
     };
   }
   return {
@@ -214,6 +270,7 @@ function profileFor(tier) {
     buildingHeroMax: 600,
     buildingNearMax: 8000,
     buildingMidMax: 18000,
+    glassBlur: true,
   };
 }
 

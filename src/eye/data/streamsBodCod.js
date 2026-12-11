@@ -206,7 +206,13 @@ function applyStreamsBodCodText(text, source) {
   if (typeof document !== "undefined") {
     document.dispatchEvent(
       new CustomEvent("streams-bod-cod-ready", {
-        detail: { streams: streamList, meta: streamsBodCodMeta, live: /live|jalnetra/i.test(source) },
+        detail: {
+          streams: streamList,
+          meta: streamsBodCodMeta,
+          live: source === "jalnetra-live",
+          backend: /jalnetra/i.test(source),
+          cached: /cache/i.test(source),
+        },
       }),
     );
   }
@@ -252,11 +258,16 @@ export async function ensureStreamsBodCod() {
 
 if (typeof window !== "undefined") {
   window.addEventListener("planeteye-endpoint", (e) => {
-    if (e.detail?.id !== "streams-bod-cod" || e.detail?.ok !== true || !e.detail?.live) return;
+    if (e.detail?.id !== "streams-bod-cod" || e.detail?.ok !== true) return;
     const text = window.__RIVER_SESSION__?.streamsBodCodKmlText;
     if (!text) return;
     try {
-      applyLiveStreamsBodCodKml(text, "jalnetra-live");
+      const source = e.detail?.live
+        ? "jalnetra-live"
+        : e.detail?.sameDay
+          ? "jalnetra-same-day-cache"
+          : "jalnetra-cached-result";
+      applyLiveStreamsBodCodKml(text, source);
       loadPromise = Promise.resolve({ streams: streamList, meta: streamsBodCodMeta });
     } catch (err) {
       console.warn("[streams-bod-cod] live apply failed", err?.message || err);

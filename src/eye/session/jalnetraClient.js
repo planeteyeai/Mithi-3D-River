@@ -754,6 +754,24 @@ async function getRecentHistory(componentId) {
   }
 }
 
+async function hydrateCachedStreamsBodCodKml(session) {
+  if (session?.streamsBodCodKmlText) return session.streamsBodCodKmlText;
+  const body = session?.results?.["streams-bod-cod"] || session?.results?.streams_bod_cod;
+  const ref = collectKmlRefs(body)[0];
+  if (!ref) return null;
+  try {
+    const href = kmlDownloadUrl("streams-bod-cod", ref.url || ref.id || body?.kml_id);
+    const text = ref.inlineKml || (href ? await downloadText(href) : null);
+    if (text && /<(?:\w+:)?Placemark\b/i.test(text)) {
+      session.streamsBodCodKmlText = text;
+      return text;
+    }
+  } catch (err) {
+    console.warn("[streams-bod-cod] cached KML unavailable", err?.message || err);
+  }
+  return null;
+}
+
 async function markSameDayCached(spec, session, onProgress) {
   // Ensure session has the today's live payload (not only a progress ping).
   if (!session.results?.[spec.id]) {
@@ -764,6 +782,9 @@ async function markSameDayCached(spec, session, onProgress) {
       /* keep going — UI may already be hydrated */
     }
   }
+  // Reuse today's backend-generated per-pixel stream KML as well as its JSON
+  // summary. Without this, the UI silently keeps the bundled October snapshot.
+  if (spec.id === "streams-bod-cod") await hydrateCachedStreamsBodCodKml(session);
   // Do not download dozens of pollutant KMLs during startup. They resolve when the user opens the layer.
   onProgress?.({ id: spec.id, state: "ok", fromCache: true, sameDay: true });
   window.dispatchEvent(
@@ -913,10 +934,14 @@ export async function fetchEndpointNow(id, opts = {}) {
   }
   // Same calendar day already in Postgres → reuse (no second live POST), unless forceLive.
   if (!forceLive && (await hasSameDayHistory(id))) {
-    if (session.results?.[id]) return session.results[id];
+    if (session.results?.[id]) {
+      if (id === "streams-bod-cod") await hydrateCachedStreamsBodCodKml(session);
+      return session.results[id];
+    }
     const cached = await getLatestComponentHistory(id);
     if (cached?.payload) {
       session.results[id] = cached.payload;
+      if (id === "streams-bod-cod") await hydrateCachedStreamsBodCodKml(session);
       window.dispatchEvent(
         new CustomEvent("planeteye-endpoint", {
           detail: { id, ok: true, fromCache: true, sameDay: true },

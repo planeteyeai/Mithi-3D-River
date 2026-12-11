@@ -12744,3 +12744,190 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
     z-index: 80 !important;
   }
 }
+
+/* ─── Desktop / laptop layout pass (1366 → 1920+) ───
+   Keeps brand, nav icons, telemetry cards, tools, and chainage clear of each other
+   on common laptop widths and short 768px-tall screens. */
+@media (min-width: 1025px) and (max-width: 1366px) {
+  #ui-root.gis-ui {
+    --ctrl-size: 42px;
+    --ctrl-gap: 6px;
+  }
+  #ui-root.gis-ui .analytics-controls,
+  #ui-root.gis-ui .top-navigation {
+    max-width: min(380px, calc(100vw - 560px));
+    gap: 8px;
+  }
+  #ui-root.gis-ui .analytics-controls .nav-button.glass-btn {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    max-width: 40px !important;
+  }
+  #ui-root.gis-ui .weather-widget,
+  #ui-root.gis-ui.map-focus.bod-cod-focus .weather-widget {
+    max-width: min(460px, calc(48vw - 28px)) !important;
+    gap: 6px;
+  }
+  #ui-root.gis-ui .weather-widget .glass-panel-card {
+    padding: 7px 9px;
+  }
+  #ui-root.gis-ui .weather-widget .weather-card {
+    max-width: 112px;
+  }
+  #ui-root.gis-ui .weather-widget .metric-val {
+    font-size: 15px !important;
+  }
+  #ui-root.gis-ui .gis-tools-stack {
+    top: 12px;
+    right: 10px;
+    width: 50px;
+    gap: 8px;
+  }
+  #ui-root.gis-ui .gis-tools-stack .map-ctrl-btn--labeled,
+  #ui-root.gis-ui .gis-tools-stack .weather-tool-btn,
+  #ui-root.gis-ui .gis-tools-stack .view-toggle {
+    width: 44px;
+    min-width: 44px;
+    height: 38px;
+  }
+  #ui-root.gis-ui .chainage-ruler {
+    width: min(1100px, calc(100vw - 20px));
+  }
+  #ui-root.gis-ui .left-ui-stack,
+  #ui-root.gis-ui .river-data-panel,
+  #ui-root.gis-ui .live-reach-panel {
+    max-width: min(280px, calc(34vw - 12px));
+  }
+}
+
+@media (min-width: 1367px) and (max-width: 1600px) {
+  #ui-root.gis-ui .analytics-controls,
+  #ui-root.gis-ui .top-navigation {
+    max-width: min(400px, calc(100vw - 540px));
+  }
+  #ui-root.gis-ui .weather-widget,
+  #ui-root.gis-ui.map-focus.bod-cod-focus .weather-widget {
+    max-width: min(500px, calc(46vw - 32px)) !important;
+  }
+}
+
+@media (min-width: 1025px) and (max-height: 820px) {
+  #ui-root.gis-ui .gis-tools-stack {
+    top: 8px;
+    gap: 5px;
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+  }
+  #ui-root.gis-ui .gis-tools-stack::-webkit-scrollbar { display: none; }
+  #ui-root.gis-ui .gis-tools-stack .map-ctrl-label,
+  #ui-root.gis-ui .gis-tools-stack .view-toggle-title {
+    display: none;
+  }
+  #ui-root.gis-ui .depth-legend--corner {
+    max-height: calc(100dvh - 140px);
+    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 70px);
+  }
+  #ui-root.gis-ui .depth-legend .depth-bar { min-height: 64px; }
+  #ui-root.gis-ui .chainage-ruler {
+    bottom: max(2px, env(safe-area-inset-bottom));
+  }
+  #ui-root.gis-ui .weather-widget .glass-panel-card {
+    padding: 6px 9px;
+  }
+}
+
+/* Compact 13–14" laptop + short height (e.g. 1366×768). */
+@media (max-width: 1366px) and (max-height: 800px) and (min-width: 1025px) {
+  #ui-root.gis-ui .analytics-controls .nav-button.glass-btn,
+  #ui-root.gis-ui .geology-module-btn.glass-surface,
+  #ui-root.gis-ui .wq-hud__item.glass-surface,
+  .poll-hud .poll-hud__item.glass-surface,
+  #ui-root.gis-ui .lu-hud__item.glass-surface {
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    min-height: 36px !important;
+    max-width: 36px !important;
+    border-radius: 10px !important;
+  }
+  #ui-root.gis-ui .weather-widget,
+  #ui-root.gis-ui.map-focus.bod-cod-focus .weather-widget {
+    max-width: min(420px, calc(46vw - 24px)) !important;
+  }
+  #ui-root.gis-ui .chainage-step-station {
+    font-size: clamp(22px, 2.6vw, 32px);
+  }
+}
+
+/* Tablet / small laptop: keep frosted cards readable without covering the river. */
+@media (min-width: 641px) and (max-width: 1024px) {
+  #ui-root.gis-ui .analytics-controls,
+  #ui-root.gis-ui .top-navigation {
+    top: max(8px, env(safe-area-inset-top)) !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    max-width: calc(100vw - 24px);
+  }
+  #ui-root.gis-ui .weather-widget,
+  #ui-root.gis-ui.map-focus.bod-cod-focus .weather-widget {
+    top: calc(max(8px, env(safe-area-inset-top)) + 54px) !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) scale(0.94) !important;
+    transform-origin: top center;
+    justify-content: center;
+    max-width: min(720px, calc(100vw - 20px)) !important;
+  }
+  #ui-root.gis-ui .gis-tools-stack {
+    top: calc(max(8px, env(safe-area-inset-top)) + 168px);
+  }
+  #ui-root.gis-ui .gis-brand {
+    max-width: min(180px, calc(100vw - 280px));
+  }
+}
+
+/* Low-end CPU / adaptive quality: drop expensive blur; keep the same layout. */
+html.perf-low #ui-root.gis-ui .glass-surface,
+html.perf-low .poll-hud .glass-surface,
+html.perf-low #ui-root.gis-ui .geology-module-btn.glass-surface,
+html.perf-low #ui-root.gis-ui .wq-hud__item.glass-surface,
+html.perf-low .poll-hud .poll-hud__item.glass-surface,
+html.perf-low #ui-root.gis-ui .lu-hud__item.glass-surface,
+html.perf-low #ui-root.gis-ui .map-ctrl-btn,
+html.perf-low #ui-root.gis-ui .chainage-step-hud,
+html.perf-low #ui-root.gis-ui .layers-panel,
+html.perf-low #ui-root.gis-ui .settings-panel,
+html.perf-low #ui-root.gis-ui .bod-cod-hud,
+html[data-perf="low"] #ui-root.gis-ui .glass-surface,
+html[data-perf="low"] .poll-hud .glass-surface {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: linear-gradient(145deg, rgba(18, 32, 48, 0.88) 0%, rgba(12, 22, 36, 0.82) 100%) !important;
+}
+html.perf-low #ui-root.gis-ui .glass-surface::before,
+html.perf-low .poll-hud .glass-surface::before,
+html[data-perf="low"] #ui-root.gis-ui .glass-surface::before,
+html[data-perf="low"] .poll-hud .glass-surface::before {
+  display: none !important;
+}
+html.perf-low #ui-root.gis-ui .glass-surface:hover,
+html.perf-low .poll-hud .glass-surface:hover {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #ui-root.gis-ui .glass-surface,
+  .poll-hud .glass-surface,
+  #ui-root.gis-ui .map-ctrl-btn {
+    transition: none !important;
+  }
+  #ui-root.gis-ui .glass-surface:hover,
+  .poll-hud .glass-surface:hover {
+    transform: none;
+  }
+}
+

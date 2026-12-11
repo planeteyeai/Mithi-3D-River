@@ -685,7 +685,9 @@ export async function buildDatasetFromKml(prepared, onProgress) {
               .then((aeroRes) => (aeroRes.ok ? aeroRes.json() : null))
               .catch(() => null);
             let sliceAt = performance.now();
-            const sliceBudgetMs = Number(navigator.hardwareConcurrency) <= 4 ? 8 : 14;
+            // Longer slices on strong CPUs finish urban GIS sooner; weak CPUs keep short slices so the UI stays responsive.
+            const cores = Number(navigator.hardwareConcurrency) || 0;
+            const sliceBudgetMs = cores <= 4 ? 8 : cores <= 8 ? 16 : 28;
             
             // 1. Process verified OSM buildings & houses
             const buildings = [];
