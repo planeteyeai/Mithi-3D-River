@@ -18,7 +18,7 @@ import {
 } from "../services/bodCodPixelService.js";
 import { streamBodCodAtPoint, streamBodCodOriginal } from "../data/streamsBodCod.js";
 import { isRiverConnectedDrainage } from "./drainage/flowDirectionResolver.js";
-import { localToLonLat } from "../geo/geoReference.js";
+import { localToLonLat, worldToGeo } from "../geo/geoReference.js";
 
 // Prefetch so top-bar + click tips have BOD/COD ready.
 void ensureBodCodPixels().catch((err) => {
@@ -53,7 +53,8 @@ const LULC_HOVER = {
 
 export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset, tooltip, opts = {}) {
   const resolveCam = () => (typeof camera === "function" ? camera() : camera);
-  const targets = Array.isArray(riverMeshes) ? [...riverMeshes] : [riverMeshes];
+  const riverTargets = Array.isArray(riverMeshes) ? [...riverMeshes] : [riverMeshes];
+  const targets = [...riverTargets];
   if (terrainMesh) targets.push(terrainMesh);
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -157,7 +158,7 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
         wz = pt.z;
       }
     }
-    return { wx, wz };
+    return { wx, wz, hit: planeHit || null };
   }
 
   function pickBankErosionAtPointer() {
@@ -794,7 +795,7 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
 
     // Joining Streams — hover = BOD/COD tip; click = select. Never freeze camera.
     if (state.joiningStreamsMode && state.showDrainage && !state.cinematicActive) {
-      const { wx, wz } = pickWorldXZ();
+      const { wx, wz, hit: worldHit } = pickWorldXZ();
       if (wx != null) {
         const drainageGroup = getDrainageGroup?.();
         // Wider hit radius so streams are easy to hover with the mouse
@@ -803,7 +804,7 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
           const m = nullah.meta || {};
           const flowRec = getNallaFlow?.()?.userData?.getRecordByPickMeta?.(m) || null;
           // Connected + given Upstream 01–N
-          if (isRiverConnectedDrainage(flowRec)) {
+          if (flowRec && Number.isFinite(Number(/upstream\s*0*(\d+)/i.exec(String(flowRec.meta?.name || flowRec.name || ""))?.[1]))) {
             if (fromClick) {
               state.joiningStreamsTipActive = true;
               riverWidthMeasure?.hide?.();
@@ -812,21 +813,29 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
               state.hover = { x: nullah.hit.x, z: nullah.hit.z, nullah: m.name };
               return;
             }
-            let lon = nullah.hit.lon ?? flowRec?.outletLon;
-            let lat = nullah.hit.lat ?? flowRec?.outletLat;
-            if ((lon == null || lat == null) && dataset.frame?.toLonLat) {
+            const geoHit = worldToGeo(nullah.hit.x, nullah.hit.z, nullah.hit.y);
+            let lon = Number.isFinite(geoHit?.lon) ? geoHit.lon : nullah.hit.lon ?? flowRec?.outletLon;
+            let lat = Number.isFinite(geoHit?.lat) ? geoHit.lat : nullah.hit.lat ?? flowRec?.outletLat;
+            if ((!Number.isFinite(lon) || !Number.isFinite(lat)) && dataset.frame?.toLonLat) {
               const ll = dataset.frame.toLonLat(nullah.hit.x, nullah.hit.z);
               lon = ll.lon;
               lat = ll.lat;
             }
             const streamName = (() => {
+              const streamNo = Number(/upstream\s*0*(\d+)/i.exec(String(flowRec?.meta?.name || flowRec?.name || flowRec?.displayName || ""))?.[1]);
+              const verified = window.RiverEyeJoiningStreams?.getStreamName?.(streamNo);
+              if (verified) return verified;
               const n = String(flowRec?.displayName || m.name || m.nameEn || m.intName || "").trim();
               return n && !/^unnamed\b/i.test(n) ? n : "";
             })();
-            // One original pixel for tip + floating label + nav (no blend).
-            const wq =
-              streamBodCodAtPoint(flowRec || streamName, lon, lat) ||
-              streamBodCodOriginal(flowRec || streamName);
+            const streamSample = window.RiverEyeJoiningStreams?.getStreamSampleAtPoint?.(flowRec, nullah.hit);
+            const calibrated = streamSample && Number.isFinite(streamSample.bod) && Number.isFinite(streamSample.cod)
+              ? streamSample
+              : null;
+            const tooltipName = calibrated && Number.isFinite(calibrated.progress)
+              ? `${streamName} (${Math.round(calibrated.progress * 100)}%)`
+              : streamName;
+            const wq = calibrated || streamBodCodAtPoint(flowRec || streamName, lon, lat) || streamBodCodOriginal(flowRec || streamName);
             const bodV = Number.isFinite(wq?.bod) ? wq.bod : wq?.bodMean;
             const codV = Number.isFinite(wq?.cod) ? wq.cod : wq?.codMean;
             const sample = wq
@@ -847,7 +856,7 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
             tooltip.show(e.clientX, e.clientY, {
               nullahHover: true,
               joiningHover: true,
-              name: streamName,
+              name: tooltipName,
               displayId: m.osmId || "",
               waterway: m.waterway,
               typeLabel: waterwayLabel(m.waterway),
@@ -878,6 +887,24 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
       );
       if (!fromClick) {
         // fall through for other hover tips only when not over a nullah
+      }
+      // River hover in Joining Streams: report WQ at the exact projected point.
+      const riverHit = worldHit && riverTargets.includes(worldHit.object) ? worldHit : null;
+      if (riverHit && dataset.frame?.toLonLat) {
+        const worldGeo = worldToGeo(riverHit.point.x, riverHit.point.z, riverHit.point.y);
+        const geo = Number.isFinite(worldGeo?.lon) && Number.isFinite(worldGeo?.lat)
+          ? worldGeo
+          : dataset.frame.toLonLat(riverHit.point.x, riverHit.point.z);
+        if (geo && Number.isFinite(geo.lon) && Number.isFinite(geo.lat)) {
+          const q = sampleBodCodHere(dataset.chainage, null, geo.lon, geo.lat);
+          tooltip.show(e.clientX, e.clientY, {
+            joiningHover: true, name: "Mithi River", lon: geo.lon, lat: geo.lat,
+            bodMgL: Number.isFinite(q?.bod) ? q.bod : null,
+            codMgL: Number.isFinite(q?.cod) ? q.cod : null,
+            waterway: "river", typeLabel: "Mithi River",
+          });
+          return;
+        }
       }
       // Empty click: do not clear / re-pick drainage; allow river/chainage handlers below
     } else if (state.joiningStreamsTipActive && !state.joiningStreamsMode) {
@@ -1102,6 +1129,7 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
             depthMin: feat.depthMin,
             depthMax: feat.depthMax,
             depthMid: feat.depthMid,
+            depthLabel: feat.depthLabel,
             areaM2: feat.areaM2,
             featureId: feat.id,
             elevation: elev,

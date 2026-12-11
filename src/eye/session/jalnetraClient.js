@@ -526,7 +526,8 @@ async function resolvePollutionDocuments(componentId, body) {
   if (Array.isArray(body._pollutionDocuments)) return false;
   const refs = collectKmlRefs(body).slice(0, 40);
   const documents = [];
-  for (const ref of refs) {
+  for (let index = 0; index < refs.length; index++) {
+    const ref = refs[index];
     const item = {
       path: ref.path,
       id: ref.id,
@@ -545,7 +546,15 @@ async function resolvePollutionDocuments(componentId, body) {
     } else if (ref.id || ref.url) {
       try {
         const href = kmlDownloadUrl(componentId, ref.url || ref.id);
-        item.kmlText = await downloadText(href);
+        const timeout = new AbortController();
+        const timer = setTimeout(() => timeout.abort(), 12_000);
+        try {
+          const response = await fetch(href, { signal: timeout.signal, headers: { "ngrok-skip-browser-warning": "true" } });
+          if (!response.ok) throw new Error(`Download failed (HTTP ${response.status})`);
+          item.kmlText = await response.text();
+        } finally {
+          clearTimeout(timer);
+        }
         item.status = "loaded";
         delete item.error;
       } catch (err) {
@@ -556,6 +565,7 @@ async function resolvePollutionDocuments(componentId, body) {
     documents.push(item);
   }
   body._pollutionDocuments = documents;
+  if (refs.length < collectKmlRefs(body).length) body._pollutionDocumentsTruncated = true;
   if (documents.length) {
     const loaded = documents.filter((doc) => doc.status === "loaded").length;
     console.info(`[pollution:${componentId}] resolved ${loaded}/${documents.length} KML documents`);
@@ -613,7 +623,8 @@ async function runOneEndpoint(spec, session, onProgress) {
   );
   try {
     const body = await postEndpoint(spec, session);
-    await resolvePollutionDocuments(spec.id, body);
+    // Keep the API-result queue moving. Resolve downloadable KMLs lazily when that layer is opened.
+    if (!POLLUTION_ENDPOINTS.has(spec.id)) await resolvePollutionDocuments(spec.id, body);
     // Live wins: swap over DB/session stale body.
     if (body && typeof body === "object") body._liveOnce = true;
     session.results[spec.id] = body;
@@ -753,10 +764,7 @@ async function markSameDayCached(spec, session, onProgress) {
       /* keep going — UI may already be hydrated */
     }
   }
-  if (POLLUTION_ENDPOINTS.has(spec.id) && session.results?.[spec.id]) {
-    const enriched = await resolvePollutionDocuments(spec.id, session.results[spec.id]);
-    if (enriched) await persistLiveToHistory(spec.id, session.results[spec.id], session);
-  }
+  // Do not download dozens of pollutant KMLs during startup. They resolve when the user opens the layer.
   onProgress?.({ id: spec.id, state: "ok", fromCache: true, sameDay: true });
   window.dispatchEvent(
     new CustomEvent("planeteye-endpoint", {

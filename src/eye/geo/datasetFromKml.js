@@ -652,9 +652,9 @@ export async function buildDatasetFromKml(prepared, onProgress) {
     mainStemKml: mandoviSources?.mainStemKml || prepared.mainStemKml || "",
     depthOverlay: isMandovi
       ? {
-          url: "/data/mithi/mithi_river_depth_overlay.png",
-          kmlUrl: "/data/mithi/mithi_river_depth.kml",
-          legendUrl: "/data/mithi/mithi_river_water_depth.json",
+          url: "/data/mithi/mithi_river_depth_styled_full_overlay.png",
+          kmlUrl: "/data/mithi/mula_mutha_river_depth_styled_full.kml",
+          legendUrl: "/data/mithi/mithi_river_depth_styled_full.json",
           // LatLonBox from src/data/mithi_river_depth.kml
           north: 19.08782672,
           south: 19.04514933,
@@ -665,8 +665,9 @@ export async function buildDatasetFromKml(prepared, onProgress) {
           source: "mula_mutha_river_depth_styled_full.kml",
           provenance: "MAPPED DEPTH · 1.5–2.0 m",
           remapToHydroBlues: false,
-          remapToLegendClasses: true,
+          remapToLegendClasses: false,
           sourceIsGyor: true,
+          sourceIsKmlPalette: true,
         }
       : null,
     isMandovi,

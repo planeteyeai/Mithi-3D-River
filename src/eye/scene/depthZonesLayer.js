@@ -25,9 +25,9 @@ export const BATHYMETRY_OVERLAY = {
 
 /** Mithi depth GroundOverlay from WATER DEPTH MITHI.kml (Light Blue → Dark Navy). */
 export const MANDOVI_BATHYMETRY_OVERLAY = {
-  url: "/data/mithi/mithi_river_depth_overlay.png",
-  kmlUrl: "/data/mithi/mithi_river_depth.kml",
-  legendUrl: "/data/mithi/mithi_river_water_depth.json",
+  url: "/data/mithi/mithi_river_depth_styled_full_overlay.png",
+  kmlUrl: "/data/mithi/mula_mutha_river_depth_styled_full.kml",
+  legendUrl: "/data/mithi/mithi_river_depth_styled_full.json",
   north: 19.08782672,
   south: 19.04514933,
   east: 72.87929619,
@@ -39,7 +39,8 @@ export const MANDOVI_BATHYMETRY_OVERLAY = {
   /** Source PNG is already Light Blue → Dark Navy — render original KML colours directly. */
   remapToHydroBlues: false,
   remapToLegendClasses: false,
-  sourceIsGyor: false,
+  sourceIsGyor: true,
+  sourceIsKmlPalette: true,
 };
 
 /** Legend ramp sampled from the KMZ depth_legend.png, shallow → deep. */
@@ -63,6 +64,14 @@ export const MANDOVI_DEPTH_RAMP = [
   "#002A4E", // Deep (>4.5 m)
 ];
 
+/** Exact 20-bin source palette from mula_mutha_river_depth_styled_full.kml, shallow to deep. */
+export const MITHI_KML_DEPTH_COLORS = [
+  "#bff0f8", "#a6e9f2", "#8ce1ee", "#73dae8", "#5dcee8",
+  "#4cbeeb", "#3baeEE", "#2a9ef1", "#208fed", "#1d84e0",
+  "#1a77d3", "#176bc6", "#1460ba", "#1256ac", "#104ba0",
+  "#0e4192", "#0c3886", "#0b3179", "#09296c", "#092260",
+];
+
 /** Display palette matching Permanent Water reference (cerulean sheet). */
 export const MANDOVI_HYDRO_DISPLAY_RAMP = [
   "#7AD4F0",
@@ -76,8 +85,8 @@ export const MANDOVI_HYDRO_DISPLAY_RAMP = [
 ];
 
 const PICK_MIN_ALPHA = 77;
-const GRID_SEG_X = 420;
-const GRID_SEG_Z = 84;
+const GRID_SEG_X = 280;
+const GRID_SEG_Z = 56;
 
 /**
  * Raster bathymetry layer — KMZ image draped just above the river surface.
@@ -110,10 +119,10 @@ export function createDepthZonesLayer(dataset) {
       : Boolean(isMandovi && !remapHydro);
   const sourceIsGyor = box.sourceIsGyor === true;
   // 2 = GYOR source → blue legend; 3 = blue/hydro source → blue legend
-  const remapMode = remapLegend ? (sourceIsGyor ? 2 : 3) : remapHydro ? 1 : 0;
+  const remapMode = box.sourceIsKmlPalette ? 4 : remapLegend ? (sourceIsGyor ? 2 : 3) : remapHydro ? 1 : 0;
 
   const geometry = buildDrapedGrid(box, stations);
-  const texture = new THREE.TextureLoader().load(`${box.url}?v=mithi-river-depth-2026-12-07`, (tex) => {
+const texture = new THREE.TextureLoader().load(`${box.url}?v=mithi-source-kml-2026-12-10`, (tex) => {
     pixels = readPixels(tex.image);
   });
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -135,7 +144,7 @@ export function createDepthZonesLayer(dataset) {
     const c = new THREE.Color(h);
     return new THREE.Vector3(c.r, c.g, c.b);
   });
-  const legendRamp = MANDOVI_DEPTH_RAMP.map((h) => {
+  const legendRamp = (box.sourceIsKmlPalette ? MITHI_KML_DEPTH_COLORS : MANDOVI_DEPTH_RAMP).map((h) => {
     const c = new THREE.Color(h);
     return new THREE.Vector3(c.r, c.g, c.b);
   });
@@ -165,7 +174,7 @@ export function createDepthZonesLayer(dataset) {
       uniform float uRemap;
       uniform vec3 uSrcRamp[4];
       uniform vec3 uDstRamp[8];
-      uniform vec3 uLegendRamp[4];
+      uniform vec3 uLegendRamp[20];
       varying vec2 vUv;
 
       float sourceDepthT(vec3 rgb) {
@@ -205,6 +214,17 @@ export function createDepthZonesLayer(dataset) {
         return mix(lumT, bestT, step(bestD, 0.12));
       }
 
+      float sourceKmlDepthT(vec3 rgb) {
+        float bestT = 0.0;
+        float bestD = 1e9;
+        for (int k = 0; k < 20; k++) {
+          vec3 d = uLegendRamp[k] - rgb;
+          float dist = dot(d, d);
+          if (dist < bestD) { bestD = dist; bestT = (float(k) + 0.5) / 20.0; }
+        }
+        return bestT;
+      }
+
       vec3 hydroColor(float t) {
         float f = clamp(t, 0.0, 1.0) * 7.0;
         int k = int(floor(f));
@@ -217,6 +237,10 @@ export function createDepthZonesLayer(dataset) {
 
       // Soft blue ramp — no hard class polygons
       vec3 legendClassColor(float t) {
+        if (uRemap > 3.5) {
+          int index = int(floor(clamp(t, 0.0, 0.999999) * 20.0));
+          return uLegendRamp[index];
+        }
         float te = smoothstep(0.0, 1.0, clamp(t, 0.0, 1.0));
         vec3 c = mix(uLegendRamp[0], uLegendRamp[1], smoothstep(0.0, 0.38, te));
         c = mix(c, uLegendRamp[2], smoothstep(0.28, 0.68, te));
@@ -233,7 +257,11 @@ export function createDepthZonesLayer(dataset) {
         float edge = uReveal * 1.08;
         float mask = 1.0 - smoothstep(edge - 0.08, edge, vUv.x);
         vec3 col = c.rgb;
-        if (uRemap > 2.5) {
+        if (uRemap > 3.5) {
+          float t = sourceKmlDepthT(c.rgb);
+          col = legendClassColor(t);
+          a = mix(max(a, 0.72), 1.0, smoothstep(0.2, 0.9, t));
+        } else if (uRemap > 2.5) {
           // Blue MNDWI intensity → blue depth classes
           float t = hydroDepthT(c.rgb);
           col = legendClassColor(t);
@@ -297,7 +325,7 @@ export function createDepthZonesLayer(dataset) {
     classes: ramp.length,
     depthRange: [box.minDepth, box.maxDepth],
     provenance: isMandovi ? "RELATIVE ESTIMATE · mithi_river_depth.kml" : "DERIVED",
-    legendRamp: isMandovi ? MANDOVI_DEPTH_RAMP.slice() : BATHYMETRY_RAMP.slice(),
+    legendRamp: isMandovi ? (box.sourceIsKmlPalette ? MITHI_KML_DEPTH_COLORS.slice() : MANDOVI_DEPTH_RAMP.slice()) : BATHYMETRY_RAMP.slice(),
     remapMode,
     sourceIsGyor,
   };
@@ -336,7 +364,9 @@ export function createDepthZonesLayer(dataset) {
     const d = pixels.data;
     if (d[i + 3] < PICK_MIN_ALPHA) return null;
     const depth = isMandovi
-      ? (sourceIsGyor || remapMode === 2
+      ? (box.sourceIsKmlPalette
+          ? sourceKmlColorToDepth(d[i], d[i + 1], d[i + 2], box.minDepth, box.maxDepth)
+          : sourceIsGyor || remapMode === 2
           ? mandoviColorToDepth(d[i], d[i + 1], d[i + 2], box.minDepth, box.maxDepth)
           : hydroBlueToDepth(d[i], d[i + 1], d[i + 2], box.minDepth, box.maxDepth))
       : colorToDepth(d[i], d[i + 1], d[i + 2], box.minDepth, box.maxDepth);
@@ -354,7 +384,7 @@ export function createDepthZonesLayer(dataset) {
     }
   };
 
-  console.info("Bathymetry raster layer (KMZ)", group.userData.stats);
+  console.info("Bathymetry raster layer (KML bins)", group.userData.stats);
   return group;
 }
 
@@ -379,7 +409,27 @@ export function pickDepthZoneAt(group, x, z) {
     let depthMin = 1.5;
     let depthMax = 1.625;
     let color = MANDOVI_DEPTH_RAMP[0];
-    if (d >= 1.875) {
+    if (String(group?.userData?.stats?.source || "").includes("styled_full.kml")) {
+      const bin = Math.max(0, Math.min(19, Math.floor((d - minDepth) / 0.025)));
+      depthMin = minDepth + bin * 0.025;
+      depthMax = Math.min(maxDepth, depthMin + 0.025);
+      depthClass = `${depthMin.toFixed(3)}–${depthMax.toFixed(3)} m`;
+      color = MITHI_KML_DEPTH_COLORS[bin];
+      return {
+        id: `bathy-${Math.round(x)}-${Math.round(z)}`,
+        name: "Water Depth (source KML)",
+        depthClass,
+        depthMin,
+        depthMax,
+        depthMid: hit.depth,
+        depthLabel: `${hit.depth.toFixed(3)} m`,
+        color,
+        x,
+        z,
+        lon: hit.lon,
+        lat: hit.lat,
+      };
+    } else if (d >= 1.875) {
       depthClass = "Deep (> 1.88 m)";
       depthMin = 1.875;
       depthMax = Math.max(maxDepth, 2.0);
@@ -574,6 +624,20 @@ function mandoviColorToDepth(r, g, b, minDepth, maxDepth) {
     }
   }
   return minDepth + best * (maxDepth - minDepth);
+}
+
+function sourceKmlColorToDepth(r, g, b, minDepth, maxDepth) {
+  let bestT = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < MITHI_KML_DEPTH_COLORS.length; i++) {
+    const hex = MITHI_KML_DEPTH_COLORS[i];
+    const cr = parseInt(hex.slice(1, 3), 16);
+    const cg = parseInt(hex.slice(3, 5), 16);
+    const cb = parseInt(hex.slice(5, 7), 16);
+    const d = (cr-r)**2 + (cg-g)**2 + (cb-b)**2;
+    if (d < bestD) { bestD = d; bestT = i / 20; }
+  }
+  return minDepth + Math.min(0.999999, bestT) * (maxDepth - minDepth);
 }
 
 function waterYAt(x, z, stations) {

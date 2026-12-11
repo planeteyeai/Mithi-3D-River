@@ -10,7 +10,7 @@ import { SURFACE_Y } from "../river.js";
 import { lonLatToLocal } from "../../geo/geoReference.js";
 
 /** Clearance above terrain so pipes rest on ground without floating or burying (scene metres). */
-const PIPE_CLEARANCE = 0.28;
+const PIPE_CLEARANCE = 0.85;
 
 /** Authoritative confluence meters along Mula–Mutha (never drainage-local 0). */
 function getActualRiverChainageMeters(rec) {
@@ -39,99 +39,39 @@ export function computeDrainageFocusPose(rec, mode = "drainage-focus") {
     console.warn("[JoiningStreams] Drainage has insufficient camera points");
     return null;
   }
-
-  let len = 0;
+  const points = [];
   try {
-    len = rec.curve.getLength?.() || rec.curveLength || 0;
-  } catch {
-    len = rec.curveLength || 0;
-  }
-
-  const overview = mode === "overview";
-  // Oblique aerial: focus mid-channel, look toward confluence (reference composition)
-  const focusT = overview ? 0.48 : 0.62;
-  const upstreamT = overview ? 0.2 : 0.32;
-  const outletT = 1.0;
-
-  let focusPoint;
-  let upstreamPoint;
-  let outletPoint;
-  try {
-    focusPoint = rec.curve.getPointAt(focusT);
-    upstreamPoint = rec.curve.getPointAt(upstreamT);
-    outletPoint = rec.curve.getPointAt(outletT);
+    for (let i = 0; i <= 48; i++) points.push(rec.curve.getPointAt(i / 48));
   } catch {
     console.warn("[JoiningStreams] Drainage has insufficient camera points");
     return null;
   }
-
-  // Prefer actual confluence as look bias when available
-  const bank = rec.connection?.bankPoint;
   const river = rec.connection?.riverPoint;
-  const confluence = bank || river || null;
-  const lookTarget = confluence && Number.isFinite(confluence.x) && Number.isFinite(confluence.z)
-    ? new THREE.Vector3(
-        focusPoint.x * 0.45 + confluence.x * 0.55,
-        (Number.isFinite(confluence.y) ? confluence.y : focusPoint.y),
-        focusPoint.z * 0.45 + confluence.z * 0.55,
-      )
-    : focusPoint.clone().lerp(outletPoint, 0.55);
-
-  const direction = new THREE.Vector3()
-    .subVectors(outletPoint, upstreamPoint);
-  direction.y = 0;
-  if (direction.lengthSq() < 1e-6) {
-    try {
-      direction.copy(rec.curve.getTangentAt(focusT));
-      direction.y = 0;
-    } catch {
-      /* ignore */
-    }
+  if (Number.isFinite(river?.x) && Number.isFinite(river?.z)) {
+    points.push(new THREE.Vector3(river.x, Number.isFinite(river.y) ? river.y : SURFACE_Y, river.z));
   }
+  const bounds = new THREE.Box3().setFromPoints(points);
+  const center = bounds.getCenter(new THREE.Vector3());
+  const radius = Math.max(35, bounds.getSize(new THREE.Vector3()).length() * 0.5);
+  const source = points[0];
+  const outlet = points[Math.min(48, points.length - 1)];
+  const direction = new THREE.Vector3().subVectors(outlet, source);
+  direction.y = 0;
   if (direction.lengthSq() < 1e-6) direction.set(1, 0, 0);
   else direction.normalize();
-
-  const up = new THREE.Vector3(0, 1, 0);
-  const side = new THREE.Vector3().crossVectors(up, direction);
-  if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
-  else side.normalize();
-
-  // Face so river / confluence stays in frame when possible
-  if (confluence && Number.isFinite(confluence.x) && Number.isFinite(confluence.z)) {
-    const toRiver = new THREE.Vector3(confluence.x - focusPoint.x, 0, confluence.z - focusPoint.z);
-    if (toRiver.lengthSq() > 1e-6 && side.dot(toRiver) > 0) side.negate();
-  }
-
-  const scale = Math.max(40, len || 120);
-  // Adaptive oblique distance / height (professional GIS inspection view)
-  const distance = overview
-    ? THREE.MathUtils.clamp(scale * 1.05, 160, 380)
-    : THREE.MathUtils.clamp(scale * 0.48, 95, 175);
-  const sideOffset = overview
-    ? THREE.MathUtils.clamp(scale * 0.7, 100, 280)
-    : THREE.MathUtils.clamp(scale * 0.38, 55, 130);
-  const height = overview
-    ? THREE.MathUtils.clamp(scale * 0.4, 80, 200)
-    : THREE.MathUtils.clamp(scale * 0.26, 42, 85);
-
-  const cameraPosition = focusPoint
-    .clone()
-    .addScaledVector(direction, -distance)
-    .addScaledVector(side, sideOffset);
-  cameraPosition.y = focusPoint.y + height;
-
-  const horiz = Math.hypot(cameraPosition.x - lookTarget.x, cameraPosition.z - lookTarget.z);
-  if (horiz < height * 0.9) {
-    const need = height * 1.25;
-    const s = need / Math.max(1, horiz);
-    cameraPosition.x = lookTarget.x + (cameraPosition.x - lookTarget.x) * s;
-    cameraPosition.z = lookTarget.z + (cameraPosition.z - lookTarget.z) * s;
-  }
-
-  const look = lookTarget.clone();
-  look.y += 2.5;
-
-  return { position: cameraPosition, target: look };
+  const side = new THREE.Vector3(-direction.z, 0, direction.x);
+  // 45-degree isometric view, looking back along the source-to-confluence axis.
+  const horizontal = new THREE.Vector3()
+    .addScaledVector(direction, -0.82)
+    .addScaledVector(side, 0.57)
+    .normalize();
+  const view = horizontal.multiplyScalar(Math.SQRT1_2)
+    .add(new THREE.Vector3(0, Math.SQRT1_2, 0))
+    .normalize();
+  const fov = mode === "overview" ? 55 : 50;
+  const distance = radius / Math.sin(THREE.MathUtils.degToRad(fov * 0.5)) * 1.35;
+  const position = center.clone().addScaledVector(view, Math.max(mode === "overview" ? 140 : 90, distance));
+  return { position, target: center, fov };
 }
 
 /**
@@ -146,6 +86,7 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
 
   const pickables = drainageGroup?.userData?.pickables || [];
   const stations = dataset.corridor?.stations || [];
+  const bridgeSpans = opts.getBridgeSpans?.() || dataset.bridgeSpans || [];
   const chainagePts = [...(dataset.chainage || [])].sort(
     (a, b) => (a.meters ?? 0) - (b.meters ?? 0),
   );
@@ -201,7 +142,7 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     ordered = snapOutletToBank(ordered, rec, stations);
     enrichChainage(rec, chainagePts, ordered, dataset, stations);
 
-    const curvePts = buildGroundedCurvePts(ordered, stations, rec, radius);
+    const curvePts = buildGroundedCurvePts(ordered, stations, rec, bridgeSpans);
     if (curvePts.length < 2) continue;
 
     // Smooth engineered channel path (centripetal — avoids overshoot at bends)
@@ -235,7 +176,7 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
 
     const mesh = new THREE.Mesh(geo, material);
     mesh.name = `nallaWater_${rec.id}`;
-    mesh.renderOrder = 8;
+    mesh.renderOrder = 12;
     mesh.frustumCulled = true;
     mesh.userData.record = rec;
     group.add(mesh);
@@ -255,8 +196,8 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
   const byUpstream = new Map();
   const otherConnected = [];
   for (const r of joiningEligible) {
-    const name = String(r.meta?.name || r.name || "").trim();
-    const m = /upstream\s*0*(\d+)/i.exec(name);
+    const name = [r.meta?.name, r.meta?.nameEn, r.name, r.displayName, r.meta?.description].filter(Boolean).join(" ").trim();
+    const m = /upstream\s*0*(\d+)/i.exec(name) || /stream[_\s-]*0*(\d+)/i.exec(name);
     if (!m) {
       otherConnected.push(r);
       continue;
@@ -418,7 +359,7 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     if (sys?.startDrainageFlight) {
       sys.startDrainageFlight(pose.position, pose.target, {
         durMs: mode === "overview" ? 1100 : 900,
-        fov: mode === "overview" ? 55 : 50,
+        fov: pose.fov,
       });
     } else if (sys?.focusPose) {
       sys.focusPose({
@@ -426,7 +367,7 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
         toL: pose.target,
         dur: mode === "overview" ? 1.1 : 0.95,
         ease: "outCubic",
-        fov: mode === "overview" ? 55 : 50,
+        fov: pose.fov,
       });
     } else {
       const camera = _camera || sys?.camera || sys?.getCamera?.();
@@ -455,6 +396,27 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
       chainageLabel: record.nearestChainageLabel || record.riverChainageLabel,
     };
   };
+  group.userData.focusConfluence = (record = selectedRec) => {
+    if (!record?.curve?.getPointAt) return null;
+    group.userData.setSelected(record);
+    const mouth = record.connection?.riverPoint || record.outletPoint || record.curve.getPointAt(1);
+    const target = new THREE.Vector3(mouth.x, (Number.isFinite(mouth.y) ? mouth.y : SURFACE_Y) + 0.65, mouth.z);
+    const tangent = record.curve.getTangentAt(0.98);
+    tangent.y = 0;
+    if (tangent.lengthSq() < 1e-6) tangent.set(1, 0, 0);
+    tangent.normalize();
+    const side = new THREE.Vector3(-tangent.z, 0, tangent.x);
+    const position = target.clone()
+      .addScaledVector(tangent, -36)
+      .addScaledVector(side, 27)
+      .add(new THREE.Vector3(0, 24, 0));
+    if (cameraSystem?.startDrainageFlight) {
+      cameraSystem.startDrainageFlight(position, target, { durMs: 800, fov: 44 });
+    } else if (cameraSystem?.focusPose) {
+      cameraSystem.focusPose({ toP: position, toL: target, dur: 0.8, ease: "outCubic", fov: 44 });
+    }
+    return record;
+  };
   group.userData.focusDrainage = group.userData.focusRecord;
 
   const effects = createJoiningStreamsEffects(group, {
@@ -463,6 +425,23 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
   });
   group.add(effects);
   group.userData.effects = effects;
+  const activeProbeMesh = new THREE.Group();
+  activeProbeMesh.name = "RiverEye_JoiningStreams_ActiveProbe";
+  activeProbeMesh.visible = false;
+  const probeSphere = new THREE.Mesh(
+    new THREE.SphereGeometry(0.38, 20, 16),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, toneMapped: false }),
+  );
+  activeProbeMesh.add(probeSphere);
+  const probeHalo = new THREE.Mesh(
+    new THREE.TorusGeometry(0.62, 0.045, 8, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, toneMapped: false }),
+  );
+  probeHalo.rotation.x = -Math.PI / 2;
+  activeProbeMesh.add(probeHalo);
+  group.add(activeProbeMesh);
+  group.userData.activeProbeMesh = activeProbeMesh;
+  group.userData.setProbeVisible = (on) => { activeProbeMesh.visible = !!on && !!state.joiningStreamsMode; };
   group.userData.stats = {
     nallas: records.length,
     connected,
@@ -521,7 +500,7 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
             selectedRec.navigationIndex != null &&
             r.navigationIndex === selectedRec.navigationIndex));
       mesh.material = isSel ? selectedMaterial : material;
-      mesh.renderOrder = isSel ? 10 : 8;
+      mesh.renderOrder = 12;
     }
   };
 
@@ -535,8 +514,8 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     material.uniforms.uJoiningStyle.value = joiningMode ? 1 : 0;
     selectedMaterial.uniforms.uJoiningStyle.value = 1;
     // All joining pipes stay opaque — selection only boosts the active one
-    material.uniforms.uOpacity.value = joiningMode ? 0.82 : 0.9;
-    selectedMaterial.uniforms.uOpacity.value = 0.94;
+    material.uniforms.uOpacity.value = joiningMode ? 0.42 : 0.9;
+    selectedMaterial.uniforms.uOpacity.value = joiningMode ? 0.42 : 0.94;
     // Visibility + effects toggled only on mode change (not every frame)
     for (const mesh of meshes) {
       const r = mesh.userData?.record;
@@ -561,6 +540,19 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     }
   };
 
+  function updateJoiningStreamsAnimation(elapsed, camera) {
+    const progress = Number(window.RiverEyeJoiningStreams?.getPosition?.() ?? 0) / 100;
+    if (state.joiningStreamsMode && activeProbeMesh.visible && selectedRec?.curve?.getPointAt) {
+      const point = selectedRec.curve.getPointAt(THREE.MathUtils.clamp(progress, 0, 1));
+      activeProbeMesh.position.set(point.x, point.y + 1.1, point.z);
+      const pulse = 1 + 0.14 * Math.sin(elapsed * 4.2);
+      probeHalo.scale.setScalar(pulse);
+      probeHalo.material.opacity = 0.62 + 0.3 * (0.5 + 0.5 * Math.sin(elapsed * 4.2));
+    }
+    // updateProbe projects the active 3D marker every frame into the UI viewport.
+    window.RiverEyeJoiningStreams?.updateProbe?.(camera);
+  }
+
   function update(dt, camera) {
     const want = !!state.showDrainage;
     if (want !== active) {
@@ -577,6 +569,7 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     material.uniforms.uTime.value = t;
     selectedMaterial.uniforms.uTime.value = t;
     const fxOn = !!(joiningMode || state.joiningStreamsMode);
+    updateJoiningStreamsAnimation(t, camera);
     material.uniforms.uFlowSpeed.value = fxOn
       ? Math.min(0.38, state.nallaFlowSpeed ?? 0.38)
       : state.nallaFlowSpeed ?? 0.65;
@@ -585,7 +578,8 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     selectedMaterial.uniforms.uActive.value = 1;
     material.uniforms.uJoiningStyle.value = fxOn ? 1 : 0;
     selectedMaterial.uniforms.uJoiningStyle.value = 1;
-    material.uniforms.uOpacity.value = fxOn ? 0.88 : 0.9;
+    material.uniforms.uOpacity.value = fxOn ? 0.42 : 0.9;
+    selectedMaterial.uniforms.uOpacity.value = fxOn ? 0.42 : 0.94;
 
     if (revealT < 1) {
       revealT = Math.min(1, revealT + dt * 1.4);
@@ -608,42 +602,40 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
  * Densify + drape on terrain. Tube center ≈ ground + radius + clearance.
  * Near the outlet, ease smoothly onto the river surface (no hard jump).
  */
-function buildGroundedCurvePts(ordered, stations, rec, radius) {
+function buildGroundedCurvePts(ordered, stations, rec, bridgeSpans = []) {
   // Enough control points for a smooth CatmullRom without exploding memory
   const dense = densifyPolyline(ordered, 6);
   const n = dense.length;
   const pts = dense.map((p, i) => {
-    const under = p.under || 0;
     let ground = terrainHeightAt(p.x, p.z, stations);
     if (!Number.isFinite(ground)) ground = p.y || SURFACE_Y;
 
-    // Rest on terrain with small clearance (not SURFACE_Y everywhere)
-    let y = ground + radius * 0.82 + PIPE_CLEARANCE;
-    if (under > 0.55) y = ground + Math.max(0.35, radius * 0.28) + PIPE_CLEARANCE * 0.5;
-    else if (under > 0.18) {
-      y =
-        ground +
-        THREE.MathUtils.lerp(radius * 0.82 + PIPE_CLEARANCE, radius * 0.35 + PIPE_CLEARANCE * 0.5, under);
-    }
-
-    const t = n <= 1 ? 1 : i / (n - 1);
-    if (rec.connectsToRiver && t > 0.78) {
-      // Smooth last ~22% toward river surface / bank
-      const u = (t - 0.78) / 0.22;
-      const ease = u * u * (3 - 2 * u);
-      const waterY = SURFACE_Y + Math.max(0.4, radius * 0.38);
-      y = THREE.MathUtils.lerp(y, waterY, ease);
-    }
+    const roadY = roadBridgeYAt(p.x, p.z, bridgeSpans);
+    const y = Math.max(ground, roadY ?? -Infinity, SURFACE_Y) + PIPE_CLEARANCE;
 
     return new THREE.Vector3(p.x, y, p.z);
   });
-
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 1; i < pts.length - 1; i++) {
-      pts[i].y = pts[i].y * 0.5 + pts[i - 1].y * 0.25 + pts[i + 1].y * 0.25;
-    }
-  }
   return pts;
+}
+
+function roadBridgeYAt(x, z, spans) {
+  let highest = -Infinity;
+  for (const bridge of spans || []) {
+    const a = bridge.start;
+    const b = bridge.end;
+    if (!Number.isFinite(bridge.deckY) || !Number.isFinite(a?.x) || !Number.isFinite(a?.z) || !Number.isFinite(b?.x) || !Number.isFinite(b?.z)) continue;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len2 = dx * dx + dz * dz;
+    if (len2 < 1e-6) continue;
+    const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / len2, 0, 1);
+    const px = a.x + dx * t;
+    const pz = a.z + dz * t;
+    const roadHalfWidth = Math.max(5, Number(bridge.widthM) * 0.5 || 7);
+    if ((x - px) ** 2 + (z - pz) ** 2 > roadHalfWidth ** 2) continue;
+    highest = Math.max(highest, bridge.deckY + 0.1);
+  }
+  return Number.isFinite(highest) ? highest : null;
 }
 
 function densifyPolyline(pts, stepM) {
@@ -701,8 +693,9 @@ export function formatNallaDisplayName(rec, _displayId) {
 
 function snapOutletToBank(ordered, rec, stations) {
   // Only extend geometry for drainages already verified as river-connected
-  if (!rec.connectsToRiver || !rec.connection?.bankPoint) return ordered;
-  const bank = rec.connection.bankPoint;
+  const mouth = rec.connection?.riverPoint || rec.connection?.bankPoint;
+  if (!rec.connectsToRiver || !mouth) return ordered;
+  const bank = mouth;
   if (!ordered.length) return ordered;
   const last = ordered[ordered.length - 1];
   const gap = Math.hypot(last.x - bank.x, last.z - bank.z);
@@ -853,6 +846,10 @@ function enrichChainage(rec, chainagePts, ordered, dataset, stations = []) {
 
 /** Channel radii from KML waterway / width when present. */
 function channelRadius(rec) {
+  if (rec.connectsToRiver) {
+    const name = String(rec.meta?.name || rec.name || "");
+    return /branch[-\s]*[12]/i.test(name) ? 0.45 : 0.72;
+  }
   const ww = String(rec.meta?.waterway || "").toLowerCase();
   const L = rec.lengthM || 100;
   const open = rec.openGroundShare ?? 1;

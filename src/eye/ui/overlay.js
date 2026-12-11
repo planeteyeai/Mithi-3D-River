@@ -122,11 +122,21 @@ export function createTooltip(root) {
           if (info.joiningHover && (Number.isFinite(info.bodMgL) || Number.isFinite(info.codMgL))) {
             const bodTxt = Number.isFinite(info.bodMgL) ? Number(info.bodMgL).toFixed(1) : "—";
             const codTxt = Number.isFinite(info.codMgL) ? Number(info.codMgL).toFixed(1) : "—";
-            val = `BOD ${bodTxt} · COD ${codTxt} mg/L`;
+            const coords = Number.isFinite(Number(info.lat)) && Number.isFinite(Number(info.lon))
+              ? ` · Lat: ${Number(info.lat).toFixed(6)}°N · Lon: ${Number(info.lon).toFixed(6)}°E`
+              : "";
+            val = `BOD ${bodTxt} · COD ${codTxt} mg/L${coords}`;
             what = nameBit !== "—" ? nameBit : what;
           } else {
             val = nameBit;
           }
+        } else if (info.joiningHover) {
+          const bodTxt = Number.isFinite(info.bodMgL) ? Number(info.bodMgL).toFixed(1) : "—";
+          const codTxt = Number.isFinite(info.codMgL) ? Number(info.codMgL).toFixed(1) : "—";
+          const lat = Number.isFinite(Number(info.lat)) ? `${Number(info.lat).toFixed(6)}°N` : "—";
+          const lon = Number.isFinite(Number(info.lon)) ? `${Number(info.lon).toFixed(6)}°E` : "—";
+          what = info.name || "MITHI RIVER";
+          val = `Lat: ${lat} · Lon: ${lon} · BOD ${bodTxt} · COD ${codTxt} mg/L`;
         } else if (info.hydrologyPollution) {
           what = "POLLUTION";
           val = info.displayName || info.name || "—";
@@ -532,12 +542,12 @@ export function createTooltip(root) {
       if (info.depthZoneHover) {
         el.innerHTML = `
           <h3>💎 BATHYMETRY</h3>
-          <div class="kv"><span class="k">Water depth</span><span class="v depth">${info.depthMid != null ? Number(info.depthMid).toFixed(2) + " m" : "—"}</span></div>
-          <div class="kv"><span class="k">Depth value</span><span class="v">${info.depthMid != null && Number.isFinite(Number(info.depthMid)) ? Number(info.depthMid).toFixed(3) + " m" : "—"}</span></div>
+          <div class="kv"><span class="k">Sampled depth</span><span class="v depth">${info.depthMid != null ? Number(info.depthMid).toFixed(3) + " m" : "â€”"}</span></div>
+          <div class="kv"><span class="k">Source bin</span><span class="v">${info.depthClass || "â€”"}</span></div>
           <div class="kv"><span class="k">Elevation</span><span class="v">${info.elevation != null ? Number(info.elevation).toFixed(1) + " m" : "—"}</span></div>
           ${info.lat != null ? `<div class="kv"><span class="k">Latitude</span><span class="v">${Number(info.lat).toFixed(6)}° N</span></div>` : ""}
           ${info.lon != null ? `<div class="kv"><span class="k">Longitude</span><span class="v">${Number(info.lon).toFixed(6)}° E</span></div>` : ""}
-          <em style="display:block;margin-top:6px;font-size:9px;color:var(--muted);">mula_mutha_depth_blueshade_smoothed.kmz · raster colour → depth</em>
+          <em style="display:block;margin-top:6px;font-size:9px;color:var(--muted);">mula_mutha_river_depth_styled_full.kml · raster colour → depth</em>
         `;
         return;
       }
@@ -1515,12 +1525,13 @@ export function mountUI(root, {
   depthLegend.innerHTML = `
     <strong>WATER<br>DEPTH<br>(m)</strong>
     <div class="depth-legend-body">
-      <div class="depth-bar" aria-hidden="true"></div>
+      <div class="depth-bar depth-bar--mithi-kml" aria-hidden="true"></div>
       <div class="depth-ticks">
-        <span>&lt; 1.5 m</span>
-        <span>1.5–3.0 m</span>
-        <span>3.0–4.5 m</span>
-        <span>&gt; 4.5 m</span>
+        <span>2.000 m</span>
+        <span>1.875 m</span>
+        <span>1.750 m</span>
+        <span>1.625 m</span>
+        <span>1.500 m</span>
       </div>
     </div>
   `;
@@ -1531,10 +1542,11 @@ export function mountUI(root, {
     const ticks = depthLegend.querySelector(".depth-ticks");
     if (!ticks) return;
     ticks.innerHTML = `
-      <span>&lt; 1.5 m</span>
-      <span>1.5–3.0 m</span>
-      <span>3.0–4.5 m</span>
-      <span>&gt; 4.5 m</span>
+      <span>2.000 m</span>
+        <span>1.875 m</span>
+        <span>1.750 m</span>
+        <span>1.625 m</span>
+        <span>1.500 m</span>
     `;
   }
   const scrub = root.querySelector("#scrub");
@@ -1771,7 +1783,7 @@ export function mountUI(root, {
     const ticks = document.querySelector("#depth-legend .depth-ticks");
     if (ticks) {
       ticks.innerHTML = on
-        ? `<span>&lt; 2.0 m</span><span>2.0–4.0 m</span><span>4.0–6.0 m</span><span>&gt; 6.0 m</span>`
+        ? `<span>2.000 m</span><span>1.875 m</span><span>1.750 m</span><span>1.625 m</span><span>1.500 m</span>`
         : `<span>0–1 m</span><span>1–2 m</span><span>2–4 m</span><span>4–6 m</span><span>6–8 m</span><span>8–10 m</span><span>10–12 m</span><span>>12 m</span>`;
     }
     const title = document.querySelector("#depth-legend strong");

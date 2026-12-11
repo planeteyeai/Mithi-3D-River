@@ -899,3 +899,8 @@ html, body, #app {
 #loading .landing-film-ui .film-quick-controls,
 #loading .landing-film-ui .film-quick-controls button { pointer-events: auto; }
 #loading .flood-spill-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+/* Supplied Mithi styled KML depth ramp: shallow cyan to deep navy. */
+#ui-root .depth-bar--mithi-kml {
+  background: linear-gradient(180deg, #092260 0%, #0b3179 10.5%, #104ba0 21%, #1460ba 31.5%, #1a77d3 42%, #208fed 52.5%, #2a9ef1 63%, #3baeeb 73.5%, #5dcee8 84%, #8ce1ee 94.5%, #bff0f8 100%);
+}

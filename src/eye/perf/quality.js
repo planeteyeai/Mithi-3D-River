@@ -19,7 +19,8 @@ export function isLowMemoryDevice() {
   const memoryGb = Number(navigator.deviceMemory || 0);
   const cores = Number(navigator.hardwareConcurrency || 0);
   const narrowTouchDevice = navigator.maxTouchPoints > 0 && window.innerWidth < 1100;
-  return (memoryGb > 0 && memoryGb <= 4) || (cores > 0 && cores <= 4) || narrowTouchDevice;
+  const constrainedViewport = window.innerWidth < 900 || window.innerHeight < 620;
+  return (memoryGb > 0 && memoryGb <= 4) || (cores > 0 && cores <= 4) || narrowTouchDevice || constrainedViewport;
 }
 
 /** 8 GB / integrated-class — prefer medium-low defaults when no force flag. */
@@ -143,7 +144,7 @@ function profileFor(tier) {
       chainageHz: 8,
       coordLabelHz: 3,
       softShadow: false,
-      maxTrees: 1200,
+      maxTrees: 750,
       maxVegTypeTrees: 1800,
       treeShadows: false,
       enableVegApi: false,
@@ -153,9 +154,9 @@ function profileFor(tier) {
       waterQuality: "low",
       aerowayExtras: false,
       aerowayDensifyM: 16,
-      buildingHeroMax: 120,
-      buildingNearMax: 2500,
-      buildingMidMax: 6000,
+      buildingHeroMax: 80,
+      buildingNearMax: 1400,
+      buildingMidMax: 2800,
     };
   }
   if (tier === "medium") {

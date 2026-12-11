@@ -74,14 +74,13 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
   }
 
   function isGivenUpstreamRec(rec) {
-    return /upstream\s*0*\d+/i.test(
-      String(rec?.meta?.name || rec?.name || rec?.displayName || "").trim(),
-    );
+    const name = [rec?.meta?.name, rec?.meta?.nameEn, rec?.name, rec?.displayName, rec?.meta?.description].filter(Boolean).join(" ").trim();
+    return /upstream\s*0*\d+/i.test(name) || /stream[_\s-]*0*\d+/i.test(name);
   }
 
   function upstreamNavKey(rec) {
-    const name = String(rec?.meta?.name || rec?.name || rec?.displayName || "").trim();
-    const m = /upstream\s*0*(\d+)/i.exec(name);
+    const name = [rec?.meta?.name, rec?.meta?.nameEn, rec?.name, rec?.displayName, rec?.meta?.description].filter(Boolean).join(" ").trim();
+    const m = /upstream\s*0*(\d+)/i.exec(name) || /stream[_\s-]*0*(\d+)/i.exec(name);
     return m ? `upstream-${Number(m[1])}` : null;
   }
 
@@ -168,15 +167,15 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
     const allGeom = (flow.userData?.records || []).filter(
       (r) => isValidDrainage(r) || hasGeometry(r),
     );
-    const pool = allGeom.length ? allGeom : nav;
+    const pool = nav.length ? nav : allGeom;
     if (!pool.length) return null;
 
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
     let maxZ = -Infinity;
-    let ySum = 0;
-    let yN = 0;
+    let minY = Infinity;
+    let maxY = -Infinity;
     for (const rec of pool) {
       const pts = rec.orderedPts?.length ? rec.orderedPts : rec.pts || [];
       for (const p of pts) {
@@ -185,24 +184,21 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
         maxX = Math.max(maxX, p.x);
         minZ = Math.min(minZ, p.z);
         maxZ = Math.max(maxZ, p.z);
-        if (Number.isFinite(p.y)) {
-          ySum += p.y;
-          yN += 1;
-        }
+        if (Number.isFinite(p.y)) { minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
       }
     }
     if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
 
     const cx = (minX + maxX) * 0.5;
     const cz = (minZ + maxZ) * 0.5;
-    const cy = yN ? ySum / yN : 0;
+    const cy = Number.isFinite(minY) ? (minY + maxY) * 0.5 : 0;
     const span = Math.max(maxX - minX, maxZ - minZ, 400);
-    const target = new THREE.Vector3(cx, cy + 2, cz);
-    const position = new THREE.Vector3(
-      cx + span * 0.28,
-      cy + Math.max(180, span * 0.42),
-      cz - span * 0.55,
-    );
+    const target = new THREE.Vector3(cx, cy, cz);
+    const halfHeight = Number.isFinite(minY) && Number.isFinite(maxY) ? (maxY - minY) * 0.5 : 0;
+    const radius = Math.max(200, Math.hypot((maxX - minX) * 0.5, halfHeight, (maxZ - minZ) * 0.5));
+    const distance = radius / Math.sin(THREE.MathUtils.degToRad(27.5)) * 1.18;
+    const view = new THREE.Vector3(0.45, 0.72, -0.52).normalize();
+    const position = target.clone().addScaledVector(view, distance);
     navigationMode = "overview";
     if (typeof cam?.startDrainageFlight === "function") {
       cam.startDrainageFlight(position, target, { durMs: 1200, fov: 58 });
@@ -372,7 +368,7 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
       if (typeof cam.startDrainageFlight === "function") {
         cam.startDrainageFlight(pose.position, pose.target, {
           durMs: mode === "overview" ? 1100 : 900,
-          fov: mode === "overview" ? 55 : 50,
+          fov: pose.fov,
         });
       } else {
         cam.focusPose({
@@ -380,7 +376,7 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
           toL: pose.target,
           dur: mode === "overview" ? 1.1 : 0.95,
           ease: "outCubic",
-          fov: mode === "overview" ? 55 : 50,
+          fov: pose.fov,
         });
       }
       return { record: rec, navigationIndex: rec.navigationIndex };

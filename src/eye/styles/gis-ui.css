@@ -1,5 +1,11 @@
 @import url('./app-overlays.css');
 
+/* Device-wide layout guardrails. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #app { width: 100%; min-width: 0; min-height: 100%; overflow-x: clip; }
+html, body { min-height: 100%; }
+canvas { touch-action: none; }
+
 /* GIS dashboard UI — Zoom Earth–style type hierarchy */
 :root {
   --gis-bg: #101A21;
@@ -8974,7 +8980,7 @@
   left: 50%;
   bottom: clamp(98px, 13vh, 136px);
   transform: translateX(-50%);
-  z-index: 1100;
+  z-index: 50;
   display: flex;
   align-items: center;
   gap: clamp(8px, 1vw, 14px);
@@ -8990,7 +8996,60 @@
     0 10px 28px rgba(0, 0, 0, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
   pointer-events: auto !important;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  width: min(440px, calc(100vw - 24px));
+  display: block;
 }
+.joining-streams-nav > .joining-streams-nav__btn,
+.joining-streams-nav > .joining-streams-nav__body { display: none !important; }
+.joining-streams-dock {
+  width: 94vw; max-width: 460px; margin: 0 auto; padding: 9px 11px;
+  border: 1px solid rgba(225,240,225,.24); border-radius: 14px;
+  color: #f8fafc; background: rgba(24,32,26,.84);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 28px rgba(0,0,0,.38); font: 500 10px/1.3 var(--font-ui);
+  pointer-events: auto;
+}
+.joining-streams-dock[hidden] { display: none !important; }
+.js-dock-row { display:flex; align-items:center; gap:8px; }
+.js-dock-row + .js-dock-row { margin-top:7px; padding-top:7px; border-top:1px solid rgba(255,255,255,.12); }
+.js-dock-btn { flex:0 0 28px; width:28px; height:28px; border:1px solid rgba(255,255,255,.14); border-radius:8px; background:rgba(255,255,255,.1); color:#fff; font:700 17px/1 monospace; cursor:pointer; }
+.js-dock-btn:hover { background:rgba(56,189,248,.28); }
+.js-dock-actions { display:flex; align-items:center; gap:4px; flex:0 0 auto; }
+.js-dock-action { height:24px; padding:0 7px; border:1px solid rgba(255,255,255,.18); border-radius:7px; background:rgba(255,255,255,.09); color:#e2e8f0; font:650 8px/1 var(--font-ui); cursor:pointer; }
+.js-dock-action:hover { background:rgba(56,189,248,.28); color:#fff; }
+.js-dock-name { min-width:0; flex:1; text-align:center; }
+.js-dock-name > div { display:flex; justify-content:center; align-items:center; gap:6px; }
+.js-dock-name b { padding:1px 5px; border-radius:4px; background:#38bdf8; color:#071522; font:700 10px/1.3 monospace; }
+.js-dock-name span { padding:1px 5px; border:1px solid rgba(251,191,36,.4); border-radius:4px; color:#fcd34d; background:rgba(245,158,11,.14); font:600 8px/1.3 monospace; text-transform:uppercase; }
+.js-dock-name span.is-official { border-color:rgba(74,222,128,.4); color:#86efac; background:rgba(34,197,94,.13); }
+.js-dock-name small { color:rgba(255,255,255,.65); font:500 9px/1.3 monospace; }
+.js-dock-name strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:3px; font-size:11px; }
+.js-dock-values { min-width:0; flex:1; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:5px; font:500 9px/1.2 monospace; }
+.js-dock-values > span { padding:2px 5px; border-radius:4px; background:rgba(255,255,255,.08); white-space:nowrap; }
+.js-dock-values #js-stream-pct { color:#7dd3fc; font-weight:700; }
+.js-dock-values .js-river-value { color:#fcd34d; }
+.js-dock-values input { flex:1 0 100%; width:100%; height:4px; appearance:none; border-radius:999px; background:linear-gradient(90deg,#38bdf8 var(--progress,0%),rgba(255,255,255,.22) var(--progress,0%)); accent-color:#38bdf8; }
+.js-dock-values input::-webkit-slider-thumb { cursor:pointer; }
+#ui-root.gis-ui.joining-streams-mode .joining-streams-nav { bottom: max(48px, env(safe-area-inset-bottom)); z-index: 50; width:min(460px,94vw); }
+.joining-probe-pill { position:fixed; z-index:40; pointer-events:none; padding:6px 9px; border-radius:9px; color:#f8fafc; background:rgba(2,6,23,.92); border:1px solid rgba(250,204,21,.7); box-shadow:0 6px 18px rgba(0,0,0,.35); white-space:nowrap; font:500 10px/1.3 var(--font-ui); }
+.joining-hover-tooltip { position:fixed; z-index:40; pointer-events:none; padding:7px 10px; border:1px solid rgba(125,211,252,.42); border-radius:10px; color:#f8fafc; background:rgba(2,12,22,.9); box-shadow:0 6px 18px rgba(0,0,0,.3); transform:translate(-9999px,-9999px); white-space:nowrap; font:500 10px/1.4 var(--font-ui); }
+.joining-hover-tooltip[hidden] { display:none !important; }
+.joining-hover-tooltip strong,.joining-hover-tooltip span { display:block; }
+.joining-hover-tooltip strong { color:#7dd3fc; margin-bottom:2px; }
+.joining-hover-tooltip small { display:block; margin-top:2px; color:#94a3b8; font-size:9px; }
+.joining-probe-pill[hidden] { display:none !important; }
+.joining-probe-pill > div { display:flex; justify-content:space-between; gap:12px; color:#facc15; }
+.joining-probe-pill > span { display:block; margin-top:3px; font-family:monospace; }
+.joining-probe-pill #label-probe-pct { color:#7dd3fc; }
+#ui-root.gis-ui.joining-streams-mode .geology-content,
+#ui-root.gis-ui.joining-streams-mode .joining-streams-panel,
+#ui-root.gis-ui.joining-streams-mode #joining-streams-nav:not([hidden]) > .joining-streams-nav__body,
+#ui-root.gis-ui.joining-streams-mode .joining-stream-labels,
+#ui-root.gis-ui.joining-streams-mode .joining-streams-labels { pointer-events:none; }
 .joining-streams-nav[hidden] {
   display: none !important;
 }
@@ -9039,6 +9098,11 @@
   .joining-streams-nav {
     bottom: clamp(114px, 16vh, 152px);
     width: min(380px, calc(100vw - 28px));
+  }
+  #ui-root.gis-ui.joining-streams-mode .joining-streams-nav {
+    bottom: max(48px, env(safe-area-inset-bottom));
+    z-index: 50;
+    width: min(460px, 94vw);
   }
 }
 
@@ -12394,4 +12458,289 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
 .poll-hud .poll-hud__item.glass-surface.is-active::before,
 #ui-root.gis-ui .lu-hud__item.glass-surface.is-active::before {
   display: block !important;
+}
+
+/* Final responsive layout pass: phone, tablet, laptop and compact landscape. */
+#ui-root.gis-ui {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: clip;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  --layers-panel-w: min(320px, calc(100vw - 24px));
+}
+#ui-root.gis-ui .layers-panel,
+#ui-root.gis-ui .settings-panel {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);
+  overflow: hidden;
+}
+#ui-root.gis-ui .layers-panel-body,
+#ui-root.gis-ui .settings-panel-body { min-height: 0; overscroll-behavior: contain; }
+#ui-root.gis-ui .settings-panel { left: auto; }
+#ui-root.gis-ui button,
+#ui-root.gis-ui [role="button"] { touch-action: manipulation; }
+#ui-root.gis-ui .chainage-ruler {
+  width: min(1280px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  bottom: max(4px, env(safe-area-inset-bottom));
+}
+#ui-root.gis-ui .depth-legend--corner {
+  max-height: calc(100dvh - 170px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+@media (max-width: 900px) {
+  #ui-root.gis-ui .gis-brand { max-width: min(220px, calc(100vw - 220px)); }
+  #ui-root.gis-ui .weather-widget {
+    top: max(8px, env(safe-area-inset-top)) !important;
+    left: auto !important;
+    right: max(8px, env(safe-area-inset-right)) !important;
+    transform: scale(.88) !important;
+    transform-origin: top right;
+    max-width: calc(100vw - 180px) !important;
+    gap: 5px;
+  }
+  #ui-root.gis-ui .gis-tools-stack { top: max(8px, env(safe-area-inset-top)); }
+  #ui-root.gis-ui .layers-panel,
+  #ui-root.gis-ui .settings-panel {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    width: min(340px, calc(100vw - 16px));
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 640px) {
+  #ui-root.gis-ui { --ctrl-right: max(8px, env(safe-area-inset-right)); }
+  #ui-root.gis-ui .gis-brand {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    max-width: min(132px, calc(100vw - 170px));
+    padding: 6px 8px;
+  }
+  #ui-root.gis-ui .gis-brand p,
+  #ui-root.gis-ui .gis-brand small { display: none; }
+  #ui-root.gis-ui .weather-widget {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    max-width: calc(100vw - 150px);
+    transform: scale(.78) !important;
+    transform-origin: top right;
+  }
+  #ui-root.gis-ui .analytics-controls,
+  #ui-root.gis-ui .top-navigation { max-width: calc(100vw - 16px); }
+  #ui-root.gis-ui .gis-tools-stack {
+    top: calc(max(8px, env(safe-area-inset-top)) + 94px);
+    gap: 4px;
+  }
+  #ui-root.gis-ui .gis-tools-stack .map-ctrl-btn--labeled,
+  #ui-root.gis-ui .gis-tools-stack .weather-tool-btn,
+  #ui-root.gis-ui .gis-tools-stack .view-toggle { border-radius: 9px; }
+  #ui-root.gis-ui .depth-legend--corner {
+    right: calc(var(--ctrl-size) + var(--ctrl-right) + 6px);
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 72px);
+    padding: 6px;
+    gap: 4px;
+  }
+  #ui-root.gis-ui .depth-legend strong { font-size: 9px; }
+  #ui-root.gis-ui .depth-legend .depth-bar { min-height: 70px; width: 8px; }
+  #ui-root.gis-ui .depth-legend .depth-ticks { font-size: 8px; }
+  #ui-root.gis-ui .chainage-ruler { bottom: max(4px, env(safe-area-inset-bottom)); }
+  #ui-root.gis-ui .chainage-ruler-head { gap: 4px; }
+  #ui-root.gis-ui .chainage-ruler-anno { display: none; }
+  #ui-root.gis-ui .chainage-ruler { overflow-x: auto; overscroll-behavior-x: contain; }
+  #ui-root.gis-ui .api-status,
+  #ui-root.gis-ui .jalnetra-layer-toast { max-width: calc(100vw - 100px); }
+  #ui-root.gis-ui .hud-panel,
+  #ui-root.gis-ui .glass-panel-card { max-width: calc(100vw - 20px); }
+  #ui-root.gis-ui .analytics-controls,
+  #ui-root.gis-ui .top-navigation {
+    position: fixed;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    top: calc(max(8px, env(safe-area-inset-top)) + 58px) !important;
+    width: auto;
+    max-width: none !important;
+    min-width: 0;
+    min-height: 48px;
+    height: 48px;
+    transform: none !important;
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0 2px 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  #ui-root.gis-ui .analytics-controls::-webkit-scrollbar,
+  #ui-root.gis-ui .top-navigation::-webkit-scrollbar { display: none; }
+  #ui-root.gis-ui .analytics-controls .nav-button,
+  #ui-root.gis-ui .top-navigation .nav-button,
+  #ui-root.gis-ui .analytics-controls > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 44px;
+    flex: 0 0 44px;
+    border-radius: 11px;
+  }
+  #ui-root.gis-ui .analytics-controls .nav-button-icon,
+  #ui-root.gis-ui .analytics-controls .nav-button-icon svg,
+  #ui-root.gis-ui .analytics-controls .nav-icon-svg { width: 22px; height: 22px; }
+  #ui-root.gis-ui .chainage-step-hud { top: calc(max(8px, env(safe-area-inset-top)) + 112px); }
+  #ui-root.gis-ui .gis-tools-stack { top: calc(max(8px, env(safe-area-inset-top)) + 108px); }
+}
+
+@media (max-width: 380px) {
+  #ui-root.gis-ui .weather-widget { transform: scale(.72); }
+  #ui-root.gis-ui .gis-brand { max-width: 104px; }
+  #ui-root.gis-ui .depth-legend--corner { right: calc(var(--ctrl-size) + var(--ctrl-right) + 3px); }
+  #ui-root.gis-ui .depth-legend .depth-ticks { font-size: 7px; }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  #ui-root.gis-ui { --ctrl-size: 34px; --ctrl-gap: 3px; }
+  #ui-root.gis-ui .gis-tools-stack { top: max(6px, env(safe-area-inset-top)); }
+  #ui-root.gis-ui .gis-tools-stack .map-ctrl-label,
+  #ui-root.gis-ui .gis-tools-stack .view-toggle-title { display: none; }
+  #ui-root.gis-ui .weather-widget { transform: scale(.72); transform-origin: top right; }
+  #ui-root.gis-ui .gis-brand { padding: 4px 7px; }
+  #ui-root.gis-ui .depth-legend--corner { bottom: calc(max(4px, env(safe-area-inset-bottom)) + 58px); }
+  #ui-root.gis-ui .depth-legend .depth-bar { min-height: 50px; }
+  #ui-root.gis-ui .chainage-ruler { bottom: max(2px, env(safe-area-inset-bottom)); }
+}
+
+@media (min-width: 641px) and (max-width: 1024px) {
+  #ui-root.gis-ui .weather-widget {
+    top: max(8px, env(safe-area-inset-top)) !important;
+    left: auto !important;
+    right: max(8px, env(safe-area-inset-right)) !important;
+    transform: scale(.82) !important;
+    transform-origin: top right;
+  }
+  #ui-root.gis-ui .gis-tools-stack { top: max(8px, env(safe-area-inset-top)); }
+}
+
+/* Phone control recovery: keep core navigation, chainage and data cards in
+   the viewport even when map-focus/theme rules hide desktop chrome. */
+@media (max-width: 640px) {
+  #ui-root.gis-ui.map-focus .gis-tools-stack,
+  #ui-root.gis-ui.map-focus .gis-nav-wrap,
+  #ui-root.gis-ui.map-focus .depth-legend,
+  #ui-root.gis-ui.map-focus .analytics-controls,
+  #ui-root.gis-ui.map-focus .weather-widget,
+  #ui-root.gis-ui.map-focus .gis-brand {
+    display: flex !important;
+  }
+  #ui-root.gis-ui.map-focus .gis-brand { display: block !important; }
+  #ui-root.gis-ui.map-focus .chainage-step-hud {
+    display: inline-flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  #ui-root.gis-ui.map-focus .chainage-ruler.cr-premium {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  #ui-root.gis-ui.map-focus.bod-cod-focus .chainage-step-hud,
+  #ui-root.gis-ui.map-focus.pollution-focus .chainage-step-hud,
+  #ui-root.gis-ui.map-focus.climate-focus .chainage-step-hud,
+  #ui-root.gis-ui.map-focus.aqi-focus .chainage-step-hud {
+    display: inline-flex !important;
+  }
+  #ui-root.gis-ui.map-focus .gis-tools-stack {
+    position: fixed !important;
+    top: calc(max(8px, env(safe-area-inset-top)) + 110px) !important;
+    right: max(8px, env(safe-area-inset-right)) !important;
+    left: auto !important;
+    z-index: 45 !important;
+    width: 40px !important;
+    max-height: calc(100dvh - 210px - env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+  }
+  #ui-root.gis-ui .gis-view-modes {
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+  }
+  #ui-root.gis-ui .gis-tools-stack .map-ctrl-btn--labeled,
+  #ui-root.gis-ui .gis-tools-stack .weather-tool-btn,
+  #ui-root.gis-ui .gis-tools-stack .view-toggle,
+  #ui-root.gis-ui .gis-tools-stack .zoom-controls .map-ctrl-btn {
+    width: 38px !important;
+    min-width: 38px !important;
+    max-width: 38px !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    border-radius: 10px !important;
+  }
+  #ui-root.gis-ui .gis-tools-stack .map-ctrl-label,
+  #ui-root.gis-ui .gis-tools-stack .view-toggle-title { display: none !important; }
+  #ui-root.gis-ui .chainage-step-hud {
+    position: fixed !important;
+    left: 50vw !important;
+    right: auto !important;
+    width: max-content;
+    max-width: calc(100vw - 76px);
+    top: calc(max(8px, env(safe-area-inset-top)) + 112px) !important;
+    transform: translateX(-50%) !important;
+    z-index: 44 !important;
+    gap: 6px;
+    padding: 4px 7px;
+    flex-wrap: nowrap;
+  }
+  #ui-root.gis-ui .chainage-step-station { font-size: clamp(20px, 6.4vw, 28px); min-width: 5.7ch; }
+  #ui-root.gis-ui .chainage-step-btn { width: 34px; height: 34px; flex: 0 0 34px; }
+  #ui-root.gis-ui .chainage-step-btn.is-explore { width: 30px; height: 30px; flex-basis: 30px; }
+  #ui-root.gis-ui .chainage-step-arrow { font-size: 22px; }
+  #ui-root.gis-ui .chainage-step-travel { max-width: 28vw; overflow: hidden; text-overflow: ellipsis; }
+  #ui-root.gis-ui .chainage-ruler.cr-premium {
+    position: fixed !important;
+    left: 6px !important;
+    right: 6px !important;
+    bottom: max(4px, env(safe-area-inset-bottom)) !important;
+    width: auto !important;
+    max-width: none !important;
+    transform: none !important;
+    overflow: visible !important;
+    z-index: 43 !important;
+    display: block !important;
+  }
+  #ui-root.gis-ui .cr-premium .cr-shell { height: 60px; gap: 4px; }
+  #ui-root.gis-ui .cr-premium .chainage-ruler-track { flex: 1 1 auto; min-width: 0; margin: 0 8px; }
+  #ui-root.gis-ui .cr-premium .chainage-ruler-tick { min-width: 32px; }
+  #ui-root.gis-ui .depth-legend--corner {
+    display: flex !important;
+    right: calc(46px + env(safe-area-inset-right)) !important;
+    bottom: calc(max(4px, env(safe-area-inset-bottom)) + 72px) !important;
+    z-index: 42 !important;
+  }
+  #ui-root.gis-ui.map-focus .river-data-panel,
+  #ui-root.gis-ui.map-focus .bod-cod-hud,
+  #ui-root.gis-ui.map-focus .live-reach-panel {
+    display: block !important;
+    max-width: calc(100vw - 64px);
+    z-index: 41;
+  }
+  #ui-root.gis-ui .settings-panel,
+  #ui-root.gis-ui .layers-panel {
+    position: fixed !important;
+    left: 8px !important;
+    right: 8px !important;
+    top: max(8px, env(safe-area-inset-top)) !important;
+    bottom: max(8px, env(safe-area-inset-bottom)) !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    z-index: 80 !important;
+  }
 }

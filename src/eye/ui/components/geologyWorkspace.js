@@ -242,22 +242,19 @@ export function mountGeologyWorkspace(root) {
         </aside>
       </section>
       <section class="geology-panel geology-panel--joining" data-geo-panel="joining_streams" hidden>
-        <aside class="joining-streams-panel geo-field-note" aria-label="Joining streams">
-          <header class="geo-field-note__head">
-            <strong>JOINING STREAMS</strong>
-            <small id="joining-stream-total">Drainage → river</small>
-          </header>
-          <div class="joining-streams-panel__summary" id="joining-stream-summary" aria-label="All joining streams BOD COD"></div>
-          <div class="joining-streams-panel__title" id="joining-stream-title">Nearest drainage</div>
-          <div class="joining-streams-panel__kv" id="joining-stream-kv">
-            <div class="js-kv"><span class="js-k">Status</span><span class="js-v">Select a channel</span></div>
+        <div class="joining-streams-dock" id="joining-streams-dock" aria-label="Joining streams controls">
+          <div class="js-dock-row">
+            <button type="button" class="js-dock-btn" id="js-stream-prev" aria-label="Previous stream">‹</button>
+            <div class="js-dock-name"><div><b id="js-stream-number">#01</b><span id="js-stream-kind">Neighbour Area</span><small id="js-stream-count">1 / 10</small></div><strong id="js-stream-name">CSMIA Runway / Kurla West Drain</strong></div>
+            <div class="js-dock-actions"><button type="button" class="js-dock-action" id="js-focus-foam" aria-label="Focus confluence foam">Foam</button><button type="button" class="js-dock-action" id="js-focus-all" aria-label="Show all joining streams">All</button></div>
+            <button type="button" class="js-dock-btn" id="js-stream-next" aria-label="Next stream">›</button>
           </div>
-          <div class="joining-streams-panel__nav" id="joining-stream-panel-nav" hidden>
-            <button type="button" class="joining-streams-panel__nav-btn" id="js-panel-prev" aria-label="Previous drainage">‹</button>
-            <span class="joining-streams-panel__nav-count" id="js-panel-count">0 / 0</span>
-            <button type="button" class="joining-streams-panel__nav-btn" id="js-panel-next" aria-label="Next drainage">›</button>
+          <div class="js-dock-row js-dock-telemetry">
+            <button type="button" class="js-dock-btn" id="js-step-back" aria-label="Step toward source">‹</button>
+            <div class="js-dock-values"><span id="js-stream-pct">0%</span><span>Stream BOD <b id="js-stream-bod">--</b></span><span>COD <b id="js-stream-cod">--</b></span><span class="js-river-value">River <b id="js-river-bod">--</b> / <b id="js-river-cod">--</b> mg/L</span><input id="js-stream-scrubber" aria-label="Stream position" type="range" min="0" max="100" step="1" value="0"></div>
+            <button type="button" class="js-dock-btn" id="js-step-forward" aria-label="Step toward confluence">›</button>
           </div>
-        </aside>
+        </div>
       </section>
       <section class="geology-panel geology-panel--main-stem" data-geo-panel="main_stem" hidden>
         <aside class="main-stem-panel geo-field-note geo-field-note--stem" aria-label="Main stem">
@@ -583,6 +580,7 @@ export function mountGeologyWorkspace(root) {
     state.lithologyMode = false;
     state.lithologyTipActive = false;
     state.joiningStreamsMode = false;
+    window.RiverEyeJoiningStreams?.setVisible?.(false);
     state.joiningStreamsTipActive = false;
     state.mainStemMode = false;
     state.bathymetryMode = false;
@@ -680,6 +678,7 @@ export function mountGeologyWorkspace(root) {
     }
     if (id !== "joining_streams") {
       state.joiningStreamsMode = false;
+      window.RiverEyeJoiningStreams?.setVisible?.(false);
       state.joiningStreamsTipActive = false;
       root.classList.remove("joining-streams-mode");
       window.__MM_SCENE__?.setJoiningStreams?.(false);
@@ -701,9 +700,11 @@ export function mountGeologyWorkspace(root) {
     if (id === "joining_streams") {
       try {
         state.joiningStreamsMode = true;
+        window.RiverEyeJoiningStreams?.setVisible?.(true);
         root.classList.add("joining-streams-mode");
         await ensureStreamsBodCod().catch(() => null);
         const result = window.__MM_SCENE__?.setJoiningStreams?.(true);
+        window.RiverEyeJoiningStreams?.setVisible?.(true);
         if (gen !== activateGen) return;
         const count = Number(result?.count ?? window.__MM_SCENE__?.getJoiningStreamCount?.() ?? 0);
         const wqStreams = listStreamsBodCod();
@@ -733,6 +734,7 @@ export function mountGeologyWorkspace(root) {
         enterGeologyFocus(id);
       } catch (err) {
         state.joiningStreamsMode = false;
+        window.RiverEyeJoiningStreams?.setVisible?.(false);
         root.classList.remove("joining-streams-mode");
         console.warn("[geology] Joining streams:", err);
         deactivateModule();

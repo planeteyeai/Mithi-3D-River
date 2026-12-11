@@ -114,22 +114,42 @@ export function buildFootprintTier(records, stations, opts = {}) {
   }
 
   if (roofGeos.length) {
-    const mergedRoof = mergeGeometries(roofGeos, false);
-    for (const g of roofGeos) g.dispose();
-    if (mergedRoof) {
+    // Some terminal rooftop detail geometries intentionally omit vertex colors.
+    // Three.js cannot merge mixed attribute layouts in one call, so merge
+    // compatible groups independently and keep every valid roof mesh.
+    const roofGroups = new Map();
+    for (const geo of roofGeos) {
+      // Merge utility compares the complete BufferGeometry attribute schema,
+      // not just vertex colors. Separate mixed schemas before combining.
+      const key = Object.keys(geo.attributes).sort().map((name) => {
+        const attr = geo.attributes[name];
+        return `${name}:${attr.itemSize}:${attr.normalized ? 1 : 0}:${attr.array.constructor.name}`;
+      }).join("|") + `:${geo.index ? "indexed" : "flat"}`;
+      if (!roofGroups.has(key)) roofGroups.set(key, []);
+      roofGroups.get(key).push(geo);
+    }
+    for (const [key, geos] of roofGroups) {
+      let mergedRoof = null;
+      try {
+        mergedRoof = mergeGeometries(geos, false);
+      } catch (err) {
+        console.warn(`[buildings] rooftop merge skipped (${key})`, err?.message || err);
+      }
+      if (!mergedRoof) continue;
       mergedRoof.computeVertexNormals();
       const roofMesh = new THREE.Mesh(
         mergedRoof,
         new THREE.MeshStandardMaterial({
-          vertexColors: true,
+          vertexColors: geos[0].getAttribute("color") != null,
           roughness: 0.82,
           metalness: 0.04,
         }),
       );
-      roofMesh.name = `${name}:roofs`;
+      roofMesh.name = `${name}:roofs:${key}`;
       roofMesh.castShadow = true;
       roofMesh.receiveShadow = true;
       group.add(roofMesh);
+      for (const geo of geos) geo.dispose();
     }
   }
 

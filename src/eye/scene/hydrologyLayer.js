@@ -3429,7 +3429,9 @@ async function buildDrapedGridMesh({
   upsampleMinEdge = 0,
   preserveMask = false,
 }) {
-  const segs = Math.max(32, Math.min(192, Number(def.gridSegments) || 96));
+  const tier = window.__MM_QUALITY__?.tier;
+  const configuredSegs = Number(def.gridSegments) || 96;
+  const segs = Math.max(32, Math.min(192, tier === "low" ? Math.min(64, configuredSegs) : tier === "medium" ? Math.min(88, configuredSegs) : configuredSegs));
   const lonSpan = east - west;
   const latSpan = north - south;
   const flipU = !!def.flipU;
