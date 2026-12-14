@@ -30,6 +30,10 @@ import { loadLulcClassGrid } from "./eye/geo/lulcRaster.js";
 import { ensureMainBodCodLive } from "./eye/services/mainBodCodService.js";
 import { ensureBodCodPixels } from "./eye/services/bodCodPixelService.js";
 import { isLowMemoryDevice } from "./eye/perf/quality.js";
+import { registerServiceWorker } from "./eye/cache/registerServiceWorker.js";
+import { persistSceneForFastReload, isSceneWarm } from "./eye/cache/sceneAssetCache.js";
+
+registerServiceWorker();
 
 const DB_NAME = "planet-eye-mithi";
 const STORE = "session";
@@ -422,6 +426,12 @@ async function boot() {
   const loadingFilm = loading?.querySelector?.(".loading-film");
   // Landing film: ticker, Replay / Skip, title card, and the "opening the digital twin" hold card.
   const landing = initLandingFilm(loading);
+  // Same-system reload: always play the intro video, but build the twin from cache
+  // in parallel so loading finishes inside the film timeline (enter when film ends).
+  const warmBoot = isSceneWarm();
+  if (warmBoot) {
+    console.info("[perf] warm boot — film plays; scene builds in parallel from cache");
+  }
   // Warm the HTTP cache for the urban / vegetation data now, behind the film, so the
   // buildings, roads, bridges and trees stage only parses instead of downloading.
   // River depth / water-mask / land-cover rasters (memoised) — decoded now so the
@@ -453,8 +463,16 @@ async function boot() {
   }
   if (loadingFilm && typeof MutationObserver !== "undefined") {
     new MutationObserver(() => {
-      if (loading.classList.contains("hidden")) setTimeout(() => loadingFilm.pause(), 1000);
-      else loadingFilm.play?.().catch(() => {});
+      if (loading.classList.contains("hidden")) {
+        setTimeout(() => loadingFilm.pause(), 1000);
+        return;
+      }
+      // Skip / finished film — never auto-resume the intro.
+      if (loading.classList.contains("film-skipped")) {
+        loadingFilm.pause();
+        return;
+      }
+      loadingFilm.play?.().catch(() => {});
     }).observe(loading, { attributes: true, attributeFilter: ["class"] });
   }
   const pill = statusPill();
@@ -574,10 +592,16 @@ async function boot() {
         });
       });
 
-    progress(0.15, `Reading ${session.riverName}…`);
-    // Keep the intro thread free. Terrain, OSM and the 3D scene start only as the film ends.
-    await landing.whenNearEnd();
-    console.info(`[perf] film gate passed (abs ${Math.round(performance.now())})`);
+    progress(0.15, warmBoot ? `Restoring ${session.riverName}…` : `Reading ${session.riverName}…`);
+    // Cold boot: keep the film smooth — start heavy build near the end.
+    // Warm reload: build immediately under the playing video (cache-first) so
+    // the twin is ready by the time the film timestamp ends.
+    if (!warmBoot) {
+      await landing.whenNearEnd();
+      console.info(`[perf] film gate passed (abs ${Math.round(performance.now())})`);
+    } else {
+      console.info(`[perf] warm parallel build start (abs ${Math.round(performance.now())})`);
+    }
     const dataset = await buildDatasetFromKml(prepared, progress);
     console.info(`[perf] dataset built (abs ${Math.round(performance.now())})`);
     // Phones and memory-constrained laptops use the lighter terrain mesh and
@@ -633,6 +657,9 @@ async function boot() {
       onCoreReady() {
         if (sceneReady) return;
         sceneReady = true;
+        document.dispatchEvent(new CustomEvent("mm-core-ready", {
+          detail: { warm: isSceneWarm() },
+        }));
       },
     });
     // The river digital twin (terrain, river, bathymetry, silt, chainage …) is ready — land in it now.
@@ -641,6 +668,8 @@ async function boot() {
     console.info(`[perf] createWorld total ${Math.round(performance.now() - __w0)}ms (abs ${Math.round(performance.now())}, started abs ${Math.round(__w0)})`);
     progress(1, "Ready");
     landing.markLoaded();
+    // Persist /data + DTM assets so the next same-system reload is cache-first.
+    persistSceneForFastReload();
 
     mountUI(uiRoot, {
       dataset,
@@ -694,12 +723,25 @@ async function boot() {
     requestAnimationFrame(loop);
     saveSession(session);
 
-    // Film over + everything loaded -> land in the project: whole-river 2D map, then glide down to the
-    // middle chainage in the river-level chainage view (same pose as picking a chainage).
+    // Film over + everything loaded -> land in the project (warm: film still plays;
+    // load usually finishes mid-film, then we wait only for the remaining video).
     await landing.whenReadyToEnter();
     loading.classList.add("hidden");
     loadingScene.setVisible(false);
     setTimeout(() => landing.dispose(), 400);
+
+    // Warm reload: go straight to overview (no long 2D→fly-in after the film).
+    if (warmBoot) {
+      try {
+        window.__MM_SCENE__?.setCamera?.("overview");
+        document.getElementById("nav-overview")?.click?.();
+      } catch (err) {
+        console.warn("[landing] warm overview skipped", err?.message || err);
+      }
+      console.info("[perf] warm boot entered after film (no fly-in tour)");
+      return;
+    }
+
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     try {
       document.getElementById("nav-2d")?.click();

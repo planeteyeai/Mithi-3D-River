@@ -19,6 +19,7 @@ import {
   codLevel,
   fmtMgL,
 } from "../../data/streamsBodCod.js";
+import { fetchEndpointNow } from "../../session/jalnetraClient.js";
 
 /** Reference lithology classes — exact percentages; colors match geology overlay raster. */
 export const LITHOLOGY_CLASSES = [
@@ -243,15 +244,37 @@ export function mountGeologyWorkspace(root) {
       </section>
       <section class="geology-panel geology-panel--joining" data-geo-panel="joining_streams" hidden>
         <div class="joining-streams-dock" id="joining-streams-dock" aria-label="Joining streams controls">
-          <div class="js-dock-row">
+          <div class="js-dock-row js-dock-head">
             <button type="button" class="js-dock-btn" id="js-stream-prev" aria-label="Previous stream">‹</button>
-            <div class="js-dock-name"><div><b id="js-stream-number">#01</b><span id="js-stream-kind">Neighbour Area</span><small id="js-stream-count">1 / 10</small></div><strong id="js-stream-name">CSMIA Runway / Kurla West Drain</strong></div>
-            <div class="js-dock-actions"><button type="button" class="js-dock-action" id="js-focus-foam" aria-label="Focus confluence foam">Foam</button><button type="button" class="js-dock-action" id="js-focus-all" aria-label="Show all joining streams">All</button></div>
+            <div class="js-dock-name js-dock-name--inline">
+              <b id="js-stream-number">#01</b>
+              <span id="js-stream-kind">Neighbour Area</span>
+              <small id="js-stream-count">1 / 10</small>
+              <strong id="js-stream-name">CSMIA Runway / Kurla West Drain</strong>
+            </div>
+            <div class="js-dock-actions">
+              <button type="button" class="js-dock-action" id="js-focus-foam" aria-label="Focus confluence foam">Foam</button>
+              <button type="button" class="js-dock-action" id="js-focus-all" aria-label="Show all joining streams">All</button>
+            </div>
             <button type="button" class="js-dock-btn" id="js-stream-next" aria-label="Next stream">›</button>
+          </div>
+          <div class="js-dock-summary" aria-label="Stream discharge summary">
+            <div class="js-dock-kpi-band">
+              <span class="js-dock-kpi">Avg Discharge <b id="js-stream-q-avg">--</b> m³/s</span>
+              <span class="js-dock-kpi">Range <b id="js-stream-q-range">--</b></span>
+              <span class="js-dock-kpi js-dock-kpi--len">Length <b id="js-stream-len">--</b></span>
+            </div>
+          </div>
+          <div class="js-dock-metrics" aria-label="Live stream metrics">
+            <span id="js-stream-pct" class="js-dock-chip js-dock-chip--pct">0%</span>
+            <span class="js-dock-chip js-stream-q">Discharge <b id="js-stream-q">--</b> m³/s</span>
+            <span class="js-dock-chip">Stream BOD <b id="js-stream-bod">--</b></span>
+            <span class="js-dock-chip">COD <b id="js-stream-cod">--</b></span>
+            <span class="js-dock-chip js-river-value">River <b id="js-river-bod">--</b> / <b id="js-river-cod">--</b> mg/L</span>
           </div>
           <div class="js-dock-row js-dock-telemetry">
             <button type="button" class="js-dock-btn" id="js-step-back" aria-label="Step toward source">‹</button>
-            <div class="js-dock-values"><span id="js-stream-pct">0%</span><span>Stream BOD <b id="js-stream-bod">--</b></span><span>COD <b id="js-stream-cod">--</b></span><span class="js-river-value">River <b id="js-river-bod">--</b> / <b id="js-river-cod">--</b> mg/L</span><input id="js-stream-scrubber" aria-label="Stream position" type="range" min="0" max="100" step="1" value="0"></div>
+            <input id="js-stream-scrubber" aria-label="Stream position" type="range" min="0" max="100" step="1" value="0">
             <button type="button" class="js-dock-btn" id="js-step-forward" aria-label="Step toward confluence">›</button>
           </div>
         </div>
@@ -702,9 +725,14 @@ export function mountGeologyWorkspace(root) {
         state.joiningStreamsMode = true;
         window.RiverEyeJoiningStreams?.setVisible?.(true);
         root.classList.add("joining-streams-mode");
+        // Prefer live JalNetra streams BOD/COD; fall back to bundled KML.
         await ensureStreamsBodCod().catch(() => null);
+        void fetchEndpointNow("streams-bod-cod", { forceLive: true })
+          .then(() => window.RiverEyeJoiningStreams?.refreshLiveBodCod?.())
+          .catch((err) => console.warn("[joining-streams] live BOD/COD", err?.message || err));
         const result = window.__MM_SCENE__?.setJoiningStreams?.(true);
         window.RiverEyeJoiningStreams?.setVisible?.(true);
+        // Single discharge refresh (setJoiningStreams also requests selected stream).
         if (gen !== activateGen) return;
         const count = Number(result?.count ?? window.__MM_SCENE__?.getJoiningStreamCount?.() ?? 0);
         const wqStreams = listStreamsBodCod();
@@ -896,16 +924,18 @@ export function mountGeologyWorkspace(root) {
   });
 
   function positionUnderGeologyIcon() {
-    // Always center horizontally (Geology is first nav icon — anchoring under it shifts left)
+    // Snug under the main analytics icons only (ignore weather — it sits beside/above).
     wrap.style.left = "50%";
     wrap.style.transform = "translateX(-50%)";
+    const nav = document.querySelector(".analytics-controls, .top-navigation");
+    const navBottom = nav?.getBoundingClientRect?.()?.bottom || 0;
+    const below = Math.round((navBottom > 0 ? navBottom : 50) + 6);
     if (state.mapFocusKind === "geology" || root.classList.contains("geology-focus")) {
       wrap.classList.add("geology-workspace--top");
-      wrap.style.top = `calc(max(14px, env(safe-area-inset-top)) + 12px)`;
-      return;
+    } else {
+      wrap.classList.remove("geology-workspace--top");
     }
-    wrap.classList.remove("geology-workspace--top");
-    wrap.style.top = "calc(max(14px, env(safe-area-inset-top)) + 62px)";
+    wrap.style.setProperty("top", `${Math.max(44, below)}px`, "important");
   }
 
   function onResize() {
@@ -923,7 +953,10 @@ export function mountGeologyWorkspace(root) {
       root.classList.add("geology-open");
       positionUnderGeologyIcon();
       void wrap.offsetWidth;
+      wrap.getAnimations?.().forEach((a) => a.cancel());
       wrap.classList.add("is-open");
+      wrap.style.setProperty("opacity", "1", "important");
+      wrap.style.setProperty("visibility", "visible", "important");
       window.addEventListener("resize", onResize);
       document.addEventListener("map-focus-change", onFocusChange);
       // Toolbar only — Main Stem / Bathymetry (and other) panels stay off until clicked.
@@ -936,6 +969,8 @@ export function mountGeologyWorkspace(root) {
     close() {
       wrap.classList.remove("is-open", "geology-workspace--top");
       root.classList.remove("geology-open");
+      wrap.style.removeProperty("opacity");
+      wrap.style.removeProperty("visibility");
       deactivateModule();
       window.removeEventListener("resize", onResize);
       document.removeEventListener("map-focus-change", onFocusChange);

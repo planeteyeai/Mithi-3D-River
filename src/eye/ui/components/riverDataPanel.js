@@ -1,4 +1,4 @@
-import { ChevronRight, X } from "lucide";
+import { ChevronRight, Ruler, Waves, X } from "lucide";
 import { lucideHtml } from "../icons.js";
 import { state } from "../../state.js";
 import { interpolateChainage } from "../../geo/chainage.js";
@@ -6,23 +6,26 @@ import { metersToStation } from "../../scene/chainageMarkers.js";
 import { nearestStationU, stationAt } from "../../scene/riverCamera.js";
 import { bathymetryService } from "../../services/hydrology/bathymetryService.js";
 
+/** Cross-platform bubble mark (emoji 🫧 is missing on many Windows fonts). */
+const RIVER_BUBBLES_SVG = `<svg class="river-data-bubbles-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.2" cy="14.2" r="4.35"/><circle cx="15.6" cy="9.1" r="3.35"/><circle cx="17.2" cy="16.6" r="2.35"/></svg>`;
+
 /**
  * Compact River Data HUD.
- * 🫧 identity · Depth profile · real two-point Measure.
- * Fresh load = OPEN (no localStorage). Collapse → compact 🫧 button only.
+ * Bubble identity · Depth profile · real two-point Measure.
+ * Fresh load = OPEN (no localStorage). Collapse → compact bubble FAB only.
  */
 export function mountRiverDataPanel(root, dataset, popupRoot = null) {
   const el = document.createElement("aside");
   el.className = "hud river-data-panel";
   el.id = "river-data-panel";
   el.innerHTML = `
-    <button type="button" class="river-data-fab" id="river-data-fab" hidden aria-label="Open River Data" title="River Data">
-      <span class="river-data-emoji" aria-hidden="true">🫧</span>
+    <button type="button" class="river-data-fab glass-surface glass-btn" id="river-data-fab" hidden aria-label="Open River Data" title="River Data">
+      <span class="river-data-emoji" aria-hidden="true">${RIVER_BUBBLES_SVG}</span>
     </button>
     <div class="river-data-shell" id="river-data-shell">
       <header class="river-data-head">
         <div class="river-data-head-main">
-          <span class="river-data-emoji river-data-head-icon" aria-hidden="true">🫧</span>
+          <span class="river-data-emoji river-data-head-icon" aria-hidden="true">${RIVER_BUBBLES_SVG}</span>
           <div class="river-data-head-text">
             <span class="river-data-heading">River Data</span>
             <span class="river-data-station" id="river-data-station">—</span>
@@ -45,13 +48,13 @@ export function mountRiverDataPanel(root, dataset, popupRoot = null) {
       <div class="river-data-body" id="river-data-body">
         <div class="river-data-rows" role="group" aria-label="River measurements">
           <button type="button" class="river-data-row" id="depth-survey-btn" data-profile="depth" aria-expanded="false" title="Depth profile">
-            <span class="river-data-row-icon" aria-hidden="true">🌊</span>
+            <span class="river-data-row-icon" aria-hidden="true">${lucideHtml(Waves, { size: 16, strokeWidth: 1.85 })}</span>
             <span class="river-data-row-label">Depth</span>
             <span class="river-data-row-value" id="river-data-depth">—</span>
             <span class="river-data-row-action" aria-hidden="true">${lucideHtml(ChevronRight, { size: 14 })}</span>
           </button>
           <button type="button" class="river-data-row" id="distance-measure-btn" data-measure="distance" aria-expanded="false" title="Measure distance">
-            <span class="river-data-row-icon" aria-hidden="true">📏</span>
+            <span class="river-data-row-icon" aria-hidden="true">${lucideHtml(Ruler, { size: 16, strokeWidth: 1.85 })}</span>
             <span class="river-data-row-label">Measure</span>
             <span class="river-data-row-value river-data-row-value--empty" aria-hidden="true"></span>
             <span class="river-data-row-action" aria-hidden="true">${lucideHtml(ChevronRight, { size: 14 })}</span>
@@ -62,7 +65,7 @@ export function mountRiverDataPanel(root, dataset, popupRoot = null) {
     <div class="river-measure-panel" id="river-measure-panel" hidden aria-hidden="true">
       <header class="river-measure-head">
         <div class="river-measure-head-main">
-          <span class="river-data-emoji" aria-hidden="true">📏</span>
+          <span class="river-data-emoji" aria-hidden="true">${lucideHtml(Ruler, { size: 18, strokeWidth: 1.85 })}</span>
           <strong>Measure Distance</strong>
         </div>
         <button type="button" class="river-data-close" id="river-measure-exit" aria-label="Exit measure">
@@ -199,7 +202,8 @@ export function mountRiverDataPanel(root, dataset, popupRoot = null) {
     }
     if (collapsed) {
       closePopup({ immediate: true });
-      if (measureOpen) exitMeasure();
+      // Do NOT exit measure here — Measure minimizes the panel on purpose and
+      // keeps picking on the map (exit only via Measure toggle / Exit Measure).
     }
   }
 
@@ -308,7 +312,7 @@ export function mountRiverDataPanel(root, dataset, popupRoot = null) {
   function enterMeasure() {
     closePopup({ immediate: true });
     measureOpen = true;
-    // Measure runs from FAB / scene — keep River Data minimized
+    // Measure runs from the map — minimize River Data without cancelling measure.
     setCollapsed(true);
     measurePanel.hidden = true;
     measurePanel.classList.remove("is-open");
@@ -335,7 +339,7 @@ export function mountRiverDataPanel(root, dataset, popupRoot = null) {
   measureBtn.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (measureOpen) exitMeasure();
+    if (measureOpen || state.distanceMeasureActive) exitMeasure();
     else enterMeasure();
   });
   measureExit.addEventListener("click", (e) => {
@@ -345,7 +349,9 @@ export function mountRiverDataPanel(root, dataset, popupRoot = null) {
   });
 
   function onDistanceChange(e) {
-    if (!measureOpen) return;
+    // Trust scene active flag too — measureOpen used to be cleared by collapse.
+    if (!measureOpen && !state.distanceMeasureActive) return;
+    if (state.distanceMeasureActive) measureOpen = true;
     const snap = e.detail || {};
     if (snap.phase === "a") {
       profileAnalysis?.setToast?.("📏 Measure Mode · Select first point");
@@ -354,9 +360,11 @@ export function mountRiverDataPanel(root, dataset, popupRoot = null) {
       profileAnalysis?.setToast?.("📏 Measure Mode · Select second point");
       profileAnalysis?.hide?.();
     } else if (snap.phase === "done") {
-      profileAnalysis?.setToast?.(`📏 Distance ${snap.distanceText || "—"}`);
+      const text = snap.distanceText || "—";
+      profileAnalysis?.setToast?.(`📏 Distance ${text} · click for a new pair`);
       void profileAnalysis?.showFromMeasure?.(snap);
     }
+    syncMeasureRowActive();
   }
   document.addEventListener("distance-measure-change", onDistanceChange);
 

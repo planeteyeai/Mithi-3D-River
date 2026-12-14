@@ -793,23 +793,35 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
       clearStickySurvey();
     }
 
-    // Joining Streams — hover = BOD/COD tip; click = select. Never freeze camera.
+    // Joining Streams — hover = BOD/COD tip; click = select. Never freeze / fly camera.
     if (state.joiningStreamsMode && state.showDrainage && !state.cinematicActive) {
       const { wx, wz, hit: worldHit } = pickWorldXZ();
       if (wx != null) {
         const drainageGroup = getDrainageGroup?.();
-        // Wider hit radius so streams are easy to hover with the mouse
-        const nullah = pickNullahAt(drainageGroup, wx, wz, 85);
+        const nallaFlow = getNallaFlow?.();
+        // Zoom-adaptive hit radius — stays mouse-friendly when zoomed out
+        const camY = Math.abs(resolveCam()?.position?.y ?? 220);
+        const pickR = Math.max(48, Math.min(280, camY * 0.16));
+        const soft = nallaFlow?.userData?.pickNearestConnected?.(wx, wz, pickR) || null;
+        const nullah = soft
+          ? {
+              distM: soft.distM,
+              hit: { x: soft.point.x, z: soft.point.z, y: soft.point.y },
+              meta: soft.rec?.meta || {},
+              lengthM: soft.rec?.curveLength || soft.rec?.lengthM || 0,
+              _flowRec: soft.rec,
+            }
+          : pickNullahAt(drainageGroup, wx, wz, pickR);
         if (nullah) {
           const m = nullah.meta || {};
-          const flowRec = getNallaFlow?.()?.userData?.getRecordByPickMeta?.(m) || null;
-          // Connected + given Upstream 01–N
-          if (flowRec && Number.isFinite(Number(/upstream\s*0*(\d+)/i.exec(String(flowRec.meta?.name || flowRec.name || ""))?.[1]))) {
+          const flowRec = nullah._flowRec || nallaFlow?.userData?.getRecordByPickMeta?.(m) || null;
+          // Any river-connected joining stream (Upstream + neighbour drains)
+          if (flowRec && isRiverConnectedDrainage(flowRec)) {
             if (fromClick) {
               state.joiningStreamsTipActive = true;
               riverWidthMeasure?.hide?.();
               window.__MM_SCENE__?.hoverJoiningStream?.(null);
-              window.__MM_SCENE__?.selectJoiningStream?.(flowRec);
+              window.__MM_SCENE__?.selectJoiningStream?.(flowRec, { focusCamera: false, source: "inspect-click" });
               state.hover = { x: nullah.hit.x, z: nullah.hit.z, nullah: m.name };
               return;
             }
@@ -832,9 +844,6 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
             const calibrated = streamSample && Number.isFinite(streamSample.bod) && Number.isFinite(streamSample.cod)
               ? streamSample
               : null;
-            const tooltipName = calibrated && Number.isFinite(calibrated.progress)
-              ? `${streamName} (${Math.round(calibrated.progress * 100)}%)`
-              : streamName;
             const wq = calibrated || streamBodCodAtPoint(flowRec || streamName, lon, lat) || streamBodCodOriginal(flowRec || streamName);
             const bodV = Number.isFinite(wq?.bod) ? wq.bod : wq?.bodMean;
             const codV = Number.isFinite(wq?.cod) ? wq.cod : wq?.codMean;
@@ -853,22 +862,8 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
                 detail: { rec: flowRec, sample, hover: true },
               }),
             );
-            tooltip.show(e.clientX, e.clientY, {
-              nullahHover: true,
-              joiningHover: true,
-              name: tooltipName,
-              displayId: m.osmId || "",
-              waterway: m.waterway,
-              typeLabel: waterwayLabel(m.waterway),
-              chainageLabel: flowRec?.nearestChainageLabel || flowRec?.riverChainageLabel || "",
-              lengthM: nullah.lengthM,
-              lon,
-              lat,
-              flowDirection: "→ River",
-              connectsToRiver: !!flowRec.connectsToRiver,
-              bodMgL: Number.isFinite(bodV) ? bodV : null,
-              codMgL: Number.isFinite(codV) ? codV : null,
-            });
+            // Dedicated joining-hover-tooltip owns this tip — hide HUD twin to stop double data.
+            tooltip.hide();
             state.hover = { x: nullah.hit.x, z: nullah.hit.z, nullah: m.name };
             return;
           }
@@ -896,13 +891,8 @@ export function attachInspect(canvas, camera, riverMeshes, terrainMesh, dataset,
           ? worldGeo
           : dataset.frame.toLonLat(riverHit.point.x, riverHit.point.z);
         if (geo && Number.isFinite(geo.lon) && Number.isFinite(geo.lat)) {
-          const q = sampleBodCodHere(dataset.chainage, null, geo.lon, geo.lat);
-          tooltip.show(e.clientX, e.clientY, {
-            joiningHover: true, name: "Mithi River", lon: geo.lon, lat: geo.lat,
-            bodMgL: Number.isFinite(q?.bod) ? q.bod : null,
-            codMgL: Number.isFinite(q?.cod) ? q.cod : null,
-            waterway: "river", typeLabel: "Mithi River",
-          });
+          // River hover tip also owned by joining-hover-tooltip (world.js → showHover).
+          tooltip.hide();
           return;
         }
       }

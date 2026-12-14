@@ -114,28 +114,24 @@ export function mountLandUseHud(root, hooks = {}) {
     statusEl.innerHTML = html;
   }
 
+  function topHudBottomPx() {
+    const nav = document.querySelector(".analytics-controls, .top-navigation");
+    const navBottom = nav?.getBoundingClientRect?.()?.bottom || 0;
+    return Math.max(navBottom, 44);
+  }
+
   function positionUnderLandUseIcon() {
-    // When a LULC/silt/veg layer is active, lift the icons to the top bar slot
+    wrap.style.left = "50%";
+    wrap.style.transform = "translateX(-50%)";
     if (state.landUseFocusMode || root.classList.contains("land-use-focus")) {
       wrap.classList.add("lu-hud--top");
-      wrap.style.left = "50%";
-      wrap.style.top = `calc(max(14px, env(safe-area-inset-top)) + 12px)`;
-      wrap.style.transform = "translateX(-50%)";
-      return;
+    } else {
+      wrap.classList.remove("lu-hud--top");
     }
-    wrap.classList.remove("lu-hud--top");
-    wrap.style.transform = "";
     const btn = document.querySelector('.analytics-controls [data-analytics="Land Use"]');
-    if (!btn || btn.offsetParent === null) {
-      wrap.style.left = "50%";
-      wrap.style.top = "calc(max(14px, env(safe-area-inset-top)) + 62px)";
-      wrap.style.transform = "translateX(-50%)";
-      return;
-    }
-    const r = btn.getBoundingClientRect();
-    wrap.style.left = "50%";
-    wrap.style.top = `${Math.round(r.bottom + 22)}px`;
-    wrap.style.transform = "translateX(-50%)";
+    const btnBottom = btn && btn.offsetParent !== null ? btn.getBoundingClientRect().bottom : 0;
+    const top = Math.max(topHudBottomPx(), btnBottom) + 6;
+    wrap.style.setProperty("top", `${Math.round(top)}px`, "important");
   }
 
   wrap.querySelectorAll("[data-lu]").forEach((btn) => {
@@ -174,7 +170,10 @@ export function mountLandUseHud(root, hooks = {}) {
     positionUnderLandUseIcon();
     wrap.hidden = false;
     void wrap.offsetWidth;
+    wrap.getAnimations?.().forEach((a) => a.cancel());
     wrap.classList.add("is-open");
+    wrap.style.setProperty("opacity", "1", "important");
+    wrap.style.setProperty("visibility", "visible", "important");
     root.classList.add("land-use-open");
     window.addEventListener("resize", onResize);
     document.addEventListener("land-use-focus-change", onFocusChange);
@@ -183,6 +182,8 @@ export function mountLandUseHud(root, hooks = {}) {
   function hide() {
     open = false;
     wrap.classList.remove("is-open", "lu-hud--top");
+    wrap.style.removeProperty("opacity");
+    wrap.style.removeProperty("visibility");
     root.classList.remove("land-use-open");
     activeId = null;
     setActiveOption(null);

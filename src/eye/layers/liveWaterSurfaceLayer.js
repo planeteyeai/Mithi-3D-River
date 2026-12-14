@@ -1,10 +1,11 @@
 /**
- * Live Water Surface — exact footprint from uploaded water_depth (1).kml
- * (Sentinel-2 MNDWI GroundOverlay → mithi_river_water_overlay.png).
+ * Live / permanent Water Surface — exact footprint from
+ * mula_mutha_river_permanent_water_styled_full.kml (primary) or MNDWI PNG fallback.
  *
- * Dense solid-quad sheet from the STRICT MNDWI mask.
+ * Dense solid-quad sheet from the STRICT permanent-water mask.
  * Under-bridge gaps are sealed only where water already exists on both sides
  * inside the channel — banks are never expanded / no corridor invent.
+ * Volume under the sheet is filled from DTM bed → water surface (waterFill).
  */
 import * as THREE from "three";
 import { geoToWorld } from "../geo/geoReference.js";
@@ -388,7 +389,9 @@ function buildStrictKmlWaterMesh(mask, dataset, surfaceY, sharedMaterial = null)
   const { bounds, width, height, mask: rawBits } = mask;
   if (!rawBits || !width || !height) return null;
 
-  // Seal bridge shadows inside existing water — colours untouched.
+  // Seal bridge shadows inside existing water. Keep kmlMask frozen so sealed
+  // cells stay marked as simulated (light tint) vs observed KML water.
+  const beforeSeal = Uint8Array.from(rawBits);
   const bits = sealUnderBridgeWater(
     rawBits,
     width,
@@ -400,8 +403,16 @@ function buildStrictKmlWaterMesh(mask, dataset, surfaceY, sharedMaterial = null)
   if (mask.mask) {
     mask.mask.set(bits);
     let wet = 0;
-    for (let i = 0; i < bits.length; i++) if (bits[i]) wet++;
+    let sim = 0;
+    if (!mask.kmlMask || mask.kmlMask.length !== bits.length) {
+      mask.kmlMask = beforeSeal;
+    }
+    for (let i = 0; i < bits.length; i++) {
+      if (bits[i]) wet++;
+      if (bits[i] && !mask.kmlMask[i]) sim++;
+    }
     mask.waterPixels = wet;
+    mask.simulatedPixels = sim;
   }
 
   const step = 1;
@@ -445,6 +456,7 @@ function buildStrictKmlWaterMesh(mask, dataset, surfaceY, sharedMaterial = null)
   const narrow = [];
   const widthM = [];
   const curve = [];
+  const simulated = [];
   const bedPos = [];
   const bedCol = [];
   const indexOf = new Int32Array(cols * rows).fill(-1);
@@ -454,6 +466,14 @@ function buildStrictKmlWaterMesh(mask, dataset, surfaceY, sharedMaterial = null)
   const nearestStation = buildStationLocator(stations);
   // Neutral until real depth raster stamps aDepth (no fake depth classes).
   const SHEET_DEPTH = Number.isFinite(dataset?.minDepth) ? dataset.minDepth : 1.2;
+  // Pixels wet now but not in the original KML/observed mask = simulated (light tint).
+  const kmlBits = mask.kmlMask;
+  const isSimulatedPx = (px, py) => {
+    const i = py * width + px;
+    if (!bits[i]) return 0;
+    if (!kmlBits || kmlBits.length !== bits.length) return 0;
+    return kmlBits[i] ? 0 : 1;
+  };
 
   /** Dist to dry (px) → aAcross: 0 at shoreline, 0.5 mid-channel (edge glow only). */
   const shoreDist = (px, py) => {
@@ -497,6 +517,7 @@ function buildStrictKmlWaterMesh(mask, dataset, surfaceY, sharedMaterial = null)
       depths.push(d);
       along.push(THREE.MathUtils.clamp(near.st?.t ?? u, 0, 1));
       across.push(acrossVal);
+      simulated.push(isSimulatedPx(px, py));
       const fx = Number(near.st?.flowX);
       const fz = Number(near.st?.flowZ);
       if (Number.isFinite(fx) && Number.isFinite(fz) && (fx || fz)) {
@@ -557,6 +578,7 @@ function buildStrictKmlWaterMesh(mask, dataset, surfaceY, sharedMaterial = null)
   surfGeo.setAttribute("aCurve", new THREE.Float32BufferAttribute(curve, 1));
   surfGeo.setAttribute("aEdgeDist", new THREE.Float32BufferAttribute(edgeDist, 1));
   surfGeo.setAttribute("aRiverDist", new THREE.Float32BufferAttribute(riverDist, 1));
+  surfGeo.setAttribute("aSimulated", new THREE.Float32BufferAttribute(simulated, 1));
   surfGeo.setIndex(indices);
   surfGeo.computeVertexNormals();
 
@@ -580,14 +602,21 @@ function buildStrictKmlWaterMesh(mask, dataset, surfaceY, sharedMaterial = null)
     material.polygonOffsetUnits = -1;
     material.flatShading = false;
   }
+  const simVerts = simulated.reduce((n, v) => n + (v > 0.5 ? 1 : 0), 0);
   surface.userData = {
     kind: "live_water",
-    provenance: "OBSERVED",
-    source: "water_depth (1).kml MNDWI",
+    provenance: "OBSERVED+SIMULATED",
+    source: mask.source || "permanent_water.kml",
     vertexCount: vi,
     triangleCount: indices.length / 3,
     wetCells,
+    simulatedVerts: simVerts,
   };
+  console.info("[liveWaterSurface] simulated water tint (light)", {
+    simulatedVerts: simVerts,
+    totalVerts: vi,
+    simulatedPixels: mask.simulatedPixels || 0,
+  });
 
   const bedGeo = new THREE.BufferGeometry();
   bedGeo.setAttribute("position", new THREE.Float32BufferAttribute(bedPos, 3));

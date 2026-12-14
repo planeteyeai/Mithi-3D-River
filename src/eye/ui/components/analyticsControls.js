@@ -310,15 +310,7 @@ export function mountAnalyticsControls(root, dataset) {
   }
 
   function openPollutionHud() {
-    geology.close();
-    closeModal();
-    closeWaterQualityHud();
-    closeLandUseHud();
-    closeClimateAqi();
-    if (bodCodHud.isVisible()) {
-      bodCodHud.hide();
-      window.__MM_SCENE__?.hideBodCod?.();
-    }
+    dismissTopSubmenus("pollution");
     clearHydroLegend();
     window.__MM_SCENE__?.hideHydrology?.();
     activeHydroId = null;
@@ -540,16 +532,35 @@ export function mountAnalyticsControls(root, dataset) {
     }
   }
 
+  /**
+   * Close every top submenu except the one being opened.
+   * kind: "dt" | "geology" | "wq" | "landuse" | "pollution" | "climate" | "modal" | null
+   */
+  function dismissTopSubmenus(except = null) {
+    if (except !== "dt") closeDigitalTwin();
+    if (except !== "geology") geology.close();
+    if (except !== "wq") closeWaterQualityHud();
+    if (except !== "landuse") closeLandUseHud();
+    if (except !== "pollution") closePollutionChrome();
+    if (except !== "climate") {
+      closeClimateAqi();
+      if (aqiHud.isOpen()) aqiHud.hide();
+    }
+    if (except !== "modal") closeModal();
+    if (except !== "pollution" && bodCodHud.isVisible()) {
+      bodCodHud.hide();
+      window.__MM_SCENE__?.hideBodCod?.();
+    }
+    if (except !== "geology" && except !== "wq" && except !== "landuse" && except !== "pollution") {
+      clearHydroLegend();
+      window.__MM_SCENE__?.hideHydrology?.();
+      activeHydroId = null;
+    }
+  }
+
   function closeAll() {
-    closeModal();
-    closeWaterQualityHud();
-    closeLandUseHud();
-    closePollutionChrome();
-    geology.close();
+    dismissTopSubmenus(null);
     if (bodCodHud.isVisible()) bodCodHud.hide();
-    closeClimateAqi();
-    if (aqiHud.isOpen()) aqiHud.hide();
-    closeDigitalTwin();
     clearHydroLegend();
     window.__MM_SCENE__?.hideHydrology?.();
     activeHydroId = null;
@@ -853,26 +864,20 @@ export function mountAnalyticsControls(root, dataset) {
   }
 
   function openWaterQualityHud() {
-    geology.close();
-    closeModal();
-    closeLandUseHud();
-    closePollutionChrome();
-    closeClimateAqi();
+    dismissTopSubmenus("wq");
     clearHydroLegend();
     window.__MM_SCENE__?.hideHydrology?.();
+    activeHydroId = null;
     setActive("hydrology");
     waterQualityHud.show();
     emitSubmenuChange(true, "waterquality");
   }
 
   function openLandUseHud() {
-    geology.close();
-    closeModal();
-    closeWaterQualityHud();
-    closePollutionChrome();
-    closeClimateAqi();
+    dismissTopSubmenus("landuse");
     clearHydroLegend();
     window.__MM_SCENE__?.hideHydrology?.();
+    activeHydroId = null;
     setActive("Land Use");
     landUseHud.show();
     emitSubmenuChange(true, "landuse");
@@ -1056,11 +1061,10 @@ export function mountAnalyticsControls(root, dataset) {
   }
 
   function openGeologyWorkspace(moduleId = null) {
-    closeModal();
-    closeWaterQualityHud();
-    closeLandUseHud();
-    closeClimateAqi();
+    dismissTopSubmenus("geology");
     clearHydroLegend();
+    window.__MM_SCENE__?.hideHydrology?.();
+    activeHydroId = null;
     // Keep top Geology icon unselected — selection lives in the geology toolbar only.
     setActive(null);
     geology.open(moduleId);
@@ -1139,25 +1143,21 @@ export function mountAnalyticsControls(root, dataset) {
       const uiRoot = document.getElementById("ui-root");
       const dtPanel = document.querySelector("#dt-panel");
       const dtDock = document.querySelector("#twin-analytics-dock");
-      const isCurrentlyVisible = dtPanel && !dtPanel.hidden;
+      const hydroOpen = !!(window.__MM_HYDRO_INTEL__?.isOpen?.());
+      const isCurrentlyVisible = (dtPanel && !dtPanel.hidden) || hydroOpen;
       const targetState = !isCurrentlyVisible;
 
       if (targetState) {
-        closeModal();
-        closeWaterQualityHud();
-        closeLandUseHud();
-        geology.close();
-        if (bodCodHud.isVisible()) bodCodHud.hide();
-        closeClimateAqi();
-        if (aqiHud.isOpen()) aqiHud.hide();
+        dismissTopSubmenus("dt");
         clearHydroLegend();
+        window.__MM_SCENE__?.hideHydrology?.();
+        activeHydroId = null;
         setActive("digital_twin");
         // Open Hydrology Intelligence Panel
         window.__MM_HYDRO_INTEL__?.show?.();
       } else {
+        closeDigitalTwin();
         setActive(null);
-        // Close Hydrology Intelligence Panel
-        window.__MM_HYDRO_INTEL__?.hide?.();
       }
 
       if (dtPanel) dtPanel.hidden = !targetState;
@@ -1183,10 +1183,7 @@ export function mountAnalyticsControls(root, dataset) {
       return;
     }
     if (type === "environment") {
-      geology.close();
-      closeModal();
-      closeWaterQualityHud();
-      closeLandUseHud();
+      dismissTopSubmenus(null);
       clearHydroLegend();
       setActive("environment");
       document.querySelector("#settings-btn")?.click();
@@ -1266,11 +1263,7 @@ export function mountAnalyticsControls(root, dataset) {
       return;
     }
 
-    closeWaterQualityHud();
-    closeLandUseHud();
-    geology.close();
-    closeClimateAqi();
-    if (aqiHud.isOpen()) aqiHud.hide();
+    dismissTopSubmenus("modal");
     syncClimateSwitch();
     setActive(type);
     modal.hidden = false;
@@ -1285,11 +1278,7 @@ export function mountAnalyticsControls(root, dataset) {
 
   function openClimateView() {
     climateView = "climate";
-    closeWaterQualityHud();
-    closeLandUseHud();
-    geology.close();
-    closeModal();
-    if (bodCodHud.isVisible()) bodCodHud.hide();
+    dismissTopSubmenus("climate");
     if (aqiHud.isOpen()) aqiHud.hide();
     clearHydroLegend();
     window.__MM_SCENE__?.hideHydrology?.();
@@ -1302,12 +1291,8 @@ export function mountAnalyticsControls(root, dataset) {
 
   function openAqiView() {
     climateView = "aqi";
-    closeWaterQualityHud();
-    closeLandUseHud();
-    geology.close();
-    closeModal();
-    closeClimateAqi();
-    if (bodCodHud.isVisible()) bodCodHud.hide();
+    dismissTopSubmenus("climate");
+    if (climateImpactHud.isOpen()) climateImpactHud.hide();
     clearHydroLegend();
     window.__MM_SCENE__?.hideHydrology?.();
     activeHydroId = "aqi";

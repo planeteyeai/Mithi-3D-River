@@ -108,30 +108,27 @@ export function mountPollutionHud(root, hooks = {}) {
     statusEl.innerHTML = html;
   }
 
+  function topHudBottomPx() {
+    const nav = document.querySelector(".analytics-controls, .top-navigation");
+    const navBottom = nav?.getBoundingClientRect?.()?.bottom || 0;
+    return Math.max(navBottom, 44);
+  }
+
   function positionUnderPollutionIcon() {
-    // When a pollution raster is active, lift icons to the top bar slot (like WQ / TSS).
+    wrap.style.left = "50%";
+    wrap.style.transform = "translateX(-50%)";
     if (
       root.classList.contains("pollution-focus") ||
       document.getElementById("ui-root")?.classList.contains("pollution-focus")
     ) {
       wrap.classList.add("poll-hud--top");
-      wrap.style.left = "50%";
-      wrap.style.top = `calc(max(14px, env(safe-area-inset-top)) + 12px)`;
-      wrap.style.transform = "translateX(-50%)";
-      return;
+    } else {
+      wrap.classList.remove("poll-hud--top");
     }
-    wrap.classList.remove("poll-hud--top");
     const btn = document.querySelector('.analytics-controls [data-analytics="Pollution"]');
-    if (!btn || btn.offsetParent === null) {
-      wrap.style.left = "50%";
-      wrap.style.top = "calc(max(14px, env(safe-area-inset-top)) + 78px)";
-      wrap.style.transform = "translateX(-50%)";
-      return;
-    }
-    const r = btn.getBoundingClientRect();
-    wrap.style.left = `${Math.round(r.left + r.width / 2)}px`;
-    wrap.style.top = `${Math.round(r.bottom + 14)}px`;
-    wrap.style.transform = "translateX(-50%)";
+    const btnBottom = btn && btn.offsetParent !== null ? btn.getBoundingClientRect().bottom : 0;
+    const top = Math.max(topHudBottomPx(), btnBottom) + 6;
+    wrap.style.setProperty("top", `${Math.round(top)}px`, "important");
   }
 
   wrap.querySelectorAll("[data-poll]").forEach((btn) => {
@@ -165,9 +162,11 @@ export function mountPollutionHud(root, hooks = {}) {
     wrap.hidden = false;
     wrap.removeAttribute("hidden");
     wrap.style.display = "flex";
-    wrap.style.opacity = "1";
     void wrap.offsetWidth;
+    wrap.getAnimations?.().forEach((a) => a.cancel());
     wrap.classList.add("is-open");
+    wrap.style.setProperty("opacity", "1", "important");
+    wrap.style.setProperty("visibility", "visible", "important");
     root.classList.add("pollution-hud-open");
     document.getElementById("ui-root")?.classList.add("pollution-hud-open");
     window.addEventListener("resize", onResize);
@@ -182,7 +181,8 @@ export function mountPollutionHud(root, hooks = {}) {
     wrap.classList.remove("is-open", "poll-hud--top");
     root.classList.remove("pollution-hud-open");
     document.getElementById("ui-root")?.classList.remove("pollution-hud-open");
-    wrap.style.opacity = "";
+    wrap.style.removeProperty("opacity");
+    wrap.style.removeProperty("visibility");
     wrap.style.display = "";
     window.removeEventListener("resize", onResize);
     setActiveOption(null);

@@ -100,6 +100,7 @@ const vert = /* glsl */ `
   attribute float aNarrow;
   attribute float aEdgeDist;
   attribute float aRiverDist;
+  attribute float aSimulated;
 
   varying float vDepth;
   varying float vAlong;
@@ -111,6 +112,7 @@ const vert = /* glsl */ `
   varying float vWave;
   varying float vEdgeDist;
   varying float vRiverDist;
+  varying float vSimulated;
 
   ${WAVE_GLSL}
 
@@ -122,6 +124,7 @@ const vert = /* glsl */ `
     vFlow = normalize(aFlow + vec2(1e-5));
     vEdgeDist = aEdgeDist;
     vRiverDist = aRiverDist;
+    vSimulated = aSimulated;
     vXZ = position.xz;
 
     float t = uTime * max(0.15, uOverallSpeed);
@@ -196,6 +199,7 @@ const frag = /* glsl */ `
   varying float vWave;
   varying float vEdgeDist;
   varying float vRiverDist;
+  varying float vSimulated;
 
   ${WAVE_GLSL}
 
@@ -387,6 +391,14 @@ const frag = /* glsl */ `
       float frontLine = (1.0 - smoothstep(1.5, 5.0, frontPx)) * uFrontLine;
       col = mix(col, uFrontColor, frontLine * 0.25);
       alpha *= wet;
+    }
+
+    // Simulated water (assumed where KML is dry): very light pale cyan so it reads as fill, not observed water.
+    float sim = clamp(vSimulated, 0.0, 1.0);
+    if (sim > 0.01 && uIsFlood < 0.5) {
+      vec3 simCol = vec3(0.82, 0.94, 0.98);
+      col = mix(col, simCol, sim * 0.88);
+      alpha = mix(alpha, mix(0.42, 0.58, depthT), sim * 0.75);
     }
 
     // SILT ANALYSIS MODE OVERRIDE — only when looking down onto the sheet.

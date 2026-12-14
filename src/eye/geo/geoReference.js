@@ -102,12 +102,38 @@ export const worldToGeo = (x, z, y = 0) => {
 };
 
 /**
- * Horizontal distance in metres between two local points.
- * @param {{ x: number, z: number }} a
- * @param {{ x: number, z: number }} b
+ * Ground distance in metres between two points.
+ * Prefers WGS84 geodesic (haversine) when lon/lat are present so measure
+ * matches real Mithi river metres; falls back to local ENU (EPSG:32643).
+ * @param {{ x?: number, z?: number, lon?: number, lat?: number }} a
+ * @param {{ x?: number, z?: number, lon?: number, lat?: number }} b
  */
 export function metersDistance(a, b) {
-  return Math.hypot(a.x - b.x, a.z - b.z);
+  if (
+    Number.isFinite(a?.lon) &&
+    Number.isFinite(a?.lat) &&
+    Number.isFinite(b?.lon) &&
+    Number.isFinite(b?.lat)
+  ) {
+    return haversineMeters(a.lat, a.lon, b.lat, b.lon);
+  }
+  if (Number.isFinite(a?.x) && Number.isFinite(a?.z) && Number.isFinite(b?.x) && Number.isFinite(b?.z)) {
+    return Math.hypot(a.x - b.x, a.z - b.z);
+  }
+  return NaN;
+}
+
+/** Great-circle distance on WGS84 sphere (metres). Accurate to ~0.5% — fine for river spans. */
+export function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toR = (d) => (d * Math.PI) / 180;
+  const φ1 = toR(lat1);
+  const φ2 = toR(lat2);
+  const Δφ = toR(lat2 - lat1);
+  const Δλ = toR(lon2 - lon1);
+  const s =
+    Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
 }
 
 /**

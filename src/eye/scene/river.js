@@ -158,6 +158,11 @@ export function createRiver(dataset) {
   surfGeo.setAttribute("aNarrow", new THREE.Float32BufferAttribute(bath.narrow, 1));
   surfGeo.setAttribute("aWidth", new THREE.Float32BufferAttribute(bath.widthM, 1));
   surfGeo.setAttribute("aCurve", new THREE.Float32BufferAttribute(bath.curve, 1));
+  // Corridor ribbon is never “simulated” — attribute required by shared water shader.
+  surfGeo.setAttribute(
+    "aSimulated",
+    new THREE.Float32BufferAttribute(new Float32Array(bath.depths.length), 1),
+  );
   setGeometryIndex(surfGeo, bath.indices);
   surfGeo.computeVertexNormals();
 

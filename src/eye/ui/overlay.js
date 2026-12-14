@@ -840,6 +840,9 @@ export function mountUI(root, {
   const rightStack = root.querySelector(".gis-tools-stack");
   if (weatherIconBtn && rightStack) {
     weatherIconBtn.className = "map-ctrl-btn map-ctrl-btn--icon toolbar-button weather-tool-btn";
+    weatherIconBtn.setAttribute("data-tip", "Weather");
+    weatherIconBtn.setAttribute("aria-label", weatherIconBtn.getAttribute("aria-label") || "Weather");
+    weatherIconBtn.title = "Weather";
     rightStack.insertBefore(weatherIconBtn, rightStack.querySelector(".gis-view-modes"));
   }
 
@@ -1333,20 +1336,36 @@ export function mountUI(root, {
     analytics?.syncViewMode?.();
   }
 
-  // Top progress loader while scene, buildings/trees, and live simulations settle
+  /*
+   * Top boot pill — 3D scene warm-up only.
+   * Same-day JalNetra / NadiTwin API data is already reused from DB.
+   * On same-system reloads (scene warm cache), finish as soon as core is ready
+   * instead of waiting the full ~3 s settle.
+   */
   const topSimLoader = document.createElement("div");
   topSimLoader.id = "top-sim-loader";
   topSimLoader.className = "top-sim-loader";
+  const sceneWarm =
+    document.documentElement.dataset.sceneWarm === "1" ||
+    (() => {
+      try {
+        return localStorage.getItem("mm-scene-warm-v1") === "1";
+      } catch {
+        return false;
+      }
+    })();
+  if (sceneWarm) topSimLoader.classList.add("is-warm");
   topSimLoader.innerHTML = `
     <div class="top-sim-loader__bar"></div>
-    <div class="top-sim-loader__pill">Settling scene &amp; simulations…</div>
+    <div class="top-sim-loader__pill">${sceneWarm ? "Restoring 3D scene…" : "Loading 3D scene…"}</div>
   `;
   root.appendChild(topSimLoader);
   {
     const bar = topSimLoader.querySelector(".top-sim-loader__bar");
     const pill = topSimLoader.querySelector(".top-sim-loader__pill");
-    let pct = 22;
+    let pct = sceneWarm ? 62 : 28;
     let done = false;
+    if (bar) bar.style.width = `${pct}%`;
     const setPct = (v, label) => {
       if (done) return;
       pct = Math.max(pct, Math.min(100, v));
@@ -1355,19 +1374,25 @@ export function mountUI(root, {
       if (pct >= 100) {
         done = true;
         topSimLoader.classList.add("is-done");
-        window.setTimeout(() => topSimLoader.remove(), 500);
+        window.setTimeout(() => topSimLoader.remove(), sceneWarm ? 120 : 280);
       }
     };
     const onStep = (e) => {
-      if (e.type === "mm-updates-ready") setPct(55, "Loading urban & hydrology…");
-      else if (e.type === "jalnetra-water-depth-ready") setPct(78, "Settling water & simulations…");
-      else if (e.type === "naditwin-hydrology-change") setPct(100, "Simulations ready");
+      if (e.type === "mm-core-ready") setPct(100, "Ready");
+      else if (e.type === "mm-updates-ready") setPct(sceneWarm ? 100 : 82, "Attaching map layers…");
+      else if (e.type === "jalnetra-water-depth-ready") setPct(90, "Water layer ready…");
+      else if (e.type === "naditwin-hydrology-change") setPct(100, "Ready");
     };
+    document.addEventListener("mm-core-ready", onStep, { once: true });
     document.addEventListener("mm-updates-ready", onStep, { once: true });
     document.addEventListener("jalnetra-water-depth-ready", onStep, { once: true });
     document.addEventListener("naditwin-hydrology-change", onStep, { once: true });
-    window.setTimeout(() => setPct(65), 1500);
-    window.setTimeout(() => setPct(100, "Ready"), 9000);
+    // Warm: finish as soon as core is ready (or ~0.5 s). Cold: allow first paint.
+    if (!sceneWarm) {
+      window.setTimeout(() => setPct(55, "Loading 3D scene…"), 400);
+      window.setTimeout(() => setPct(82, "Almost ready…"), 1600);
+    }
+    window.setTimeout(() => setPct(100, "Ready"), sceneWarm ? 500 : 2800);
   }
 
   let chainPanel = null;

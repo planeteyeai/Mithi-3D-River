@@ -275,10 +275,12 @@ export function createDistanceMeasure(dataset) {
 }
 
 export function formatDistance(meters) {
+  if (meters == null || meters === "") return "—";
   const n = Number(meters);
   if (!Number.isFinite(n) || n < 0) return "—";
   if (n >= 1000) return `${(n / 1000).toFixed(2)} km`;
-  return `${n.toFixed(1)} m`;
+  if (n >= 100) return `${n.toFixed(1)} m`;
+  return `${n.toFixed(2)} m`;
 }
 
 function makeDistanceLabel() {

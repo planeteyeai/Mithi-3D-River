@@ -112,34 +112,29 @@ export function mountWaterQualityHud(root, hooks = {}) {
     statusEl.innerHTML = html;
   }
 
+  function topHudBottomPx() {
+    const nav = document.querySelector(".analytics-controls, .top-navigation");
+    const navBottom = nav?.getBoundingClientRect?.()?.bottom || 0;
+    return Math.max(navBottom, 44);
+  }
+
   function positionUnderWaterQualityIcon() {
-    // When a WQ layer is active, lift icons to the top bar slot (same as Land Use)
+    wrap.style.left = "50%";
+    wrap.style.transform = "translateX(-50%)";
     if (
       state.mapFocusKind === "waterquality" ||
       root.classList.contains("water-quality-focus")
     ) {
       wrap.classList.add("wq-hud--top");
-      wrap.style.left = "50%";
-      wrap.style.top = `calc(max(14px, env(safe-area-inset-top)) + 12px)`;
-      wrap.style.transform = "translateX(-50%)";
-      return;
+    } else {
+      wrap.classList.remove("wq-hud--top");
     }
-    wrap.classList.remove("wq-hud--top");
-    wrap.style.transform = "";
     const btn = document.querySelector(
       '.analytics-controls [data-analytics="Water Quality"], .analytics-controls [data-analytics="hydrology"]',
     );
-    if (!btn || btn.offsetParent === null) {
-      wrap.style.left = "50%";
-      wrap.style.top = "calc(max(14px, env(safe-area-inset-top)) + 62px)";
-      wrap.style.transform = "translateX(-50%)";
-      return;
-    }
-    const r = btn.getBoundingClientRect();
-    wrap.style.left = "50%";
-    // Keep clear of the nav tooltip / caret under the droplet
-    wrap.style.top = `${Math.round(r.bottom + 22)}px`;
-    wrap.style.transform = "translateX(-50%)";
+    const btnBottom = btn && btn.offsetParent !== null ? btn.getBoundingClientRect().bottom : 0;
+    const top = Math.max(topHudBottomPx(), btnBottom) + 6;
+    wrap.style.setProperty("top", `${Math.round(top)}px`, "important");
   }
 
   wrap.querySelectorAll("[data-wq]").forEach((btn) => {
@@ -177,7 +172,10 @@ export function mountWaterQualityHud(root, hooks = {}) {
     positionUnderWaterQualityIcon();
     wrap.hidden = false;
     void wrap.offsetWidth;
+    wrap.getAnimations?.().forEach((a) => a.cancel());
     wrap.classList.add("is-open");
+    wrap.style.setProperty("opacity", "1", "important");
+    wrap.style.setProperty("visibility", "visible", "important");
     root.classList.add("water-quality-open");
     window.addEventListener("resize", onResize);
     document.addEventListener("map-focus-change", onFocusChange);
@@ -186,6 +184,8 @@ export function mountWaterQualityHud(root, hooks = {}) {
   function hide() {
     open = false;
     wrap.classList.remove("is-open", "wq-hud--top");
+    wrap.style.removeProperty("opacity");
+    wrap.style.removeProperty("visibility");
     root.classList.remove("water-quality-open");
     activeId = null;
     setActiveOption(null);

@@ -30,43 +30,43 @@ export function mountNavigationControls(root, {
   modes.className = "gis-view-modes right-toolbar";
   modes.setAttribute("aria-label", "Map view controls");
   modes.innerHTML = `
-    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button" id="nav-overview" data-mode="overview" aria-label="Overview">
-      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(MapPinned, { size: 20, className: "map-ctrl-svg" })}</span>
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button" id="nav-overview" data-mode="overview" aria-label="Overview" data-tip="Overview" title="Overview">
+      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(MapPinned, { size: 24, strokeWidth: 2.25, className: "map-ctrl-svg" })}</span>
       <span class="map-ctrl-label">Overview</span>
     </button>
-    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button" id="nav-airport" aria-label="CSIA Airport">
-      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Plane, { size: 20, className: "map-ctrl-svg" })}</span>
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button" id="nav-airport" aria-label="CSIA Airport" data-tip="Airport" title="Airport">
+      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Plane, { size: 24, strokeWidth: 2.25, className: "map-ctrl-svg" })}</span>
       <span class="map-ctrl-label">Airport</span>
     </button>
     <div class="view-toggle" role="group" aria-label="View mode">
       <span class="view-toggle-title">VIEW</span>
       <div class="view-toggle-segment">
-        <button type="button" class="view-toggle-btn" id="nav-2d" data-mode="aerial" aria-label="2D map view">2D</button>
-        <button type="button" class="view-toggle-btn" id="nav-3d" data-mode="overview" aria-label="3D perspective view">3D</button>
+        <button type="button" class="view-toggle-btn" id="nav-2d" data-mode="aerial" aria-label="2D map view" data-tip="2D" title="2D">2D</button>
+        <button type="button" class="view-toggle-btn" id="nav-3d" data-mode="overview" aria-label="3D perspective view" data-tip="3D" title="3D">3D</button>
       </div>
     </div>
-    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button silt-toggle-button" id="silt-btn" aria-label="Silt Analysis" aria-pressed="false">
-      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Ruler, { size: 20, className: "map-ctrl-svg" })}</span>
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button silt-toggle-button" id="silt-btn" aria-label="Silt Analysis" data-tip="Silt" title="Silt" aria-pressed="false">
+      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Ruler, { size: 24, strokeWidth: 2.25, className: "map-ctrl-svg" })}</span>
       <span class="map-ctrl-label">Silt</span>
     </button>
-    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button pollution-hotspot-toggle-button" id="mph-btn" aria-label="Pollution Hotspots" aria-pressed="false" title="Pollution Hotspots" data-tip="Pollution Hotspots">
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button pollution-hotspot-toggle-button" id="mph-btn" aria-label="Pollution Hotspots" aria-pressed="false" title="Pollution Hotspots" data-tip="Hotspots">
       <span class="map-ctrl-icon map-ctrl-emoji" aria-hidden="true">☣️</span>
       <span class="map-ctrl-label">Hotspots</span>
     </button>
-    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button layers-toggle-button" id="layers-btn" aria-label="Layers" aria-pressed="false">
-      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Layers, { size: 20, className: "map-ctrl-svg" })}</span>
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button layers-toggle-button" id="layers-btn" aria-label="Layers" data-tip="Layers" title="Layers" aria-pressed="false">
+      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Layers, { size: 24, strokeWidth: 2.25, className: "map-ctrl-svg" })}</span>
       <span class="map-ctrl-label">Layers</span>
     </button>
-    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button settings-toggle-button" id="settings-btn" aria-label="Settings" aria-pressed="false">
-      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Settings, { size: 20, className: "map-ctrl-svg" })}</span>
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button settings-toggle-button" id="settings-btn" aria-label="Settings" data-tip="Settings" title="Settings" aria-pressed="false">
+      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Settings, { size: 24, strokeWidth: 2.25, className: "map-ctrl-svg" })}</span>
       <span class="map-ctrl-label">Settings</span>
     </button>
-    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button flood-toggle-button" id="flood-btn" aria-label="Flood Simulation" aria-pressed="false" title="Flood Simulation" data-tip="Flood Simulation">
-      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Waves, { size: 20, className: "map-ctrl-svg" })}</span>
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button flood-toggle-button" id="flood-btn" aria-label="Flood Simulation" aria-pressed="false" title="Flood Simulation" data-tip="Flood">
+      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(Waves, { size: 24, strokeWidth: 2.25, className: "map-ctrl-svg" })}</span>
       <span class="map-ctrl-label">Flood</span>
     </button>
-    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button rainfall-toggle-button" id="rainfall-btn" aria-label="Rainfall Simulation" aria-pressed="false" title="Rainfall Simulation" data-tip="Rainfall Simulation">
-      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(CloudDrizzle, { size: 20, className: "map-ctrl-svg" })}</span>
+    <button type="button" class="map-ctrl-btn map-ctrl-btn--labeled toolbar-button rainfall-toggle-button" id="rainfall-btn" aria-label="Rainfall Simulation" aria-pressed="false" title="Rainfall Simulation" data-tip="Rain">
+      <span class="map-ctrl-icon" aria-hidden="true">${lucideHtml(CloudDrizzle, { size: 24, strokeWidth: 2.25, className: "map-ctrl-svg" })}</span>
       <span class="map-ctrl-label">Rain</span>
     </button>
   `;

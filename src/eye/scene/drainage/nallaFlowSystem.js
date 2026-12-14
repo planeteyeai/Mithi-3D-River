@@ -11,6 +11,10 @@ import { lonLatToLocal } from "../../geo/geoReference.js";
 
 /** Clearance above terrain so pipes rest on ground without floating or burying (scene metres). */
 const PIPE_CLEARANCE = 0.85;
+/** Joining Streams drains hug terrain — ignore elevated road decks (prevents sky arches). */
+const JOIN_PIPE_CLEARANCE = 0.35;
+/** Max vertical jump between successive join-pipe samples (scene metres). */
+const JOIN_MAX_Y_STEP = 2.8;
 
 /** Authoritative confluence meters along Mula–Mutha (never drainage-local 0). */
 function getActualRiverChainageMeters(rec) {
@@ -26,6 +30,54 @@ function getActualRiverChainageMeters(rec) {
     if (Number.isFinite(c)) return c;
   }
   return Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Axis-aligned XZ bounds for a joining stream (full curve + river mouth).
+ * Used to zoom/pan the 2D map so the entire drain is on screen.
+ * @param {object} rec
+ * @returns {{ minX:number, maxX:number, minZ:number, maxZ:number, center: THREE.Vector3 }|null}
+ */
+export function computeJoiningStreamFitXZ(rec) {
+  if (!rec?.curve?.getPointAt) return null;
+  const points = [];
+  try {
+    for (let i = 0; i <= 48; i++) points.push(rec.curve.getPointAt(i / 48));
+  } catch {
+    return null;
+  }
+  const river = rec.connection?.riverPoint;
+  const bank = rec.connection?.bankPoint;
+  for (const p of [river, bank, rec.outletPoint]) {
+    if (Number.isFinite(p?.x) && Number.isFinite(p?.z)) {
+      points.push(new THREE.Vector3(p.x, Number.isFinite(p.y) ? p.y : SURFACE_Y, p.z));
+    }
+  }
+  if (points.length < 2) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of points) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minZ = Math.min(minZ, p.z);
+    maxZ = Math.max(maxZ, p.z);
+  }
+  if (!Number.isFinite(minX)) return null;
+  // Pad short drains so the frame isn't paper-thin.
+  const pad = Math.max(28, Math.max(maxX - minX, maxZ - minZ) * 0.08);
+  minX -= pad;
+  maxX += pad;
+  minZ -= pad;
+  maxZ += pad;
+  return {
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    center: new THREE.Vector3((minX + maxX) * 0.5, SURFACE_Y, (minZ + maxZ) * 0.5),
+  };
 }
 
 /**
@@ -71,7 +123,8 @@ export function computeDrainageFocusPose(rec, mode = "drainage-focus") {
   const fov = mode === "overview" ? 55 : 50;
   const distance = radius / Math.sin(THREE.MathUtils.degToRad(fov * 0.5)) * 1.35;
   const position = center.clone().addScaledVector(view, Math.max(mode === "overview" ? 140 : 90, distance));
-  return { position, target: center, fov };
+  const fitXZ = computeJoiningStreamFitXZ(rec);
+  return { position, target: center, fov, fitXZ };
 }
 
 /**
@@ -142,16 +195,23 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     ordered = snapOutletToBank(ordered, rec, stations);
     enrichChainage(rec, chainagePts, ordered, dataset, stations);
 
-    const curvePts = buildGroundedCurvePts(ordered, stations, rec, bridgeSpans);
+    const curvePts = buildGroundedCurvePts(ordered, stations, rec, bridgeSpans, {
+      joinMode: !!rec.connectsToRiver,
+    });
     if (curvePts.length < 2) continue;
 
-    // Smooth engineered channel path (centripetal — avoids overshoot at bends)
-    const curve = new THREE.CatmullRomCurve3(curvePts, false, "centripetal", 0.22);
-    const length = Math.max(1, curve.getLength());
-    rec.curve = curve;
-    rec.curveLength = length;
+    // Full grounded path — never cut joining streams short of their chainage.
+    const fullCurve = new THREE.CatmullRomCurve3(curvePts, false, "centripetal", 0.18);
+    const fullLength = Math.max(1, fullCurve.getLength());
+    rec.curve = fullCurve;
+    rec.curveLength = fullLength;
+    rec.fullCurveLength = fullLength;
+    rec.lengthM = rec.lengthM || fullLength;
+    rec.displayCurve = fullCurve;
+    rec.displayCurveLength = fullLength;
+    rec.displayChOffsetM = 0;
     rec.orderedPts = ordered;
-    const endPt = curve.getPointAt(1);
+    const endPt = fullCurve.getPointAt(1);
     rec.outletPoint = endPt.clone();
     if (rec.connection?.bankPoint) {
       rec.connection.bankPoint.y = endPt.y;
@@ -164,12 +224,12 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     // Connected Joining Streams nallas get higher quality; others stay lighter
     const isConnected = !!rec.connectsToRiver;
     const tubular = isConnected
-      ? Math.max(80, Math.min(200, Math.floor(length / 3.2)))
-      : Math.max(24, Math.min(100, Math.floor(length / 6)));
+      ? Math.max(80, Math.min(220, Math.floor(fullLength / 3.2)))
+      : Math.max(24, Math.min(100, Math.floor(fullLength / 6)));
     const radial = isConnected ? 14 : 6;
     let geo;
     try {
-      geo = new THREE.TubeGeometry(curve, tubular, radius, radial, false);
+      geo = new THREE.TubeGeometry(fullCurve, tubular, radius, radial, false);
     } catch {
       continue;
     }
@@ -204,8 +264,10 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     }
     const key = `upstream-${Number(m[1])}`;
     const prev = byUpstream.get(key);
-    const len = Number(r.curveLength || r.lengthM || 0);
-    if (!prev || len > Number(prev.curveLength || prev.lengthM || 0)) byUpstream.set(key, r);
+    const len = Number(r.fullCurveLength || r.curveLength || r.lengthM || 0);
+    if (!prev || len > Number(prev.fullCurveLength || prev.curveLength || prev.lengthM || 0)) {
+      byUpstream.set(key, r);
+    }
   }
   const riverOrderedRecords = [...byUpstream.values(), ...otherConnected].sort((a, b) => {
     const am = getActualRiverChainageMeters(a);
@@ -220,14 +282,18 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     r.navigationCount = navigationCount;
     r.navIndex = i; // UI counter alias = river order
   });
+  const navSet = new Set(riverOrderedRecords);
   for (const r of records) {
     r.navigationCount = navigationCount;
-    if (!riverOrderedRecords.includes(r)) {
-      // Keep original drainageId; clear nav fields so they cannot enter Forward/Back
-      // (branch meshes of same Upstream stay visible, just not duplicate nav slots)
+    if (!navSet.has(r)) {
+      // Branch LineStrings of the same Upstream — keep mesh for 3D drainage,
+      // but hide in Joining Streams (they stack into a solid cyan blotch in 2D).
       r.navigationIndex = undefined;
       r.navigationNumber = undefined;
       r.navIndex = undefined;
+      r.isJoiningBranch = true;
+    } else {
+      r.isJoiningBranch = false;
     }
   }
   console.info("[nalla-flow] joining streams", {
@@ -258,6 +324,32 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
       records.find((r) => r.meta?.osmId && r.meta.osmId === meta.osmId) ||
       records.find((r) => r.name === meta.name)
     );
+  };
+
+  /**
+   * Zoom-friendly XZ pick against river-connected joining curves.
+   * Prefer this over thin TubeGeometry mesh hits when the camera is high.
+   * @returns {null | { rec: object, point: THREE.Vector3, distM: number, t: number }}
+   */
+  group.userData.pickNearestConnected = (wx, wz, maxDistM = 80) => {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) return null;
+    let best = null;
+    let bestD = maxDistM;
+    for (const rec of riverOrderedRecords) {
+      if (!isRiverConnectedDrainage(rec) || !rec?.curve?.getPointAt) continue;
+      const len = Number(rec.curveLength || rec.lengthM || 120);
+      const steps = Math.max(16, Math.min(96, Math.ceil(len / 6)));
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const p = rec.curve.getPointAt(t);
+        const d = Math.hypot(p.x - wx, p.z - wz);
+        if (d < bestD) {
+          bestD = d;
+          best = { rec, point: p.clone(), distM: d, t };
+        }
+      }
+    }
+    return best;
   };
 
   group.userData.setCameraSystem = (sys) => {
@@ -356,10 +448,20 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     }
 
     const sys = cameraSystem;
+    const map2d = !!(
+      state.cameraMode === "aerial" ||
+      state.cameraMode === "top" ||
+      state.cameraMode === "2d" ||
+      sys?.isMap2D?.() ||
+      sys?.camera?.isOrthographicCamera
+    );
     if (sys?.startDrainageFlight) {
       sys.startDrainageFlight(pose.position, pose.target, {
         durMs: mode === "overview" ? 1100 : 900,
         fov: pose.fov,
+        // 2D: fit the full joining stream in the ortho window (not just the source tip).
+        fitXZ: map2d ? pose.fitXZ : null,
+        fitPad: map2d ? 1.5 : undefined,
       });
     } else if (sys?.focusPose) {
       sys.focusPose({
@@ -488,8 +590,10 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
       activeNavIndex = selectedRec.navigationIndex;
     }
     effects.userData.setSelected(selectedRec);
+    if (joiningMode) syncJoiningMeshVisibility();
     for (const mesh of meshes) {
       const r = mesh.userData?.record;
+      if (joiningMode && (r?.isJoiningBranch || !mesh.visible)) continue;
       const isSel =
         selectedRec &&
         r &&
@@ -500,7 +604,7 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
             selectedRec.navigationIndex != null &&
             r.navigationIndex === selectedRec.navigationIndex));
       mesh.material = isSel ? selectedMaterial : material;
-      mesh.renderOrder = 12;
+      mesh.renderOrder = isSel ? 14 : 12;
     }
   };
 
@@ -509,18 +613,30 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     effects.userData.setHovered?.(hoveredRec, sample || null);
   };
 
+  function syncJoiningMeshVisibility() {
+    for (const mesh of meshes) {
+      const r = mesh.userData?.record;
+      if (!joiningMode) {
+        mesh.visible = true;
+        continue;
+      }
+      // Joining Streams: one primary tube per Upstream only — never all branches.
+      if (!isRiverConnectedDrainage(r) || r.isJoiningBranch) {
+        mesh.visible = false;
+        continue;
+      }
+      mesh.visible = true;
+    }
+  }
+
   group.userData.setJoiningStreamsMode = (on) => {
     joiningMode = !!on;
     material.uniforms.uJoiningStyle.value = joiningMode ? 1 : 0;
     selectedMaterial.uniforms.uJoiningStyle.value = 1;
-    // All joining pipes stay opaque — selection only boosts the active one
-    material.uniforms.uOpacity.value = joiningMode ? 0.42 : 0.9;
-    selectedMaterial.uniforms.uOpacity.value = joiningMode ? 0.42 : 0.94;
-    // Visibility + effects toggled only on mode change (not every frame)
-    for (const mesh of meshes) {
-      const r = mesh.userData?.record;
-      mesh.visible = !joiningMode || isRiverConnectedDrainage(r);
-    }
+    // Dim idle primaries; selected drain stays bright
+    material.uniforms.uOpacity.value = joiningMode ? 0.4 : 0.9;
+    selectedMaterial.uniforms.uOpacity.value = joiningMode ? 0.92 : 0.94;
+    syncJoiningMeshVisibility();
     effects.userData.setActive(joiningMode && active);
     const banks = drainageGroup?.userData?.staticBanks;
     if (banks) banks.visible = !joiningMode;
@@ -578,8 +694,8 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     selectedMaterial.uniforms.uActive.value = 1;
     material.uniforms.uJoiningStyle.value = fxOn ? 1 : 0;
     selectedMaterial.uniforms.uJoiningStyle.value = 1;
-    material.uniforms.uOpacity.value = fxOn ? 0.42 : 0.9;
-    selectedMaterial.uniforms.uOpacity.value = fxOn ? 0.42 : 0.94;
+    material.uniforms.uOpacity.value = fxOn ? 0.72 : 0.9;
+    selectedMaterial.uniforms.uOpacity.value = fxOn ? 0.86 : 0.94;
 
     if (revealT < 1) {
       revealT = Math.min(1, revealT + dt * 1.4);
@@ -600,22 +716,57 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
 
 /**
  * Densify + drape on terrain. Tube center ≈ ground + radius + clearance.
- * Near the outlet, ease smoothly onto the river surface (no hard jump).
+ * Joining Streams: never lift onto elevated road decks (that caused sky arches).
  */
-function buildGroundedCurvePts(ordered, stations, rec, bridgeSpans = []) {
-  // Enough control points for a smooth CatmullRom without exploding memory
-  const dense = densifyPolyline(ordered, 6);
-  const n = dense.length;
-  const pts = dense.map((p, i) => {
+function buildGroundedCurvePts(ordered, stations, rec, bridgeSpans = [], opts = {}) {
+  const joinMode = !!opts.joinMode || !!rec?.connectsToRiver;
+  const dense = densifyPolyline(ordered, joinMode ? 5 : 6);
+  const clearance = joinMode ? JOIN_PIPE_CLEARANCE : PIPE_CLEARANCE;
+  const pts = [];
+  for (let i = 0; i < dense.length; i++) {
+    const p = dense[i];
     let ground = terrainHeightAt(p.x, p.z, stations);
-    if (!Number.isFinite(ground)) ground = p.y || SURFACE_Y;
+    if (!Number.isFinite(ground)) ground = Number.isFinite(p.y) ? p.y : SURFACE_Y;
 
-    const roadY = roadBridgeYAt(p.x, p.z, bridgeSpans);
-    const y = Math.max(ground, roadY ?? -Infinity, SURFACE_Y) + PIPE_CLEARANCE;
+    let y;
+    if (joinMode) {
+      // Terrain only — drains stay on the ground even beside flyovers.
+      y = Math.max(ground, SURFACE_Y - 0.2) + clearance + (rec.channelRadius || 2) * 0.15;
+    } else {
+      const roadY = roadBridgeYAt(p.x, p.z, bridgeSpans);
+      y = Math.max(ground, roadY ?? -Infinity, SURFACE_Y) + clearance;
+    }
 
-    return new THREE.Vector3(p.x, y, p.z);
-  });
+    // Clamp vertical spikes so CatmullRom cannot arch into the sky.
+    if (joinMode && pts.length) {
+      const prev = pts[pts.length - 1];
+      const dy = y - prev.y;
+      if (Math.abs(dy) > JOIN_MAX_Y_STEP) {
+        y = prev.y + Math.sign(dy) * JOIN_MAX_Y_STEP;
+      }
+    }
+    pts.push(new THREE.Vector3(p.x, y, p.z));
+  }
   return pts;
+}
+
+/** Re-sample Y after trimming so the short mouth stays glued to terrain. */
+function regroundJoinPts(pts, stations) {
+  if (!pts?.length) return pts || [];
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    let ground = terrainHeightAt(p.x, p.z, stations);
+    if (!Number.isFinite(ground)) ground = p.y;
+    let y = Math.max(ground, SURFACE_Y - 0.2) + JOIN_PIPE_CLEARANCE;
+    if (out.length) {
+      const prev = out[out.length - 1];
+      const dy = y - prev.y;
+      if (Math.abs(dy) > JOIN_MAX_Y_STEP) y = prev.y + Math.sign(dy) * JOIN_MAX_Y_STEP;
+    }
+    out.push(new THREE.Vector3(p.x, y, p.z));
+  }
+  return out;
 }
 
 function roadBridgeYAt(x, z, spans) {
@@ -844,11 +995,31 @@ function enrichChainage(rec, chainagePts, ordered, dataset, stations = []) {
   }
 }
 
+/** Max visible length for joining-stream tubes (mouth toward confluence). */
+const JOIN_DISPLAY_MAX_M = 120;
+
+/** Keep the outlet end of a polyline, capped to maxM along XZ. */
+function trimPolylineToOutletMeters(pts, maxM) {
+  if (!pts?.length || pts.length < 2) return pts || [];
+  const cap = Math.max(24, Number(maxM) || JOIN_DISPLAY_MAX_M);
+  let acc = 0;
+  let i = pts.length - 1;
+  while (i > 0 && acc < cap) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    acc += Math.hypot(b.x - a.x, b.z - a.z);
+    i -= 1;
+  }
+  const sliced = pts.slice(Math.max(0, i));
+  return sliced.length >= 2 ? sliced : pts.slice(-2);
+}
+
 /** Channel radii from KML waterway / width when present. */
 function channelRadius(rec) {
+  // Joining streams: short + wide so the drain is obvious in Joining Streams mode.
   if (rec.connectsToRiver) {
     const name = String(rec.meta?.name || rec.name || "");
-    return /branch[-\s]*[12]/i.test(name) ? 0.45 : 0.72;
+    return /branch[-\s]*[12]/i.test(name) ? 3.4 : 5.4;
   }
   const ww = String(rec.meta?.waterway || "").toLowerCase();
   const L = rec.lengthM || 100;
@@ -863,7 +1034,6 @@ function channelRadius(rec) {
   else if (ww === "ditch") r = 1.7;
   if (L > 900) r *= 1.12;
   else if (L > 450) r *= 1.06;
-  if (rec.connectsToRiver) r *= 1.04;
   r *= 0.92 + open * 0.12;
   return Math.min(3.4, Math.max(1.4, r));
 }

@@ -179,20 +179,11 @@ export function createCameraSystem(canvas, dataset) {
   }
 
   /**
-   * Camera.up for top-down so the river runs roughly horizontally
-   * (screen X ≈ flow, screen Y ≈ across-river), matching the reference framing.
+   * Default 2D map bearing: geographic north-up (+Z on screen), matching the
+   * RiverEye GIS / orthophoto framing. Compass still spins camera.up freely.
    */
-  function map2dUpAt(u) {
-    const tan = smoothTangent(stations, u, 0.035);
-    let ax = -tan.z;
-    let az = tan.x;
-    // Prefer the across-vector with a positive north (+Z) component when possible
-    if (az < 0) {
-      ax = -ax;
-      az = -az;
-    }
-    const len = Math.hypot(ax, az) || 1;
-    return new THREE.Vector3(ax / len, 0, az / len);
+  function map2dUpAt(_u) {
+    return NORTH_UP.clone();
   }
 
   /** Orthographic window at inspection scale (not full-project fit). */
@@ -238,7 +229,8 @@ export function createCameraSystem(canvas, dataset) {
     lockMap2DControls();
 
     const focus = map2dFocusXZ();
-    const up = map2dUpAt(focus.u);
+    // True top-down, north-up — same plan view as the reference 2D screenshots
+    const up = NORTH_UP.clone();
     tmpP.set(focus.x, mapLookY + mapAltitude, focus.z);
     tmpL.set(focus.x, mapLookY, focus.z);
     tmpUp.copy(up);
@@ -315,9 +307,7 @@ export function createCameraSystem(canvas, dataset) {
       activeCamera.position.y = Math.max(activeCamera.position.y, mapLookY + 200);
       activeCamera.up.y = 0;
       if (activeCamera.up.lengthSq() < 1e-8) {
-        activeCamera.up.copy(
-          map2dUpAt(nearestStationU(stations, controls.target.x, controls.target.z)),
-        );
+        activeCamera.up.copy(NORTH_UP);
       } else activeCamera.up.normalize();
       activeCamera.lookAt(controls.target);
       controls.enabled = true;
@@ -346,7 +336,8 @@ export function createCameraSystem(canvas, dataset) {
       flight.active = false;
       activeCamera.userData.joiningStreamsFlight = null;
       controls.enabled = true;
-      state.cameraMode = "orbit";
+      // Stay in 2D if we were map-locked; only 3D drainage flies return to orbit
+      if (!isMap2D()) state.cameraMode = "orbit";
       state.playing = false;
     }
     takeManualControl();
@@ -700,11 +691,30 @@ export function createCameraSystem(canvas, dataset) {
     orientTransition = null;
 
     if (was2D) {
-      // Stay in the true top-down 2D view; just pan to the target.
+      // Stay in true top-down north-up 2D; pan + zoom-to-fit when fitXZ is provided.
       if (!toP || !toL) return;
+      let lookX = toL.x;
+      let lookZ = toL.z;
+      let zoom2d = Number.isFinite(opts.zoom2d) ? opts.zoom2d : orthoCamera.zoom;
+      const fit = opts.fitXZ;
+      if (fit && Number.isFinite(fit.minX) && Number.isFinite(fit.maxX)) {
+        lookX = (fit.minX + fit.maxX) * 0.5;
+        lookZ = (fit.minZ + fit.maxZ) * 0.5;
+        const spanX = Math.max(48, fit.maxX - fit.minX);
+        const spanZ = Math.max(48, fit.maxZ - fit.minZ);
+        const { aspect } = viewportSize();
+        const pad = Number.isFinite(opts.fitPad) ? opts.fitPad : 1.45;
+        // Visible height at zoom=1 is MAP2D_VIEW_HEIGHT_M; zoom = viewH / neededH.
+        const needH = Math.max(spanZ, spanX / Math.max(0.5, aspect)) * pad;
+        zoom2d = MAP2D_VIEW_HEIGHT_M / Math.max(80, needH);
+      }
       const height = Math.max(activeCamera.position.y, mapLookY + 400);
-      tmpP.set(toL.x, height, toL.z);
-      tmpL.set(toL.x, mapLookY, toL.z);
+      tmpP.set(lookX, height, lookZ);
+      tmpL.set(lookX, mapLookY, lookZ);
+      const keepUp = activeCamera.up.clone();
+      keepUp.y = 0;
+      if (keepUp.lengthSq() < 1e-8) keepUp.copy(NORTH_UP);
+      else keepUp.normalize();
       controls.enabled = false;
       localTransition = {
         fromP: activeCamera.position.clone(),
@@ -712,13 +722,9 @@ export function createCameraSystem(canvas, dataset) {
         fromUp: activeCamera.up.clone().normalize(),
         toP: tmpP.clone(),
         toL: tmpL.clone(),
-        toUp: activeCamera.up.clone().normalize(),
+        toUp: keepUp,
         fromZoom: orthoCamera.zoom,
-        toZoom: THREE.MathUtils.clamp(
-          Number.isFinite(opts.zoom2d) ? opts.zoom2d : 6,
-          controls.minZoom,
-          controls.maxZoom,
-        ),
+        toZoom: THREE.MathUtils.clamp(zoom2d, controls.minZoom, controls.maxZoom),
         t: 0,
         dur: (opts.durMs ?? 900) / 1000,
         releaseMode: "aerial",
@@ -891,7 +897,7 @@ export function createCameraSystem(canvas, dataset) {
           lockMap2DControls();
           camera.up.y = 0;
           if (camera.up.lengthSq() < 1e-8) {
-            camera.up.copy(map2dUpAt(nearestStationU(stations, controls.target.x, controls.target.z)));
+            camera.up.copy(NORTH_UP);
           } else {
             camera.up.normalize();
           }
@@ -955,7 +961,7 @@ export function createCameraSystem(canvas, dataset) {
       if (camera.position.y < mapLookY + 200) camera.position.y = mapLookY + mapAltitude;
       camera.up.y = 0;
       if (camera.up.lengthSq() < 1e-8) {
-        camera.up.copy(map2dUpAt(nearestStationU(stations, controls.target.x, controls.target.z)));
+        camera.up.copy(NORTH_UP);
       } else {
         camera.up.normalize();
       }
@@ -988,7 +994,7 @@ export function createCameraSystem(canvas, dataset) {
       tmpL.set(x, mapLookY, z);
       const keepUp = activeCamera.up.clone();
       keepUp.y = 0;
-      if (keepUp.lengthSq() < 1e-8) keepUp.copy(map2dUpAt(nearestStationU(stations, x, z)));
+      if (keepUp.lengthSq() < 1e-8) keepUp.copy(NORTH_UP);
       else keepUp.normalize();
       const keepZoom = orthoCamera.zoom;
       zoomTransition = null;
@@ -1140,7 +1146,7 @@ export function createCameraSystem(canvas, dataset) {
       tmpP.set(tmpL.x, height, tmpL.z);
       const keepUp = activeCamera.up.clone();
       keepUp.y = 0;
-      if (keepUp.lengthSq() < 1e-8) keepUp.copy(map2dUpAt(nearestStationU(stations, tmpL.x, tmpL.z)));
+      if (keepUp.lengthSq() < 1e-8) keepUp.copy(NORTH_UP);
       else keepUp.normalize();
       const keepZoom = orthoCamera.zoom;
       zoomTransition = null;

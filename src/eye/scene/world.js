@@ -56,7 +56,11 @@ import { createBathymetrySurveyLayer } from "./bathymetrySurveyLayer.js";
 import { createProjectLandmarksLayer } from "./projectLandmarksLayer.js";
 import { createUpdatesOverlayLayers } from "./updatesOverlayLayers.js";
 import { createSeaConnectionLayer } from "./seaConnectionLayer.js";
-import { loadLiveWaterMask, mergeChannelRingIntoMask } from "../geo/liveWaterMask.js";
+import {
+  loadLiveWaterMask,
+  mergeChannelRingIntoMask,
+  mergeOsmWaterGapsAsSimulated,
+} from "../geo/liveWaterMask.js";
 import { addLiveWaterSurfaceLayer } from "../layers/liveWaterSurfaceLayer.js";
 import {
   fitCorridorBanksToWaterMask,
@@ -248,7 +252,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   state.terrainSatellite = false;
   const kmlSkeleton = createKmlSkeleton(dataset);
 
-  // Goa CSIR-NIO survey only — Mithi uses water_depth (1).kml permanent-water bathymetry.
+  // Goa CSIR-NIO survey only — Mithi uses permanent-water polygon KML + DTM fill.
   if (!dataset.isMandovi) {
     try {
       await applySurveyBathymetry(dataset);
@@ -266,11 +270,33 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       return null;
     }),
     loadLiveWaterMask().catch((e) => {
-      console.warn("[river] water_depth permanent-water mask unavailable", e);
+      console.warn("[river] permanent-water mask unavailable", e);
       return null;
     }),
   ]);
-  if (dataset.isMandovi && liveWaterMask?.available) mergeChannelRingIntoMask(liveWaterMask, dataset.ringLocal, dataset.corridor?.stations || []);
+  // Simulate real-life water where the KML still looks dry (canopy / bridge shadows):
+  // paint a centreline band clipped to the surveyed river border into the permanent mask.
+  if (dataset.isMandovi && liveWaterMask?.available) {
+    const added = mergeChannelRingIntoMask(
+      liveWaterMask,
+      dataset.ringLocal,
+      dataset.corridor?.stations || [],
+    );
+    if (added) {
+      console.info("[river] simulated permanent-water gaps along centreline", {
+        addedPixels: added,
+        source: liveWaterMask.source,
+      });
+    }
+    // Mahim island lagoon (Google Earth): OSM water east of Mahim Causeway / west of
+    // Western Railway where permanent KML is still dry — light simulated tint.
+    const lagoonAdded = mergeOsmWaterGapsAsSimulated(liveWaterMask, osmWater);
+    if (lagoonAdded) {
+      console.info("[river] simulated Mahim lagoon water from OSM∖KML", {
+        addedPixels: lagoonAdded,
+      });
+    }
+  }
   dataset.liveWaterMask = liveWaterMask;
   __mark("water mask + rasters ready");
 
@@ -422,7 +448,8 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   river.banksSync = (waterY) => syncChannelBanks(channelBanks, river, waterY);
   // Bed exaggerate after depth KML so relief matches real aDepth.
   applyExaggeration(river, dataset, state.depthExaggeration || 1, 0, null);
-  // Volume under the KML live-water sheet (original river footprint).
+  // Volume under the permanent-water sheet: DTM bed → water surface / water level.
+  const dtmY = (x, z) => terrainHeightAt(x, z, dataset.corridor.stations);
   let waterFill = createWaterFill(
     terrain.mesh,
     river,
@@ -430,8 +457,9 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     landCover,
     osmWater,
     liveWaterSurface?.surface || null,
+    dtmY,
   );
-  /** Water volume follows the KML sheet after refits. */
+  /** Water volume follows the permanent-water sheet after refits. */
   function rebuildWaterFill() {
     const fresh = createWaterFill(
       terrain.mesh,
@@ -440,6 +468,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       landCover,
       osmWater,
       liveWaterSurface?.surface || null,
+      dtmY,
     );
     if (!fresh) return;
     if (waterFill) {
@@ -873,11 +902,12 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     }
     return null;
   };
-  function updateJoiningHover(event) {
-    if (!state.joiningStreamsMode || !event) {
-      window.__MM_JOINING_NAV__?.showHover?.(null);
-      return;
-    }
+  /** Wider pick when zoomed out so thin drains stay mouse-friendly. */
+  function joiningPickRadiusM() {
+    const y = Math.abs(cam?.camera?.position?.y ?? 220);
+    return Math.max(48, Math.min(280, y * 0.16));
+  }
+  function joiningGroundPick(event) {
     const rect = canvas.getBoundingClientRect();
     joiningHoverPointer.set(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -885,32 +915,88 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     );
     joiningHoverRay.setFromCamera(joiningHoverPointer, cam.camera);
     const pipes = nallaFlow.children.filter((child) => child.isMesh && child.userData?.record);
-    const hits = joiningHoverRay.intersectObjects([...pipes, river.mesh], true);
-    const hit = hits[0];
-    if (!hit) {
+    const meshHit = joiningHoverRay.intersectObjects([...pipes, river.mesh], true)[0] || null;
+    // Prefer adaptive curve pick so zoomed-out clicks still land on streams
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SURFACE_Y);
+    const ground = new THREE.Vector3();
+    let wx = meshHit?.point?.x;
+    let wz = meshHit?.point?.z;
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) {
+      if (joiningHoverRay.ray.intersectPlane(plane, ground)) {
+        wx = ground.x;
+        wz = ground.z;
+      }
+    }
+    let rec = meshHit ? findJoiningRecord(meshHit.object) : null;
+    let point = meshHit?.point || null;
+    if ((!rec || !point) && Number.isFinite(wx) && Number.isFinite(wz)) {
+      const soft = nallaFlow.userData?.pickNearestConnected?.(wx, wz, joiningPickRadiusM());
+      if (soft?.rec) {
+        rec = soft.rec;
+        point = soft.point;
+      }
+    }
+    return { rec, point, meshHit, wx, wz };
+  }
+  function resolveJoiningPrimary(rec) {
+    if (!rec) return null;
+    const label = [rec.meta?.name, rec.meta?.nameEn, rec.name, rec.displayName, rec.meta?.description].filter(Boolean).join(" ");
+    const number = Number((/upstream\s*0*(\d+)/i.exec(label) || /stream[_\s-]*0*(\d+)/i.exec(label) || [])[1]);
+    if (!Number.isFinite(number)) return rec;
+    return joiningCtrl.getRecords().find((item) => {
+      const itemName = [item.meta?.name, item.meta?.nameEn, item.name, item.displayName, item.meta?.description].filter(Boolean).join(" ");
+      return Number((/upstream\s*0*(\d+)/i.exec(itemName) || /stream[_\s-]*0*(\d+)/i.exec(itemName) || [])[1]) === number;
+    }) || rec;
+  }
+  function updateJoiningHover(event) {
+    if (!state.joiningStreamsMode || !event) {
+      window.__MM_JOINING_NAV__?.showHover?.(null);
+      return;
+    }
+    const { rec, point, meshHit } = joiningGroundPick(event);
+    if (!rec && !meshHit) {
       window.__MM_JOINING_NAV__?.showHover?.(null);
       nallaFlow.userData?.setHovered?.(null);
       return;
     }
-    const rec = findJoiningRecord(hit.object);
-    const geo = worldToGeo(hit.point.x, hit.point.z, hit.point.y);
+    const hitPt = point || meshHit?.point;
+    if (!hitPt) {
+      window.__MM_JOINING_NAV__?.showHover?.(null);
+      nallaFlow.userData?.setHovered?.(null);
+      return;
+    }
+    const geo = worldToGeo(hitPt.x, hitPt.z, hitPt.y);
     const sample = rec
-      ? window.RiverEyeJoiningStreams?.getStreamSampleAtPoint?.(rec, hit.point)
+      ? window.RiverEyeJoiningStreams?.getStreamSampleAtPoint?.(rec, hitPt)
       : window.RiverEyeJoiningStreams?.getRiverSampleAtGeo?.(geo.lon, geo.lat);
     if (rec) nallaFlow.userData?.setHovered?.(rec, sample || null);
     else nallaFlow.userData?.setHovered?.(null);
+    const streamLabel = rec
+      ? [rec.meta?.name, rec.meta?.nameEn, rec.name, rec.displayName].filter(Boolean).join(" ")
+      : "";
+    const streamNumber = Number((/upstream\s*0*(\d+)/i.exec(streamLabel) || [])[1]) || null;
+    const progress = Number.isFinite(Number(sample?.progress)) ? Number(sample.progress) : null;
+    const qPack = streamNumber
+      ? window.RiverEyeJoiningStreams?.getDischarge?.(streamNumber, progress ?? 0)
+      : null;
     window.__MM_JOINING_NAV__?.showHover?.({
       name: rec ? (rec.displayName || rec.meta?.name || "Joining Stream") : "Mithi River",
       lat: geo.lat,
       lon: geo.lon,
       bod: Number(sample?.bod ?? sample?.bodMean),
       cod: Number(sample?.cod ?? sample?.codMean),
-      source: sample?.source,
-      observation: sample?.observation,
+      streamNumber,
+      progress,
+      // Per-chainage live Q (same as NadiTwin profile), not stream average.
+      discharge: sample?.discharge ?? qPack?.qPoint ?? qPack?.q ?? null,
     }, event.clientX, event.clientY);
   }
+  let joiningPtrDown = null;
   canvas.addEventListener("pointermove", (event) => {
     if (!state.joiningStreamsMode) return;
+    if (joiningPtrDown && Math.hypot(event.clientX - joiningPtrDown.x, event.clientY - joiningPtrDown.y) > 6) {
+      joiningPtrDown.moved = true;
+    }
     joiningHoverEvent = event;
     if (joiningHoverRaf) return;
     joiningHoverRaf = requestAnimationFrame(() => {
@@ -918,30 +1004,30 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       updateJoiningHover(joiningHoverEvent);
     });
   });
+  // Click selects a stream; drag/orbit/zoom keep free mouse control (no forced fly).
   canvas.addEventListener("pointerdown", (event) => {
-    if (!state.joiningStreamsMode) return;
-    const rect = canvas.getBoundingClientRect();
-    joiningHoverPointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    joiningHoverRay.setFromCamera(joiningHoverPointer, cam.camera);
-    const pipes = nallaFlow.children.filter((child) => child.isMesh && child.userData?.record);
-    const hit = joiningHoverRay.intersectObjects(pipes, true)[0];
-    const rec = hit && findJoiningRecord(hit.object);
-    if (rec) {
-      const label = [rec.meta?.name, rec.meta?.nameEn, rec.name, rec.displayName, rec.meta?.description].filter(Boolean).join(" ");
-      const number = Number((/upstream\s*0*(\d+)/i.exec(label) || /stream[_\s-]*0*(\d+)/i.exec(label) || [])[1]);
-      const primary = Number.isFinite(number)
-        ? joiningCtrl.getRecords().find((item) => {
-            const itemName = [item.meta?.name, item.meta?.nameEn, item.name, item.displayName, item.meta?.description].filter(Boolean).join(" ");
-            return Number((/upstream\s*0*(\d+)/i.exec(itemName) || /stream[_\s-]*0*(\d+)/i.exec(itemName) || [])[1]) === number;
-          }) || rec
-        : rec;
-      joiningCtrl.focusRecord(primary, { source: "click", mode: "drainage-focus" });
-    }
+    if (!state.joiningStreamsMode || event.button !== 0) return;
+    joiningPtrDown = { x: event.clientX, y: event.clientY, moved: false };
   });
-  canvas.addEventListener("pointerleave", () => window.__MM_JOINING_NAV__?.showHover?.(null));
+  canvas.addEventListener("pointerup", (event) => {
+    if (!state.joiningStreamsMode || !joiningPtrDown) return;
+    const wasClick = !joiningPtrDown.moved && Math.hypot(event.clientX - joiningPtrDown.x, event.clientY - joiningPtrDown.y) <= 6;
+    joiningPtrDown = null;
+    if (!wasClick || event.button !== 0) return;
+    const { rec } = joiningGroundPick(event);
+    const primary = resolveJoiningPrimary(rec);
+    if (!primary) return;
+    // Select + dock sync only — dock arrows / scrubber own camera framing
+    joiningCtrl.select(primary, {
+      syncChainage: true,
+      focusCamera: false,
+      source: "click",
+    });
+  });
+  canvas.addEventListener("pointerleave", () => {
+    joiningPtrDown = null;
+    window.__MM_JOINING_NAV__?.showHover?.(null);
+  });
   // Re-bind after controller wrap so system flight still has camera
   nallaFlow.userData?.setCameraSystem?.(cam);
   console.info("[joining-streams] controller ready", {
@@ -983,6 +1069,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
 
   // Progressive load: core scene visible first (river + terrain + water)
   onCoreReady?.();
+  document.dispatchEvent(new CustomEvent("mm-core-ready"));
   __mark("core ready");
 
   const urbanGroup = new THREE.Group();
@@ -1226,6 +1313,25 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         ));
       }
       await Promise.allSettled(pending);
+      // After reload: turn buildings + vegetation on unless Joining Streams is open.
+      const joiningHide = !!state.joiningStreamsMode;
+      if (!joiningHide) {
+        state.showUrban = true;
+        state.showOsmBuildings = true;
+        state.showVegetation = true;
+        state.showOsmTrees = true;
+        state.showAerodrome = true;
+      }
+      if (urbanResult) urbanResult.visible = !joiningHide || state.showOsmRoads !== false;
+      if (urbanResult?.userData?.buildings) urbanResult.userData.buildings.visible = !joiningHide;
+      if (urbanResult?.userData?.aeroway) urbanResult.userData.aeroway.visible = !joiningHide;
+      urbanResult?.userData?.aircraftOps?.setVisible?.(!joiningHide);
+      if (treesResult) treesResult.visible = !joiningHide;
+      if (treesGroup) treesGroup.visible = !joiningHide;
+      if (riparianLayer) riparianLayer.visible = !joiningHide;
+      if (vegApiResult) vegApiResult.visible = !joiningHide;
+      if (vegApiGroup) vegApiGroup.visible = !joiningHide;
+      if (vegTypeGrowGroup) vegTypeGrowGroup.visible = !joiningHide;
     } catch (err) {
       console.warn("Progressive urban/vegetation load:", err.message);
     }
@@ -1869,10 +1975,35 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   });
 
   function resize() {
-    const w = canvas.clientWidth || window.innerWidth;
-    const h = canvas.clientHeight || window.innerHeight;
+    // Always match the visible browser area (DevTools / device mode / split panes).
+    // Prefer layout size of the canvas host; fall back to window / visualViewport.
+    const host = canvas.parentElement || canvas;
+    const vv = window.visualViewport;
+    const w = Math.max(
+      1,
+      Math.round(
+        host.clientWidth ||
+          canvas.clientWidth ||
+          vv?.width ||
+          window.innerWidth ||
+          1,
+      ),
+    );
+    const h = Math.max(
+      1,
+      Math.round(
+        host.clientHeight ||
+          canvas.clientHeight ||
+          vv?.height ||
+          window.innerHeight ||
+          1,
+      ),
+    );
     cam.resize?.(w, h);
-    renderer.setSize(w, h, false);
+    // updateStyle=true keeps CSS size in sync so the scene never sticks to a half pane.
+    renderer.setSize(w, h, true);
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
     kmlSkeleton.userData?.setResolution?.(w, h);
     mainStemLayer.userData?.setResolution?.(w, h);
     // Keep Overview framed to KML after aspect changes
@@ -1881,6 +2012,11 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     }
   }
   window.addEventListener("resize", resize);
+  window.visualViewport?.addEventListener?.("resize", resize);
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => resize());
+    ro.observe(canvas.parentElement || canvas);
+  }
   resize();
   // Initial load: oblique 3D perspective. Mandovi opens at settlement scale so
   // houses and canopy are inspectable; the orthographic map remains available in VIEW → 2D.
@@ -2941,6 +3077,13 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     toggleDrainageFlow() {
       window.__MM_SCENE__.setDrainageFlow(!state.showDrainage);
     },
+    /** Paint live discharge beads (yellow→red) on Upstream curves. */
+    setJoiningDischargeProfile(streamNum, pack) {
+      nallaFlow.userData?.effects?.userData?.setDischargeProfile?.(streamNum, pack);
+    },
+    setJoiningDischargeProfiles(map) {
+      nallaFlow.userData?.effects?.userData?.setDischargeProfiles?.(map);
+    },
     /** Geology → Joining Streams: drainage pipes + arrows + mist + click info */
     setJoiningStreams(on) {
       const active = !!on;
@@ -2951,12 +3094,18 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       }
       if (!active) {
         joiningCtrl.deactivate();
+        nallaFlow.userData?.effects?.userData?.setConfluenceFoamPinned?.(false);
+        document.getElementById("js-focus-foam")?.classList.remove("is-on");
       }
       if (cam?.controls) cam.controls.enabled = true;
       nallaFlow.userData?.setJoiningStreamsMode?.(active);
       nallaFlow.userData?.setProbeVisible?.(active);
-      // Clear near-field occluders so connected drains remain visible in the
-      // low oblique inspection camera; the basin terrain and river stay on.
+      // Joining Streams: hide buildings / vegetation so drains stay clear.
+      // Outside that mode (incl. reload), keep them on.
+      state.showOsmBuildings = !active;
+      state.showUrban = !active || state.showOsmRoads !== false;
+      state.showVegetation = !active;
+      state.showOsmTrees = !active;
       if (urbanResult?.userData?.buildings) urbanResult.userData.buildings.visible = !active;
       if (treesResult) treesResult.visible = !active;
       if (treesGroup) treesGroup.visible = !active;
@@ -2972,6 +3121,10 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       if (active) {
         if (typeof joiningCtrl.setEnabled === "function") joiningCtrl.setEnabled(true);
         else joiningCtrl.activate();
+        window.RiverEyeJoiningStreams?.setVisible?.(true);
+        // Selected stream first — avoids freezing the tab on 10× profile parse.
+        window.RiverEyeJoiningStreams?.refreshDischarge?.(undefined);
+        window.RiverEyeJoiningStreams?.refreshLiveBodCod?.();
       } else if (banks) {
         banks.visible = true;
       }
@@ -3003,12 +3156,19 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     },
     focusJoiningStreamFoam() {
       if (!state.joiningStreamsMode) return null;
+      const fx = nallaFlow.userData?.effects?.userData;
+      const pinned = !!fx?.toggleConfluenceFoamPinned?.();
       const rec = joiningCtrl.getSelected?.() || joiningCtrl.getRecords?.()[0] || null;
-      if (!rec) return null;
+      if (!rec) {
+        document.getElementById("js-focus-foam")?.classList.toggle("is-on", pinned);
+        return { ok: true, pinned };
+      }
       if (joiningCtrl.getSelected?.() !== rec) {
         joiningCtrl.select(rec, { syncChainage: true, focusCamera: false, source: "foam-focus" });
       }
-      return nallaFlow.userData?.focusConfluence?.(rec) || null;
+      if (pinned) nallaFlow.userData?.focusConfluence?.(rec);
+      document.getElementById("js-focus-foam")?.classList.toggle("is-on", pinned);
+      return { ok: true, pinned, record: rec };
     },
     getJoiningStreamCount() {
       return joiningCtrl.getRecords().length;
@@ -3082,20 +3242,20 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         stats,
       };
     },
-    selectJoiningStream(rec) {
+    selectJoiningStream(rec, opts = {}) {
       if (!rec) {
         joiningCtrl.select(null);
         return;
       }
-      // Same camera path as Forward/Backward
-      if (typeof joiningCtrl.focusRecord === "function") {
-        return joiningCtrl.focusRecord(rec, { source: "click" });
+      // Default: select without stealing orbit/zoom. Pass focusCamera:true for dock framing.
+      const focusCamera = opts.focusCamera === true;
+      if (focusCamera && typeof joiningCtrl.focusRecord === "function") {
+        return joiningCtrl.focusRecord(rec, { source: opts.source || "click", mode: opts.cameraMode || "drainage-focus" });
       }
       return joiningCtrl.select(rec, {
-        syncChainage: true,
-        focusCamera: true,
-        cameraMode: "drainage-focus",
-        source: "click",
+        syncChainage: opts.syncChainage !== false,
+        focusCamera: false,
+        source: opts.source || "click",
       });
     },
     selectJoiningStreamNumber(number) {
@@ -3104,31 +3264,58 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         const name = [r?.meta?.name, r?.meta?.nameEn, r?.name, r?.displayName, r?.meta?.description].filter(Boolean).join(" ");
         return Number(/upstream\s*0*(\d+)/i.exec(name)?.[1]) === n;
       });
-      if (rec) return window.__MM_SCENE__?.selectJoiningStream?.(rec);
+      // Dock number jump may frame; canvas clicks stay free
+      if (rec) return window.__MM_SCENE__?.selectJoiningStream?.(rec, { focusCamera: true, source: "dock-number" });
       return null;
     },
-    setJoiningProbePosition(percent, followCamera = true) {
+    setJoiningProbePosition(percent, followCamera = true, opts = {}) {
       const rec = joiningCtrl.getSelected();
       const t = Math.max(0, Math.min(1, Number(percent) || 0));
       const point = rec?.curve?.getPointAt?.(t) || null;
       if (!point) return null;
+      // Keep the yellow probe mesh in sync while scrubbing / stepping.
+      nallaFlow.userData?.setProbeVisible?.(true);
+      const probeMesh = nallaFlow.userData?.activeProbeMesh;
+      if (probeMesh) {
+        probeMesh.visible = !!state.joiningStreamsMode;
+        probeMesh.position.set(point.x, point.y + 1.1, point.z);
+      }
       if (followCamera && state.joiningStreamsMode && cam.camera && cam.controls) {
-        // Keep the probe in view from a trailing, elevated angle so the pipe
-        // continues forward toward the river as the user scrubs its progress.
-        const tangent = rec.curve.getTangentAt(t).clone();
-        tangent.y = 0;
-        if (tangent.lengthSq() < 1e-6) tangent.set(1, 0, 0);
-        tangent.normalize();
-        const side = new THREE.Vector3(-tangent.z, 0, tangent.x);
-        const target = point.clone().add(new THREE.Vector3(0, 2.2, 0));
-        const position = point.clone()
-          .addScaledVector(tangent, -66)
-          .addScaledVector(side, 28)
-          .add(new THREE.Vector3(0, 46, 0));
-        cam.startDrainageFlight?.(position, target, {
-          durMs: 360,
-          fov: Math.min(cam.camera.fov, 50),
-        });
+        // 2D map keeps full-stream framing — scrub moves the probe only.
+        if (!isMap2DMode()) {
+          // Trailing elevated view looking toward confluence along the drain.
+          const tangent = rec.curve.getTangentAt(t).clone();
+          tangent.y = 0;
+          if (tangent.lengthSq() < 1e-6) tangent.set(1, 0, 0);
+          tangent.normalize();
+          const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+          const lookAhead = rec.curve.getPointAt(Math.min(1, t + 0.08));
+          const target = (lookAhead || point).clone().add(new THREE.Vector3(0, 2.4, 0));
+          const position = point
+            .clone()
+            .addScaledVector(tangent, -58)
+            .addScaledVector(side, 22)
+            .add(new THREE.Vector3(0, 38, 0));
+          const durMs = Number.isFinite(opts.durMs) ? Math.max(0, opts.durMs) : 360;
+          if (durMs <= 0 && typeof cam.snapDrainageView === "function") {
+            cam.snapDrainageView?.(position, target, {
+              fov: Math.min(cam.camera.fov, 48),
+            });
+          } else if (durMs <= 0 && cam.camera && cam.controls) {
+            cam.camera.position.copy(position);
+            cam.controls.target.copy(target);
+            cam.controls.update?.();
+            if (cam.camera.fov > 48) {
+              cam.camera.fov = 48;
+              cam.camera.updateProjectionMatrix?.();
+            }
+          } else {
+            cam.startDrainageFlight?.(position, target, {
+              durMs,
+              fov: Math.min(cam.camera.fov, 48),
+            });
+          }
+        }
       }
       const geo = dataset.frame?.toLonLat?.(point.x, point.z);
       const nearest = rec.orderedPts?.length
@@ -3581,38 +3768,39 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
           riparianLayer?.userData.syncToWater(river.mesh, riseNow);
         }
       }
+      const joiningHide = !!state.joiningStreamsMode;
+      // Outside Joining Streams (incl. reload), buildings + vegetation stay on.
+      if (!joiningHide) {
+        state.showUrban = true;
+        state.showOsmBuildings = true;
+        state.showVegetation = true;
+        state.showOsmTrees = true;
+        state.showAerodrome = true;
+      }
       if (urbanResult) urbanResult.visible = state.showUrban !== false;
       if (urbanResult?.userData?.buildings) {
-        urbanResult.userData.buildings.visible = !state.joiningStreamsMode;
-        state.showOsmBuildings = true;
+        urbanResult.userData.buildings.visible = !joiningHide;
       }
       if (urbanResult?.userData?.roads) {
         urbanResult.userData.roads.visible = state.showOsmRoads !== false;
       }
       if (urbanResult?.userData?.aeroway) {
-        urbanResult.userData.aeroway.visible = state.showAerodrome !== false;
+        urbanResult.userData.aeroway.visible = joiningHide ? false : state.showAerodrome !== false;
       }
-      urbanResult?.userData?.aircraftOps?.setVisible?.(state.showAerodrome !== false);
+      urbanResult?.userData?.aircraftOps?.setVisible?.(joiningHide ? false : state.showAerodrome !== false);
       if (lodThrottle.ready(dt)) {
         urbanResult?.userData?.updateLod?.(cam.camera);
       }
       urbanResult?.userData?.updateAircraft?.(dt);
-      const vegOn = !state.joiningStreamsMode;
-      state.showVegetation = true;
-      state.showOsmTrees = true;
-      state.showOsmBuildings = true;
-      if (urbanResult?.userData?.buildings) urbanResult.userData.buildings.visible = !state.joiningStreamsMode;
+      const vegOn = !joiningHide;
       if (treesResult) treesResult.visible = vegOn;
       if (treesGroup) treesGroup.visible = vegOn;
       if (riparianLayer) riparianLayer.visible = vegOn;
       if (vegApiResult) vegApiResult.visible = vegOn;
       if (vegApiGroup) vegApiGroup.visible = vegOn;
       if (vegTypePermanent) {
-        // Joining Streams inspection must win over the permanent-canopy default.
-        vegTypeGrowGroup.visible = state.joiningStreamsMode
-          ? false
-          : dataset.isMandovi ? true : vegOn;
-        if (vegTypeGrowGroup.visible && !vegTypePermanent.userData?.empty) {
+        vegTypeGrowGroup.visible = vegOn;
+        if (vegOn && !vegTypePermanent.userData?.empty) {
           vegTypePermanent.userData?.update?.(dt);
         }
       }

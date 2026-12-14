@@ -21,18 +21,92 @@ import { isRiverConnectedDrainage } from "./flowDirectionResolver.js";
  * Does not invent drainage coordinates or attributes.
  */
 
-const FLOW_SPEED = 0.25;
-/** Dense ❯❯❯❯ chevrons inside connected drainage pipes */
-const ARROW_SPACING_M = 12;
+/** Multiple colored arrows flowing source → confluence along the selected drain. */
+const FLOW_SPEED = 0.16;
+const ARROWS_PER_STREAM_MAX = 7;
+/** Extra arrows past the mouth into the main river (stream → downstream). */
+const DOWNSTREAM_ARROWS_MAX = 4;
+/** Dim companion arrows on other drains in 2D map view. */
+const COMPANION_ARROWS_2D_MAX = 3;
 const ARROW_SAMPLE_COUNT = 32;
 const LABEL_HZ = 10;
 
-/** Flat chevron (❯). Tip along local −Z so Object3D.lookAt aligns tip with flow tangent. */
+/** Fewer / smaller arrows on short drains so they don't blanket the pipe. */
+function arrowCountForLength(lengthM, maxCount) {
+  const L = Number(lengthM) || 0;
+  if (L < 160) return Math.min(2, maxCount);
+  if (L < 280) return Math.min(3, maxCount);
+  if (L < 500) return Math.min(4, maxCount);
+  if (L < 900) return Math.min(5, maxCount);
+  if (L < 1600) return Math.min(6, maxCount);
+  return maxCount;
+}
+
+function arrowScaleFactorForLength(lengthM) {
+  const L = Number(lengthM) || 0;
+  // Short streams: shrink chevrons so 2–3 fit along the pipe.
+  return THREE.MathUtils.clamp(L / 420, 0.42, 1);
+}
+/** Discharge color: green (low) → yellow → red (high). */
+const Q_COLOR_LOW = new THREE.Color("#22c55e");
+const Q_COLOR_MID = new THREE.Color("#eab308");
+const Q_COLOR_HIGH = new THREE.Color("#ef4444");
+
+function isMap2D() {
+  const m = state.cameraMode;
+  return m === "aerial" || m === "top" || m === "2d";
+}
+
+/**
+ * Single flow arrow (❯). Tip along local +Z.
+ * Oriented with setFromUnitVectors(+Z → flowDir) so the tip always faces downstream.
+ * Sized for readable top-down (2D) chevrons, not pin-dots.
+ */
 function makeChevronGeometry() {
-  const geo = new THREE.ConeGeometry(0.32, 0.85, 8);
-  geo.rotateX(-Math.PI / 2);
+  const geo = new THREE.ConeGeometry(1.15, 2.9, 12);
+  geo.rotateX(Math.PI / 2);
   geo.computeBoundingBox();
   return geo;
+}
+
+function dischargeColor(t01, out = new THREE.Color()) {
+  const t = THREE.MathUtils.clamp(Number(t01) || 0, 0, 1);
+  if (t < 0.5) return out.copy(Q_COLOR_LOW).lerp(Q_COLOR_MID, t * 2);
+  return out.copy(Q_COLOR_MID).lerp(Q_COLOR_HIGH, (t - 0.5) * 2);
+}
+
+/** Build once at ingest — never sort/map inside the rAF loop. */
+function normalizeDischargeRows(rows) {
+  return (rows || [])
+    .map((r) => ({
+      ch: Number(r.ch_m ?? r.ch),
+      q: r.q_now == null && r.q == null ? null : Number(r.q_now ?? r.q),
+    }))
+    .filter((r) => Number.isFinite(r.ch))
+    .sort((a, b) => a.ch - b.ch);
+}
+
+/** Binary search on pre-sorted {ch,q} rows. O(log n) — safe for every frame. */
+function sampleQAtCh(sorted, ch_m) {
+  if (!sorted?.length) return null;
+  if (ch_m <= sorted[0].ch) return Number.isFinite(sorted[0].q) ? sorted[0].q : null;
+  const last = sorted[sorted.length - 1];
+  if (ch_m >= last.ch) return Number.isFinite(last.q) ? last.q : null;
+  let lo = 0;
+  let hi = sorted.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid].ch <= ch_m) lo = mid;
+    else hi = mid;
+  }
+  const a = sorted[lo];
+  const b = sorted[hi] || a;
+  const span = (b.ch - a.ch) || 1;
+  const u = (ch_m - a.ch) / span;
+  const aq = Number.isFinite(a.q) ? a.q : null;
+  const bq = Number.isFinite(b.q) ? b.q : null;
+  if (aq != null && bq != null) return aq + (bq - aq) * u;
+  return aq ?? bq;
 }
 
 export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
@@ -43,16 +117,24 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
   const allRecords = nallaFlowGroup?.userData?.records || [];
   // Effects only for Mula–Mutha-connected drainages
   const records = allRecords.filter((r) => isRiverConnectedDrainage(r));
-  const arrowCapacity = Math.max(1, records.reduce((sum, rec) => sum + Math.ceil((rec.curveLength || 0) / ARROW_SPACING_M), 0));
+  /** Selected stream + dim 2D companions + short river continuation. */
+  const arrowCapacity =
+    ARROWS_PER_STREAM_MAX +
+    DOWNSTREAM_ARROWS_MAX +
+    COMPANION_ARROWS_2D_MAX * Math.min(12, Math.max(0, records.length));
+  const DOWNSTREAM_TINT = new THREE.Color("#38bdf8");
   const uiRoot = opts.uiRoot || document.getElementById("ui-root");
   const getCamera = opts.getCamera;
+  const _toOutlet = new THREE.Vector3();
+  const _p = new THREE.Vector3();
+  const _t = new THREE.Vector3();
+  const _downDir = new THREE.Vector3();
 
   const arrowGeo = makeChevronGeometry();
   const arrowMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.95,
-    // Always readable inside dark pipes (pipe is transparent DoubleSide)
+    opacity: 0.98,
     depthTest: false,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -60,9 +142,10 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
   });
   const arrowMesh = new THREE.InstancedMesh(arrowGeo, arrowMat, arrowCapacity);
   arrowMesh.name = "joiningStreamArrows";
-  arrowMesh.frustumCulled = true;
-  arrowMesh.renderOrder = 20;
+  arrowMesh.frustumCulled = false;
+  arrowMesh.renderOrder = 24;
   arrowMesh.count = 0;
+  arrowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   group.add(arrowMesh);
 
   const mist = buildConfluenceMist(records);
@@ -80,9 +163,14 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
   let hovered = null;
   let effectsActive = false;
   let labelAcc = 0;
+  /** @type {Map<number, { sorted: {ch:number,q:number|null}[], qMax: number }>} */
+  const dischargeByStream = new Map();
   const dummy = new THREE.Object3D();
   const _up = new THREE.Vector3(0, 1, 0);
+  const _fwd = new THREE.Vector3(0, 0, 1); // matches chevron tip after rotateX(+π/2)
+  const _arrowColor = new THREE.Color();
   const arrowSlots = buildArrowSlots(records);
+  let instanceColorReady = false;
 
   function recordsMatch(a, b) {
     if (!a || !b) return false;
@@ -95,6 +183,23 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
     return false;
   }
 
+  function ingestDischargePack(streamNum, pack) {
+    const n = Number(streamNum);
+    if (!(n >= 1)) return;
+    // Always normalize to {ch,q} — never trust caller field names in the rAF path.
+    const sorted = normalizeDischargeRows(
+      pack?.sortedRows || pack?.rows || (Array.isArray(pack) ? pack : []),
+    );
+    let qMax = Number(pack?.qMax);
+    if (!Number.isFinite(qMax) || qMax <= 0) {
+      qMax = 0;
+      for (const r of sorted) {
+        if (Number.isFinite(r.q) && r.q > qMax) qMax = r.q;
+      }
+    }
+    dischargeByStream.set(n, { sorted, qMax: Math.max(qMax, 1e-6) });
+  }
+
   function setActive(on) {
     const next = !!on;
     if (effectsActive === next && group.visible === next) return;
@@ -105,10 +210,18 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
       selected = null;
       hovered = null;
       arrowMesh.count = 0;
+      mist.setFoamVisible?.(false);
       mist.setSelected(null);
       pipeEdges.setSelected(null);
+      labels.setConfluenceFoamPinned?.(false);
       labels.setSelected(null);
       pipeEdges.setHovered?.(null);
+    } else {
+      const cached = window.RiverEyeJoiningStreams?.getAllDischargeProfiles?.();
+      if (cached) {
+        const entries = cached instanceof Map ? cached.entries() : Object.entries(cached);
+        for (const [k, pack] of entries) ingestDischargePack(k, pack);
+      }
     }
   }
 
@@ -168,9 +281,25 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
     else outT.set(1, 0, 0);
   }
 
-  const _p = new THREE.Vector3();
-  const _t = new THREE.Vector3();
-  const _toOutlet = new THREE.Vector3();
+  function writeArrow(pos, dir, scale, color, liftY) {
+    if (writtenSlots >= arrowCapacity) return false;
+    _t.copy(dir);
+    _t.y = 0;
+    if (_t.lengthSq() < 1e-8) _t.set(1, 0, 0);
+    else _t.normalize();
+    dummy.position.copy(pos);
+    dummy.position.y += liftY;
+    dummy.up.copy(_up);
+    dummy.quaternion.setFromUnitVectors(_fwd, _t);
+    dummy.scale.set(scale, scale * 0.78, scale * 1.35);
+    dummy.updateMatrix();
+    arrowMesh.setMatrixAt(writtenSlots, dummy.matrix);
+    arrowMesh.setColorAt(writtenSlots, color);
+    writtenSlots += 1;
+    return true;
+  }
+
+  let writtenSlots = 0;
 
   function update(dt, camera) {
     if (!state.joiningStreamsMode) {
@@ -181,51 +310,120 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
 
     const cam = camera || getCamera?.();
     const t = state.elapsed ?? 0;
+    const map2d = isMap2D();
+    writtenSlots = 0;
 
-    // White ❯❯❯❯ chevrons animated inside every connected drainage pipe
-    let written = 0;
-    for (const slot of arrowSlots) {
+    // Primary: selected (or first) drain — big chevrons along source → confluence.
+    const slot = selected
+      ? arrowSlots.find((s) => recordsMatch(selected, s.rec))
+      : arrowSlots[0];
+    if (slot && slot.length >= 6) {
       const L = slot.length;
-      if (L < 6) continue;
-      const isSel = recordsMatch(selected, slot.rec);
+      const isSel = !!selected && recordsMatch(selected, slot.rec);
       const isHov = recordsMatch(hovered, slot.rec);
-      const pipeR = Math.max(1.1, slot.rec.channelRadius || 2);
-      // Tighter spacing on selected so ❯❯❯❯ reads clearly inside the tube
-      const spacing = ARROW_SPACING_M;
-      const n = Math.max(1, Math.floor(L / spacing));
-      // Keep chevrons inside the pipe: slightly above centerline, scaled to radius
-      const lift = pipeR * 0.22;
-      const baseScale = THREE.MathUtils.clamp(pipeR * 0.5, 0.9, 1.25);
-      for (let i = 0; i < n && written < arrowCapacity; i++) {
-        // Animate toward river (increasing u = toward outlet / confluence)
-        const phase = (i / n + t * FLOW_SPEED) % 1;
-        const u = THREE.MathUtils.clamp(phase, 0.03, 0.97);
+      const pipeR = Math.max(1.6, slot.rec.channelRadius || 3.2);
+      const lenScale = arrowScaleFactorForLength(L);
+      // Flat lift so arrows sit on the pipe in top-down; taller in 3D.
+      const lift = map2d ? Math.max(1.6, pipeR * 0.28) : pipeR * 0.55;
+      const baseScale = (map2d
+        ? THREE.MathUtils.clamp(pipeR * 1.25, 3.8, 8.5)
+        : THREE.MathUtils.clamp(pipeR * 0.72, 2.2, 4.6)) * lenScale;
+      const outlet =
+        slot.rec.outletPoint ||
+        slot.rec.connection?.riverPoint ||
+        slot.rec.connection?.bankPoint ||
+        slot.samples?.[slot.samples.length - 1]?.p ||
+        null;
+      const streamNo = upstreamNumberFromRec(slot.rec);
+      const pack = dischargeByStream.get(streamNo);
+      const phase = (t * FLOW_SPEED) % 1;
+      const nArrows = arrowCountForLength(L, ARROWS_PER_STREAM_MAX);
+      for (let k = 0; k < nArrows; k += 1) {
+        const u = THREE.MathUtils.clamp((phase + k / nArrows) % 1, 0.06, 0.94);
         sampleArrow(slot, u, _p, _t);
-        // Force tangent toward outlet (u→1)
-        const outlet = slot.samples?.[slot.samples.length - 1]?.p;
         if (outlet) {
-          _toOutlet.subVectors(outlet, _p);
-          if (_t.dot(_toOutlet) < 0) _t.negate();
+          _toOutlet.set(outlet.x - _p.x, 0, outlet.z - _p.z);
+          if (_toOutlet.lengthSq() > 1e-6 && _t.dot(_toOutlet) < 0) _t.negate();
         }
-        dummy.position.copy(_p);
-        dummy.position.y += lift;
-        dummy.up.copy(_up);
-        // Tip is −Z; lookAt aims −Z at target → tip points toward river
-        dummy.lookAt(_p.x + _t.x, _p.y + _t.y, _p.z + _t.z);
-        const s = baseScale * (isSel ? 1.15 : isHov ? 1.0 : 0.95);
-        dummy.scale.set(s, s * 0.85, s * 1.15);
-        dummy.updateMatrix();
-        arrowMesh.setMatrixAt(written, dummy.matrix);
-        written++;
+        const ch = u * L;
+        const q = pack ? sampleQAtCh(pack.sorted, ch) : null;
+        const tQ = Number.isFinite(q) && pack?.qMax ? q / pack.qMax : u;
+        dischargeColor(tQ, _arrowColor);
+        const s = baseScale * (isSel ? 1.12 : isHov ? 1.05 : 1);
+        if (!writeArrow(_p, _t, s, _arrowColor, lift)) break;
+      }
+
+      // Stream → downstream river: continue a short train past the mouth.
+      const bank = slot.rec.connection?.bankPoint;
+      const river = slot.rec.connection?.riverPoint || outlet;
+      const nDown = arrowCountForLength(Math.max(L * 0.35, 120), DOWNSTREAM_ARROWS_MAX);
+      if (river && nDown > 0) {
+        if (bank && Math.hypot(river.x - bank.x, river.z - bank.z) > 1.5) {
+          _downDir.set(river.x - bank.x, 0, river.z - bank.z).normalize();
+        } else {
+          sampleArrow(slot, 0.98, _p, _downDir);
+          _downDir.y = 0;
+          if (_downDir.lengthSq() < 1e-8) _downDir.set(1, 0, 0);
+          else _downDir.normalize();
+        }
+        const step = map2d ? 12 : 9;
+        const downScale = baseScale * (map2d ? 0.95 : 0.88);
+        const downPhase = (t * FLOW_SPEED * 0.85) % 1;
+        for (let k = 0; k < nDown; k += 1) {
+          const u = (downPhase + k / nDown) % 1;
+          const dist = 6 + u * step * nDown;
+          _p.set(
+            river.x + _downDir.x * dist,
+            (river.y ?? SURFACE_Y) + (map2d ? 1.2 : 0.8),
+            river.z + _downDir.z * dist,
+          );
+          const fade = 1 - k / (nDown + 0.5);
+          dischargeColor(0.55 + fade * 0.35, _arrowColor);
+          _arrowColor.lerp(DOWNSTREAM_TINT, 0.25 * (1 - fade));
+          if (!writeArrow(_p, _downDir, downScale * (0.85 + fade * 0.2), _arrowColor, 0)) break;
+        }
       }
     }
-    arrowMesh.count = written;
-    arrowMesh.instanceMatrix.needsUpdate = written > 0;
+
+    // 2D: faint companion arrows on other joining streams (sparse on short drains).
+    if (map2d && arrowSlots.length > 1) {
+      const phase = (t * FLOW_SPEED * 0.7) % 1;
+      for (const other of arrowSlots) {
+        if (slot && recordsMatch(other.rec, slot.rec)) continue;
+        if (other.length < 6) continue;
+        const nComp = arrowCountForLength(other.length, COMPANION_ARROWS_2D_MAX);
+        if (nComp < 1) continue;
+        const pipeR = Math.max(1.4, other.rec.channelRadius || 2.8);
+        const lift = Math.max(1.4, pipeR * 0.25);
+        const s = THREE.MathUtils.clamp(pipeR * 0.75, 2.4, 4.8) * arrowScaleFactorForLength(other.length);
+        const outlet =
+          other.rec.outletPoint ||
+          other.rec.connection?.riverPoint ||
+          other.samples?.[other.samples.length - 1]?.p ||
+          null;
+        for (let k = 0; k < nComp; k += 1) {
+          const u = THREE.MathUtils.clamp((phase + k / nComp) % 1, 0.08, 0.92);
+          sampleArrow(other, u, _p, _t);
+          if (outlet) {
+            _toOutlet.set(outlet.x - _p.x, 0, outlet.z - _p.z);
+            if (_toOutlet.lengthSq() > 1e-6 && _t.dot(_toOutlet) < 0) _t.negate();
+          }
+          _arrowColor.set("#64748b").lerp(Q_COLOR_MID, 0.35);
+          if (!writeArrow(_p, _t, s * 0.8, _arrowColor, lift)) break;
+        }
+      }
+    }
+
+    if (!instanceColorReady && arrowMesh.instanceColor) {
+      arrowMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      instanceColorReady = true;
+    }
+    arrowMesh.count = writtenSlots;
+    arrowMesh.instanceMatrix.needsUpdate = writtenSlots > 0;
+    if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = writtenSlots > 0;
     arrowMat.opacity = 0.98;
-    arrowMat.color.setHex(0xffffff);
 
     mist.update(dt, t, selected, cam);
-    // pipeEdges only refresh on setSelected/setHovered — not every frame
 
     labelAcc += dt;
     if (cam && labelAcc >= 1 / LABEL_HZ) {
@@ -239,6 +437,23 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
     setSelected,
     setHovered,
     update,
+    setDischargeProfile: (streamNum, pack) => ingestDischargePack(streamNum, pack),
+    setDischargeProfiles: (map) => {
+      if (!map) return;
+      const entries = map instanceof Map ? map.entries() : Object.entries(map);
+      for (const [k, pack] of entries) ingestDischargePack(k, pack);
+    },
+    setConfluenceFoamPinned: (on) => {
+      const pinned = !!labels.setConfluenceFoamPinned?.(on);
+      mist.setFoamVisible?.(pinned);
+      return pinned;
+    },
+    toggleConfluenceFoamPinned: () => {
+      const pinned = !!labels.toggleConfluenceFoamPinned?.();
+      mist.setFoamVisible?.(pinned);
+      return pinned;
+    },
+    isConfluenceFoamPinned: () => !!labels.isConfluenceFoamPinned?.(),
     getSelected: () => selected,
     dispose() {
       labels.dispose();
@@ -252,19 +467,33 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
   return group;
 }
 
+function upstreamNumberFromRec(rec) {
+  const text = [rec?.meta?.name, rec?.meta?.nameEn, rec?.name, rec?.displayName, rec?.meta?.description]
+    .filter(Boolean)
+    .join(" ");
+  const m = /upstream\s*0*(\d+)/i.exec(text) || /stream[_\s-]*0*(\d+)/i.exec(text);
+  if (m) return Number(m[1]);
+  const n = Number(rec?.navigationNumber ?? rec?.navIndex);
+  return Number.isFinite(n) && n >= 1 ? n : 0;
+}
+
 function buildArrowSlots(records) {
   const out = [];
   for (const rec of records) {
     if (!isRiverConnectedDrainage(rec)) continue;
-    if (!rec.curve || !(rec.curveLength > 0)) continue;
+    // Full stream path — arrows follow complete chainage source → confluence.
+    const curve = rec.curve || rec.displayCurve;
+    const length = Number(rec.fullCurveLength || rec.curveLength || rec.displayCurveLength || 0);
+    if (!curve || !(length > 0)) continue;
+    const chOffset = 0;
     const samples = [];
     const n = ARROW_SAMPLE_COUNT;
     for (let i = 0; i <= n; i++) {
       const u = i / n;
       try {
         samples.push({
-          p: rec.curve.getPointAt(u),
-          t: rec.curve.getTangentAt(u).normalize(),
+          p: curve.getPointAt(u),
+          t: curve.getTangentAt(u).normalize(),
         });
       } catch {
         break;
@@ -273,8 +502,10 @@ function buildArrowSlots(records) {
     if (samples.length < 2) continue;
     out.push({
       rec,
-      curve: rec.curve,
-      length: rec.curveLength,
+      curve,
+      length,
+      chOffset: Number.isFinite(chOffset) ? chOffset : 0,
+      fullLength: Number(rec.fullCurveLength || rec.curveLength || length),
       samples,
     });
   }
@@ -425,6 +656,7 @@ function buildPipeEdges(records) {
 function buildConfluenceMist(records) {
   const root = new THREE.Group();
   root.name = "joiningConfluenceMist";
+  root.visible = false;
 
   function matchRec(sel, rec) {
     if (!sel || !rec) return false;
@@ -435,7 +667,7 @@ function buildConfluenceMist(records) {
     return false;
   }
 
-  // Outlet mist only at bank/confluence — keep compact so it doesn't float as "clouds"
+  /** Mouth = stream tip touching water; foam spills a short way into the river. */
   const outlets = [];
   for (const rec of records) {
     if (!rec.connection) continue;
@@ -445,26 +677,50 @@ function buildConfluenceMist(records) {
     const bank = rec.connection.bankPoint;
     const river = rec.connection.riverPoint;
     const curveEnd = rec.outletPoint || rec.curve?.getPointAt?.(1);
-    const x = river?.x ?? bank?.x ?? curveEnd?.x ?? end.x;
-    const z = river?.z ?? bank?.z ?? curveEnd?.z ?? end.z;
-    if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
-    // Anchor mist once at confluence world position — never follows camera/river roam
-    const tangent = rec.curve?.getTangentAt?.(0.98) || new THREE.Vector3(1, 0, 0);
-    tangent.y = 0;
-    if (tangent.lengthSq() < 1e-6) tangent.set(1, 0, 0);
-    tangent.normalize();
-    outlets.push({ rec, x, y: SURFACE_Y + 0.65, z, tx: tangent.x, tz: tangent.z });
+    // Prefer the pipe tip / bank so foam kisses the joining-stream end.
+    const mouthX = bank?.x ?? curveEnd?.x ?? end.x;
+    const mouthZ = bank?.z ?? curveEnd?.z ?? end.z;
+    if (!Number.isFinite(mouthX) || !Number.isFinite(mouthZ)) continue;
+
+    let tx = 0;
+    let tz = 0;
+    if (river && Number.isFinite(river.x) && Number.isFinite(river.z)) {
+      tx = river.x - mouthX;
+      tz = river.z - mouthZ;
+    }
+    if (tx * tx + tz * tz < 1e-4) {
+      const tangent = rec.curve?.getTangentAt?.(0.99) || new THREE.Vector3(1, 0, 0);
+      tx = tangent.x;
+      tz = tangent.z;
+    }
+    const tLen = Math.hypot(tx, tz) || 1;
+    tx /= tLen;
+    tz /= tLen;
+
+    // Seat the plume a metre past the tip so it sits in water, still touching the pipe.
+    const x = mouthX + tx * 1.2;
+    const z = mouthZ + tz * 1.2;
+    outlets.push({
+      rec,
+      x,
+      y: SURFACE_Y + 0.22,
+      z,
+      tx,
+      tz,
+      mouthX,
+      mouthZ,
+    });
   }
 
   if (!outlets.length) {
-    return { root: null, setSelected() {}, update() {}, dispose() {} };
+    return { root: null, setSelected() {}, setFoamVisible() {}, update() {}, dispose() {} };
   }
 
   const spriteTex = makeMistSpriteTexture();
   const sharedRingMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
+    color: 0xf8fbff,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.55,
     depthWrite: false,
     depthTest: false,
     side: THREE.DoubleSide,
@@ -475,70 +731,118 @@ function buildConfluenceMist(records) {
     map: spriteTex,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.92,
     depthWrite: false,
     depthTest: true,
     blending: THREE.AdditiveBlending,
     toneMapped: false,
   });
-  // Compact confluence mist — marks the outlet without hiding the drainage pipe
-  const ringGeo = new THREE.RingGeometry(0.6, 2.8, 32);
+  // Broad foam pad on the water at the mouth.
+  const ringGeo = new THREE.RingGeometry(0.4, 5.2, 40);
+  const padGeo = new THREE.CircleGeometry(3.6, 28);
 
-  const COUNT = 28;
+  const COUNT = 56;
   const plumeSites = outlets.map((outlet) => {
     const site = new THREE.Group();
     site.name = `confluenceFoam_${outlet.rec.id}`;
     site.position.set(outlet.x, outlet.y, outlet.z);
+    site.visible = false;
+
+    const pad = new THREE.Mesh(
+      padGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+        depthTest: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      }),
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.y = 0.02;
+    pad.renderOrder = 24;
+    site.add(pad);
+
     const ring = new THREE.Mesh(ringGeo, sharedRingMat);
     ring.rotation.x = -Math.PI / 2;
     ring.renderOrder = 25;
     site.add(ring);
+
     const particles = [];
     for (let i = 0; i < COUNT; i++) {
       const spr = new THREE.Sprite(sharedSpriteMat);
-      const side = Math.random() < 0.5 ? -1 : 1;
-      const s = 1.6 + Math.random() * 0.8;
+      const side = (Math.random() * 2 - 1) * (0.4 + Math.random() * 3.8);
+      const s = 2.1 + Math.random() * 2.4;
       spr.scale.set(s, s, 1);
-      spr.renderOrder = 25;
+      spr.renderOrder = 26;
       site.add(spr);
       particles.push({
         spr,
         phase: Math.random(),
-        side: side * (0.5 + Math.random() * 2.8),
-        rise: 0.9 + Math.random() * 2.1,
-        travel: 1.5 + Math.random() * 5.5,
+        side,
+        rise: 0.15 + Math.random() * 0.85,
+        travel: 0.6 + Math.random() * 7.5,
         baseScale: s,
-        activeScale: 2.8 + Math.random() * 1.7,
+        activeScale: s * (1.15 + Math.random() * 0.55),
+        latched: Math.random() < 0.35,
       });
     }
     root.add(site);
-    return { outlet, site, ring, particles };
+    return { outlet, site, ring, pad, particles };
   });
 
   let selectedRec = null;
+  let foamVisible = false;
+
+  function syncVisibility() {
+    root.visible = foamVisible;
+    for (const plume of plumeSites) {
+      const on = foamVisible && selectedRec && matchRec(selectedRec, plume.outlet.rec);
+      plume.site.visible = !!on;
+    }
+  }
 
   function setSelected(rec) {
     selectedRec = rec || null;
+    syncVisibility();
+  }
+
+  function setFoamVisible(on) {
+    foamVisible = !!on;
+    syncVisibility();
   }
 
   function update(_dt, t, sel) {
     selectedRec = sel ?? selectedRec;
+    syncVisibility();
+    if (!foamVisible) return;
+
     for (const plume of plumeSites) {
-      const { outlet, site, ring, particles } = plume;
-      const isSelected = selectedRec && matchRec(selectedRec, outlet.rec);
-      site.scale.setScalar(1);
+      const { outlet, site, ring, pad, particles } = plume;
+      if (!site.visible) continue;
       const tx = outlet.tx;
       const tz = outlet.tz;
       const sx = -tz;
       const sz = tx;
-      ring.scale.setScalar(0.75 + ((t * 0.32) % 1) * 0.85);
+      // Keep the pad glued to the stream tip (slight back-bias toward mouth).
+      site.position.set(outlet.x, outlet.y, outlet.z);
+      ring.scale.setScalar(0.92 + ((t * 0.28) % 1) * 0.55);
+      if (pad) pad.scale.setScalar(0.95 + Math.sin(t * 1.1) * 0.06);
       for (const p of particles) {
-        const u = (t * 0.2 + p.phase) % 1;
-        const drift = u * p.travel;
-        p.spr.position.set(tx * drift + sx * p.side, 0.48 + u * p.rise, tz * drift + sz * p.side);
-        const fade = u < 0.15 ? u / 0.15 : u > 0.7 ? (1 - u) / 0.3 : 1;
-        const puffScale = isSelected ? p.activeScale : p.baseScale;
-        const sc = puffScale * (0.8 + u * 0.2) * (0.85 + fade * 0.15);
+        const u = (t * 0.16 + p.phase) % 1;
+        // Latched puffs hug the pipe tip; others drift into the river.
+        const drift = p.latched ? u * Math.min(p.travel, 2.2) : 0.4 + u * p.travel;
+        const side = p.side * (p.latched ? 0.55 : 1);
+        p.spr.position.set(
+          tx * drift + sx * side,
+          0.08 + u * p.rise,
+          tz * drift + sz * side,
+        );
+        const fade = u < 0.12 ? u / 0.12 : u > 0.72 ? (1 - u) / 0.28 : 1;
+        const sc = p.activeScale * (0.88 + u * 0.22) * (0.8 + fade * 0.2);
         p.spr.scale.set(sc, sc, 1);
       }
     }
@@ -547,12 +851,17 @@ function buildConfluenceMist(records) {
   return {
     root,
     setSelected,
+    setFoamVisible,
     update,
     dispose() {
       spriteTex.dispose();
       sharedRingMat.dispose();
       sharedSpriteMat.dispose();
       ringGeo.dispose();
+      padGeo.dispose();
+      for (const plume of plumeSites) {
+        plume.pad?.material?.dispose?.();
+      }
     },
   };
 }
@@ -658,6 +967,8 @@ function buildNameLabels(records, uiRoot) {
   confluenceEl.id = "label-confluence";
   confluenceEl.className = "joining-stream-label joining-stream-label--confluence";
   confluenceEl.hidden = true;
+  confluenceEl.style.visibility = "hidden";
+  confluenceEl.style.display = "none";
   confluenceEl.innerHTML = `
     <span class="joining-stream-label__text">CONFLUENCE</span>
     <span class="joining-stream-label__wq-slot"></span>
@@ -681,8 +992,26 @@ function buildNameLabels(records, uiRoot) {
     return false;
   }
 
+  function hideConfluenceLabel() {
+    confluenceItem.rec = null;
+    confluenceEl.hidden = true;
+    confluenceEl.style.visibility = "hidden";
+    confluenceEl.style.display = "none";
+    refreshConfluenceWq(null);
+  }
+
+  function showConfluenceLabel() {
+    confluenceEl.hidden = false;
+    confluenceEl.style.display = "";
+    // visibility set by projectItem once projected
+  }
+
   function setVisible(on) {
     wrap.style.display = on ? "block" : "none";
+    if (!on) {
+      confluenceFoamPinned = false;
+      hideConfluenceLabel();
+    }
   }
 
   function refreshConfluenceWq(focus) {
@@ -707,6 +1036,8 @@ function buildNameLabels(records, uiRoot) {
   }
 
   let hoveredRec = null;
+  /** Confluence BOD/COD chip — off until Foam is clicked. */
+  let confluenceFoamPinned = false;
   /** @type {{ lon?:number, lat?:number, bod?:number, cod?:number, bodMean?:number, codMean?:number }|null} */
   let hoverSample = null;
 
@@ -750,18 +1081,28 @@ function buildNameLabels(records, uiRoot) {
     }
 
     const focus = hov || sel;
-    const cAnchor = focus ? confluenceAnchor(focus) : null;
-    refreshConfluenceWq(focus);
+    const cAnchor = confluenceFoamPinned && focus ? confluenceAnchor(focus) : null;
+    refreshConfluenceWq(confluenceFoamPinned ? focus : null);
     if (cAnchor) {
       confluenceItem.rec = focus;
       confluenceItem.world.copy(cAnchor);
-      confluenceEl.hidden = false;
+      showConfluenceLabel();
       confluenceEl.classList.toggle("is-selected", !!sel && matchRec(sel, focus));
       confluenceEl.classList.toggle("is-hovered", !!hov && matchRec(hov, focus));
     } else {
-      confluenceItem.rec = null;
-      confluenceEl.hidden = true;
+      hideConfluenceLabel();
     }
+  }
+
+  function setConfluenceFoamPinned(on) {
+    confluenceFoamPinned = !!on;
+    if (!confluenceFoamPinned) hideConfluenceLabel();
+    refreshLabelVisibility(lastSelectedRec, hoveredRec);
+    return confluenceFoamPinned;
+  }
+
+  function toggleConfluenceFoamPinned() {
+    return setConfluenceFoamPinned(!confluenceFoamPinned);
   }
 
   let lastSelectedRec = null;
@@ -797,7 +1138,7 @@ function buildNameLabels(records, uiRoot) {
 
   function update(camera) {
     if (wrap.style.display === "none") return;
-    refreshConfluenceWq(hoveredRec || lastSelectedRec);
+    if (confluenceFoamPinned) refreshConfluenceWq(hoveredRec || lastSelectedRec);
     const now = performance.now();
     if (!cachedRect || now - cachedRectAt > 400) {
       const canvas = camera?.domElement || document.querySelector("canvas");
@@ -822,7 +1163,16 @@ function buildNameLabels(records, uiRoot) {
   }
 
   setVisible(false);
-  return { setVisible, setSelected, setHovered, update, dispose };
+  return {
+    setVisible,
+    setSelected,
+    setHovered,
+    setConfluenceFoamPinned,
+    toggleConfluenceFoamPinned,
+    isConfluenceFoamPinned: () => confluenceFoamPinned,
+    update,
+    dispose,
+  };
 }
 
 function escapeHtml(s) {

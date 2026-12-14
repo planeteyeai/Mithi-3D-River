@@ -6,25 +6,29 @@ import { interpolateChainage } from "../geo/chainage.js";
 
 const GENERIC_NAME = /^(road\s+)?bridge(?:\s+\d+)?$/i;
 const LANDMARK_DEDUPE_M = 300;
-const LIFT_PX = 48;
-const GAP_PX = 12;
+/** Screen lift above the deck anchor — keep labels clearly above the water / each other. */
+const LIFT_PX = 118;
+const GAP_PX = 20;
 const EDGE_PX = 8;
 const MAX_DIST_M = 20000;
 /** Low, grazing cameras only label nearby landmarks so the horizon doesn't clutter. */
 const MIN_RANGE_M = 3000;
 const RANGE_PER_HEIGHT = 12;
 /** Bridge labels appear within SHOW and disappear beyond HIDE (hysteresis band between). */
-export const BRIDGE_LABEL_SHOW_RADIUS = 8000;
-export const BRIDGE_LABEL_HIDE_RADIUS = 9500;
+export const BRIDGE_LABEL_SHOW_RADIUS = 5200;
+export const BRIDGE_LABEL_HIDE_RADIUS = 6400;
+/** Corridor view: only nearest bridges — stops horizon label pile-ups. */
+const MAX_BRIDGES_CORRIDOR = 5;
 /** Labels shrink from full size at this distance to MIN_SCALE at the hide radius. */
 const SCALE_FULL_M = 800;
 const MIN_SCALE = 0.82;
 const OBSTACLE_REFRESH_MS = 300;
-/** Candidate label slots relative to the anchor: [x shift in label widths, stack level]. */
+/** Prefer upward stack slots first so labels sit above the river, not on top of each other. */
 const SLOTS = [
-  [0, 0], [0, 1], [-0.6, 0], [0.6, 0], [-0.6, 1], [0.6, 1],
-  [0, 2], [-1.15, 0], [1.15, 0], [-1.15, 1], [1.15, 1], [0, 3],
-  [0, -1], [-0.6, -1], [0.6, -1], [0, -2], [-0.6, -2], [0.6, -2],
+  [0, 1], [0, 2], [0, 3], [-0.65, 1], [0.65, 1], [-0.65, 2], [0.65, 2],
+  [0, 0], [-1.15, 1], [1.15, 1], [-1.15, 2], [1.15, 2],
+  [-0.65, 0], [0.65, 0], [0, 4],
+  [0, -1], [-0.65, -1], [0.65, -1],
 ];
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -99,7 +103,7 @@ export function createBridgeLabels(bridgesGroup, dataset) {
       if (seen.has(key)) continue;
       seen.add(key);
       const near = nearestChainage(src.x, src.z, ch);
-      addItem("bridge", src.name, near?.meters ?? null, new THREE.Vector3(src.x, src.deckY + 3, src.z));
+      addItem("bridge", src.name, near?.meters ?? null, new THREE.Vector3(src.x, src.deckY + 28, src.z));
     }
 
     // Geographical place / locality names are handled exclusively by areaLabels.js
@@ -255,13 +259,20 @@ export function createBridgeLabels(bridgesGroup, dataset) {
       ? (vw < 640 ? 10 : vw < 1024 ? 20 : 32)
       : 2;
     let landmarksShown = 0;
+    let bridgesShown = 0;
+    const maxBridges = wideView ? (vw < 640 ? 8 : 14) : MAX_BRIDGES_CORRIDOR;
     const placed = [];
     const links = [];
     for (const c of cands) {
       const { it, ax, ay } = c;
       const isPlaceName = it.kind === "landmark" || it.kind === "riparian";
       const isBridge = it.kind === "bridge";
-      if (!it.w || insideAny(ax, ay, obstacles) || (isPlaceName && landmarksShown >= maxLandmarks)) {
+      if (
+        !it.w ||
+        insideAny(ax, ay, obstacles) ||
+        (isPlaceName && landmarksShown >= maxLandmarks) ||
+        (isBridge && bridgesShown >= maxBridges)
+      ) {
         hide(it);
         continue;
       }
@@ -299,6 +310,7 @@ export function createBridgeLabels(bridgesGroup, dataset) {
       placed.push(rect);
       links.push(link);
       if (isPlaceName) landmarksShown++;
+      if (isBridge) bridgesShown++;
       const scale = isBridge ? proximityScale(c.dist) : 1;
       const above = SLOTS[it.slot][1] >= 0;
       const inset = (it.w * (1 - scale)) / 2 + 12;

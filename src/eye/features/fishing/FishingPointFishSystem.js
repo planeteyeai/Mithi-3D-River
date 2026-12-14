@@ -238,13 +238,17 @@ export async function createFishingPointFishSystem(dataset, zones, opts = {}) {
 
     if (activePoint && camera) {
       const vis = measurePointVisibility(activePoint, camera);
-      const now = performance.now();
-      if (now - activePoint.lastLogMs > 900) {
-        activePoint.lastLogMs = now;
-        logVisibilityReport(activePoint, camera, vis);
+      // Keep console quiet during normal ops — only log when fish debug is on.
+      if (DEBUG_FISHING && state.showFishDebug) {
+        const now = performance.now();
+        if (now - activePoint.lastLogMs > 900) {
+          activePoint.lastLogMs = now;
+          logVisibilityReport(activePoint, camera, vis);
+        }
+        debug.update(activePoint, camera, vis);
+      } else {
+        debug.hide();
       }
-      if (DEBUG_FISHING && state.showFishDebug) debug.update(activePoint, camera, vis);
-      else debug.hide();
     } else {
       debug.hide();
     }

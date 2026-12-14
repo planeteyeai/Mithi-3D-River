@@ -77,7 +77,14 @@ function story(msg) {
 export function initLandingFilm(loadingEl) {
   const video = loadingEl?.querySelector?.(".loading-film");
   if (!video) {
-    return { setProgress() {}, markLoaded() {}, whenReadyToEnter: () => Promise.resolve(), whenNearEnd: () => Promise.resolve(), dispose() {} };
+    return {
+      setProgress() {},
+      markLoaded() {},
+      whenReadyToEnter: () => Promise.resolve(),
+      whenNearEnd: () => Promise.resolve(),
+      skipNow() {},
+      dispose() {},
+    };
   }
   loadingEl.classList.add("film-video-mode");
 
@@ -219,13 +226,27 @@ export function initLandingFilm(loadingEl) {
     dwellTimer = setTimeout(() => enterResolve?.(), TITLE_DWELL_MS);
   }
 
+  function stopVideoHard() {
+    try {
+      video.pause();
+      video.removeAttribute("autoplay");
+      const dur = Number(video.duration);
+      if (Number.isFinite(dur) && dur > 0) video.currentTime = dur;
+    } catch {
+      /* ignore seek errors on unloaded media */
+    }
+  }
+
   function finishFilm() {
     if (ended) return;
     ended = true;
     nearEndResolve?.();
-    skipBtn.hidden = true;
+    loadingEl.classList.add("film-skipped");
+    // Replay + Skip stay visible for the whole intro (never hide).
+    skipBtn.hidden = false;
+    skipBtn.removeAttribute("hidden");
     liveTitle.hidden = false;
-    video.pause();
+    stopVideoHard();
     startCycle();
     if (!loaded) {
       hold.hidden = false;
@@ -239,19 +260,47 @@ export function initLandingFilm(loadingEl) {
     dwellTimer = 0;
     ended = false;
     curName = "";
+    loadingEl.classList.remove("film-skipped");
     buildFilmTicker();
     hold.hidden = true;
     liveTitle.hidden = true;
     skipBtn.hidden = false;
+    skipBtn.removeAttribute("hidden");
     video.currentTime = 0;
     video.playbackRate = 1;
     video.play().catch(() => {});
   }
 
+  function onSkipClick(e) {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
+    if (!ended) {
+      finishFilm();
+      return;
+    }
+    // Film already over — Skip enters as soon as the twin is ready.
+    if (loaded) {
+      enterResolve?.();
+      return;
+    }
+    hold.hidden = false;
+    paintHold();
+  }
+
   video.addEventListener("ended", finishFilm);
   video.addEventListener("error", finishFilm);
-  $('[data-act="skip"]').addEventListener("click", finishFilm);
-  $('[data-act="replay"]').addEventListener("click", restart);
+  // pointerdown + click: some browsers drop click after the film layer steals focus.
+  const bindSkip = (el) => {
+    if (!el) return;
+    el.addEventListener("pointerdown", onSkipClick);
+    el.addEventListener("click", onSkipClick);
+  };
+  bindSkip(skipBtn);
+  $('[data-act="replay"]').addEventListener("click", (e) => {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
+    restart();
+  });
   // Autoplay blocked / film never started: never trap the user behind it.
   const startGuard = setTimeout(() => {
     if (video.paused && video.currentTime === 0) finishFilm();
@@ -360,9 +409,16 @@ export function initLandingFilm(loadingEl) {
     whenReadyToEnter() {
       return entered;
     },
-    /** Resolves near the end of the film (or on Skip / error) — start the heavy scene build then. */
+    /** Resolves near the end of the film (or on Skip / error) — cold boot starts heavy build then. */
     whenNearEnd() {
       return nearEnd;
+    },
+    /**
+     * Force-finish the film (Skip / emergency). Warm reload should NOT call this —
+     * keep the video playing while the twin builds from cache in parallel.
+     */
+    skipNow() {
+      finishFilm();
     },
     dispose() {
       disposed = true;

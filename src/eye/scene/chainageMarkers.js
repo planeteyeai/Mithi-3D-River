@@ -297,6 +297,14 @@ export function createChainageLayer(dataset) {
 
     // DOM UI for locations
     const isOverview = state.cameraMode === "overview";
+    // Joining Streams: hide world chainage banners — HUD + dock already show CH
+    // (large 7+580 was stacking on the play/chainage controls).
+    if (state.joiningStreamsMode) {
+      domContainer.hidden = true;
+      currentMarkerEl.hidden = true;
+      for (const item of destinationEls) item.el.hidden = true;
+      return;
+    }
     domContainer.hidden = !show || (!inspecting && !isOverview);
 
     if (show && (inspecting || isOverview)) {
@@ -366,7 +374,7 @@ export function createChainageLayer(dataset) {
           continue;
         }
         shownScreens.push({ sx, sy });
-        updateDomBanner(item.el, destPoint.x, SURFACE_Y + 22, destPoint.z, camera, undefined, {
+        updateDomBanner(item.el, destPoint.x, SURFACE_Y + 48, destPoint.z, camera, undefined, {
           scale: 1,
         });
       }

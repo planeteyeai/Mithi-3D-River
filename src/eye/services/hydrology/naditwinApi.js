@@ -246,3 +246,65 @@ export async function fetchNadiTwinHydrographYear(cell, year, opts = {}) {
     timeoutMs: 45000,
   });
 }
+
+/** Joining-stream catalogue (Upstream 01–N + geometry). */
+export async function fetchNadiTwinStreams(opts = {}) {
+  return naditwinFetch("/api/streams", {
+    ...opts,
+    ttlMs: META_TTL_MS,
+    cacheKey: "streams",
+    timeoutMs: 45000,
+  });
+}
+
+/** Live KPIs for one joining stream (discharge / rain / temp). */
+export async function fetchNadiTwinStreamLive(streamIdx = 0, section = "all", opts = {}) {
+  return naditwinFetch("/api/streams/live", {
+    ...opts,
+    params: { stream: streamIdx, section, ...(opts.params || {}) },
+    ttlMs: LIVE_TTL_MS,
+    cacheKey: `streams_live:${streamIdx}:${section}`,
+  });
+}
+
+/** Point-wise discharge along a joining stream (every ~10 m). */
+export async function fetchNadiTwinStreamProfile(streamIdx = 0, opts = {}) {
+  return naditwinFetch("/api/streams/profile", {
+    ...opts,
+    params: { stream: streamIdx, ...(opts.params || {}) },
+    ttlMs: LIVE_TTL_MS,
+    cacheKey: `streams_profile:${streamIdx}`,
+  });
+}
+
+/**
+ * Discharge time series for a joining stream.
+ * @param {number} streamIdx
+ * @param {{ section?: string|number, hours?: number|string, year?: number, fh?: number, agg?: string, tz?: number }} query
+ */
+export async function fetchNadiTwinStreamSeries(streamIdx = 0, query = {}, opts = {}) {
+  const {
+    section = "all",
+    hours = 72,
+    year = null,
+    fh = 24,
+    agg = null,
+    tz = -new Date().getTimezoneOffset(),
+  } = query;
+  const params = {
+    stream: streamIdx,
+    section,
+    fh,
+    ...(year != null ? { year } : { hours }),
+    ...(agg ? { agg } : {}),
+    ...(agg === "daily" ? { tz } : {}),
+    ...(opts.params || {}),
+  };
+  return naditwinFetch("/api/streams/series", {
+    ...opts,
+    params,
+    ttlMs: year != null ? META_TTL_MS : LIVE_TTL_MS,
+    cacheKey: `streams_series:${streamIdx}:${section}:${year ?? hours}:${fh}:${agg || "h"}`,
+    timeoutMs: 45000,
+  });
+}

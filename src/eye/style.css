@@ -36,13 +36,32 @@ html, body, #app {
   overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
 }
+#app {
+  position: relative;
+  inset: 0;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  min-height: 100dvh !important;
+}
 #scene {
   display: block;
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
   touch-action: none;
 }
-#ui-root { pointer-events: none; }
+#ui-root {
+  position: absolute;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  pointer-events: none;
+  overflow: hidden;
+}
 #ui-root > * { pointer-events: auto; }
 
 #loading {
@@ -714,7 +733,25 @@ html, body, #app {
 }
 
 .fishing-panel {
-  right: 16px; bottom: 72px; min-width: 220px; padding: 10px 12px; z-index: 25;
+  /* Desktop: left of depth legend + tools rail (gis-ui refines with --tools-rail-clear). */
+  right: 180px;
+  bottom: 100px;
+  min-width: 220px;
+  padding: 10px 12px;
+  z-index: 25;
+}
+@media (max-width: 640px) {
+  .fishing-panel,
+  .hud.fishing-panel {
+    left: max(8px, env(safe-area-inset-left));
+    right: calc(max(8px, env(safe-area-inset-right)) + 56px);
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 160px);
+    top: auto;
+    width: auto;
+    min-width: 0;
+    max-width: calc(100vw - 72px);
+    box-sizing: border-box;
+  }
 }
 .fishing-panel[hidden] { display: none !important; }
 .fishing-panel h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.1em; color: var(--accent); }
@@ -867,8 +904,11 @@ html, body, #app {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center center;
   background: #02070e;
   z-index: 1;
+  /* Never steal Skip / Replay clicks — UI layer handles input. */
+  pointer-events: none;
 }
 #loading .loading-film-shade {
   position: absolute;
@@ -896,8 +936,20 @@ html, body, #app {
   z-index: 6;
   pointer-events: none;
 }
+#loading .landing-film-ui .film-quick-controls {
+  position: absolute;
+  z-index: 40;
+  pointer-events: auto;
+}
 #loading .landing-film-ui .film-quick-controls,
-#loading .landing-film-ui .film-quick-controls button { pointer-events: auto; }
+#loading .landing-film-ui .film-quick-controls button {
+  pointer-events: auto !important;
+  cursor: pointer;
+}
+#loading.film-skipped .loading-film {
+  opacity: 0.22;
+  filter: saturate(0.55) brightness(0.55);
+}
 #loading .flood-spill-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 /* Supplied Mithi styled KML depth ramp: shallow cyan to deep navy. */

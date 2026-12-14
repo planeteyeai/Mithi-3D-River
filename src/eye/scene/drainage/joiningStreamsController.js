@@ -200,8 +200,17 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
     const view = new THREE.Vector3(0.45, 0.72, -0.52).normalize();
     const position = target.clone().addScaledVector(view, distance);
     navigationMode = "overview";
+    const map2d =
+      state.cameraMode === "aerial" ||
+      state.cameraMode === "top" ||
+      state.cameraMode === "2d";
     if (typeof cam?.startDrainageFlight === "function") {
-      cam.startDrainageFlight(position, target, { durMs: 1200, fov: 58 });
+      cam.startDrainageFlight(position, target, {
+        durMs: 1200,
+        fov: 58,
+        fitXZ: map2d ? { minX, maxX, minZ, maxZ } : null,
+        fitPad: map2d ? 1.35 : undefined,
+      });
     } else if (typeof cam?.focusPose === "function") {
       cam.focusPose({ toP: position, toL: target, dur: 1.2, ease: "outCubic", fov: 58 });
     }
@@ -365,10 +374,16 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
         console.warn("[JoiningStreams] Invalid drainage geometry", rec.drainageId || rec.id);
         return null;
       }
+      const map2d =
+        state.cameraMode === "aerial" ||
+        state.cameraMode === "top" ||
+        state.cameraMode === "2d";
       if (typeof cam.startDrainageFlight === "function") {
         cam.startDrainageFlight(pose.position, pose.target, {
           durMs: mode === "overview" ? 1100 : 900,
           fov: pose.fov,
+          fitXZ: map2d ? pose.fitXZ : null,
+          fitPad: map2d ? 1.5 : undefined,
         });
       } else {
         cam.focusPose({
@@ -412,7 +427,32 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
           position.y = target.y + elev;
           const look = lookTarget.clone();
           look.y += 2.5;
-          return { position, target: look };
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let minZ = Infinity;
+          let maxZ = -Infinity;
+          for (let i = 0; i <= 24; i++) {
+            const p = rec.curve.getPointAt(i / 24);
+            minX = Math.min(minX, p.x);
+            maxX = Math.max(maxX, p.x);
+            minZ = Math.min(minZ, p.z);
+            maxZ = Math.max(maxZ, p.z);
+          }
+          const river = rec.connection?.riverPoint;
+          if (Number.isFinite(river?.x) && Number.isFinite(river?.z)) {
+            minX = Math.min(minX, river.x);
+            maxX = Math.max(maxX, river.x);
+            minZ = Math.min(minZ, river.z);
+            maxZ = Math.max(maxZ, river.z);
+          }
+          const pad = Math.max(28, Math.max(maxX - minX, maxZ - minZ) * 0.08);
+          return {
+            position,
+            target: look,
+            fitXZ: Number.isFinite(minX)
+              ? { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad }
+              : null,
+          };
         } catch {
           return null;
         }

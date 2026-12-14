@@ -22,7 +22,7 @@ const UPDATE_MOVE_M = 4;
 const UPDATE_MIN_MS = 100;
 const MAX_VISIBLE = 3;
 const EDGE_PX = 10;
-const LIFT_PX = 24;
+const LIFT_PX = 56;
 const AREA_FULL_NAMES = {
   bkc: "Bandra Kurla Complex (BKC)",
   "n–mahim": "North Mahim",
@@ -81,7 +81,7 @@ export function createAreaLabels(dataset, opts = {}) {
     el.addEventListener("mouseleave", () => { el.querySelector(".area-label__text").textContent = area.name; });
     layer.appendChild(el);
     const groundY = terrainHeightAt(area.x, area.z, stations);
-    const anchorY = (Number.isFinite(groundY) ? Math.max(groundY, SURFACE_Y) : SURFACE_Y) + 12;
+    const anchorY = (Number.isFinite(groundY) ? Math.max(groundY, SURFACE_Y) : SURFACE_Y) + 36;
     it = {
       area,
       el,

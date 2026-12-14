@@ -150,19 +150,21 @@ export function mountChainageStepHud(root, dataset) {
 
   // Top icon rows change height per mode (labels, numeric scales, wrapping),
   // so fixed CSS offsets collide. Sit just below whatever is actually visible.
+  // Order matters: toolbar rows first, then their legends (erosion chips under Geology).
   const SUB_ROW_SELECTORS = [
-    ".lu-theme-classes",
     ".lu-hud",
     ".wq-hud",
     ".poll-hud",
     ".geology-workspace",
+    ".lu-theme-classes",
     ".focus-theme-classes",
     ".climate-impact-classes",
     ".aqi-classes",
     ".bod-cod-classes",
   ];
-  const TOP_ROW_SELECTORS = [".analytics-controls", ".top-navigation", ".weather-widget", ...SUB_ROW_SELECTORS];
-  const GAP_PX = 10;
+  // Ignore weather for vertical stack — weather parks beside; sub-rows sit under nav.
+  const TOP_ROW_SELECTORS = [".analytics-controls", ".top-navigation", ...SUB_ROW_SELECTORS];
+  const GAP_PX = 6;
 
   function isVisible(node) {
     if (!node || node === el || node.hidden) return false;
@@ -190,48 +192,83 @@ export function mountChainageStepHud(root, dataset) {
 
   function layoutSubRows() {
     const navRects = visibleTopRects(NAV_SELECTORS);
-    for (const row of document.querySelectorAll(SUB_ROW_SELECTORS.join(","))) {
-      if (row.closest(".aqi-panel")) continue;
-      ro?.observe(row);
-      if (!isVisible(row)) continue;
-      const rr = row.getBoundingClientRect();
-      let navBottom = 0;
-      for (const r of navRects) {
-        if (r.right < rr.left || r.left > rr.right) continue;
-        navBottom = Math.max(navBottom, r.bottom);
+    let stackBottom = 0;
+    for (const r of navRects) stackBottom = Math.max(stackBottom, r.bottom);
+
+    // Keep a stable vertical order so geology chips and the erosion legend
+    // never share the same top (legend sits under the geology toolbar).
+    const ordered = [];
+    for (const sel of SUB_ROW_SELECTORS) {
+      for (const row of document.querySelectorAll(sel)) {
+        if (row.closest(".aqi-panel")) continue;
+        ro?.observe(row);
+        if (!isVisible(row)) continue;
+        if (ordered.includes(row)) continue;
+        ordered.push(row);
       }
-      const next = navBottom > 0 ? `${Math.round(navBottom + SUB_ROW_GAP_PX)}px` : "";
-      if (row.dataset.stackTop === next) continue;
-      row.dataset.stackTop = next;
-      if (next) row.style.setProperty("top", next, "important");
-      else row.style.removeProperty("top");
+    }
+
+    for (const row of ordered) {
+      const next = stackBottom > 0 ? `${Math.round(stackBottom + SUB_ROW_GAP_PX)}px` : "";
+      if (row.dataset.stackTop !== next) {
+        row.dataset.stackTop = next;
+        if (next) row.style.setProperty("top", next, "important");
+        else row.style.removeProperty("top");
+      }
+      // Use laid-out height so the next row clears this one.
+      const h = row.offsetHeight || row.getBoundingClientRect().height || 0;
+      if (next && h > 0) stackBottom = Math.round(stackBottom + SUB_ROW_GAP_PX + h);
     }
   }
 
   function layout() {
     layoutSubRows();
     if (el.hidden) return;
+    const phone = window.innerWidth <= 640;
     const hudW = el.offsetWidth || 260;
     const cx = window.innerWidth / 2;
     const hudLeft = cx - hudW / 2 - 8;
     const hudRight = cx + hudW / 2 + 8;
     let bottom = 0;
-    for (const sel of TOP_ROW_SELECTORS) {
+    // Stack under nav + open sub-rows only (weather parks beside when submenus open).
+    const selectors = phone
+      ? [".analytics-controls", ".top-navigation", ...SUB_ROW_SELECTORS]
+      : TOP_ROW_SELECTORS;
+    for (const sel of selectors) {
       for (const node of document.querySelectorAll(sel)) {
         if (node.closest(".aqi-panel")) continue;
         ro?.observe(node);
         if (!isVisible(node)) continue;
         const r = node.getBoundingClientRect();
-        if (r.bottom <= 0 || r.top > window.innerHeight * 0.5) continue;
-        if (r.right < hudLeft || r.left > hudRight) continue;
+        if (r.bottom <= 0 || r.top > window.innerHeight * 0.55) continue;
+        if (!phone && (r.right < hudLeft || r.left > hudRight)) continue;
         bottom = Math.max(bottom, r.bottom);
       }
     }
-    const nextTop = bottom > 0 ? `${Math.round(bottom + GAP_PX)}px` : "";
-    if (nextTop === lastTop) return;
+    const minPhoneTop = 96;
+    const nextTop =
+      bottom > 0
+        ? `${Math.round(Math.max(phone ? minPhoneTop : 0, bottom + GAP_PX))}px`
+        : "";
+    if (nextTop === lastTop) {
+      syncPhoneLeftStack();
+      return;
+    }
     lastTop = nextTop;
     if (nextTop) el.style.setProperty("top", nextTop, "important");
     else el.style.removeProperty("top");
+    syncPhoneLeftStack();
+  }
+
+  function syncPhoneLeftStack() {
+    if (window.innerWidth > 640) return;
+    const stack = document.querySelector(".left-ui-stack");
+    if (!stack) return;
+    const chainBottom = el.getBoundingClientRect().bottom;
+    const next = `${Math.round(chainBottom + 8)}px`;
+    if (stack.dataset.phoneTop === next) return;
+    stack.dataset.phoneTop = next;
+    stack.style.setProperty("top", next, "important");
   }
   let lastTop = null;
 

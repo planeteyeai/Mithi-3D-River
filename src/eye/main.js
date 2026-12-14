@@ -7,6 +7,7 @@ import { loadJourneyDataset } from "./geo/load.js";
 import { createWorld } from "./scene/world.js";
 import { mountUI, createTooltip, mountCinematicOverlays } from "./ui/overlay.js";
 import { registerServiceWorker } from "./cache/registerServiceWorker.js";
+import { persistSceneForFastReload, isSceneWarm } from "./cache/sceneAssetCache.js";
 import { createLoadingScene } from "./loadingScene.js";
 
 registerServiceWorker();
@@ -81,9 +82,13 @@ async function boot() {
       onCoreReady() {
         if (sceneReady) return;
         sceneReady = true;
+        document.dispatchEvent(new CustomEvent("mm-core-ready", {
+          detail: { warm: isSceneWarm() },
+        }));
         progress(1, "Ready");
         loading.classList.add("hidden");
         loadingScene.setVisible(false);
+        persistSceneForFastReload();
       },
     });
 
@@ -91,6 +96,7 @@ async function boot() {
       progress(1, "Ready");
       loading.classList.add("hidden");
       loadingScene.setVisible(false);
+      persistSceneForFastReload();
     }
 
     mountUI(uiRoot, {

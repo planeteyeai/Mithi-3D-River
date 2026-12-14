@@ -3,7 +3,6 @@ import * as THREE from "three";
 import { lucideHtml } from "../icons.js";
 import { state } from "../../state.js";
 import { sampleBodCodAtLonLat } from "../../services/bodCodPixelService.js";
-import { getMainBodCodCache } from "../../services/mainBodCodService.js";
 import {
   streamBodCodOriginal,
   streamBodCodFor,
@@ -13,7 +12,12 @@ import {
   codLevel,
   fmtMgL,
   streamsBodCodMeta,
+  ensureStreamsBodCod,
 } from "../../data/streamsBodCod.js";
+import {
+  fetchNadiTwinStreamLive,
+  fetchNadiTwinStreamProfile,
+} from "../../services/hydrology/naditwinApi.js";
 
 /**
  * Compact drainage navigator above the chainage ruler.
@@ -61,12 +65,17 @@ export function mountJoiningStreamsNav(root) {
   let riverSamplesLive = false;
   let probeVisible = false;
   let liveOverrides = new Map();
+  /** @type {Map<number, { qAvg: number|null, qOutfall: number|null, qPeak24: number|null, qMin: number|null, qMax: number|null, lengthM: number|null, rows: object[], fetchedAt: number }>} */
+  const dischargeByNumber = new Map();
+  let dischargeToken = 0;
   const probeLabel = document.createElement("div");
   probeLabel.id = "label-probe";
   probeLabel.className = "joining-probe-pill";
   probeLabel.hidden = true;
-  probeLabel.innerHTML = '<div><strong id="label-probe-title"></strong><span id="label-probe-pct">0%</span></div><span>BOD <b id="label-probe-bod">--</b> · COD <b id="label-probe-cod">--</b> mg/L</span>';
-  probeLabel.innerHTML = '<div><strong id="label-probe-title"></strong><span id="label-probe-pct">\u2022 0%</span></div><span>BOD <b id="label-probe-bod">--</b> | COD <b id="label-probe-cod">--</b> mg/L</span>';
+  probeLabel.innerHTML =
+    '<div><strong id="label-probe-title"></strong><span id="label-probe-pct">\u2022 0%</span></div>' +
+    '<span class="js-probe-q">Discharge <b id="label-probe-q">--</b> m³/s <em id="label-probe-ch"></em></span>' +
+    '<span>BOD <b id="label-probe-bod">--</b> | COD <b id="label-probe-cod">--</b> mg/L</span>';
   root.appendChild(probeLabel);
   const hoverTooltip = document.createElement("div");
   hoverTooltip.id = "hover-tooltip";
@@ -185,10 +194,222 @@ export function mountJoiningStreamsNav(root) {
     probeLabel.hidden = !probeVisible;
     probeLabel.style.display = probeVisible ? "block" : "none";
     probeLabel.style.pointerEvents = "none";
-    probeLabel.style.zIndex = "40";
+    probeLabel.style.zIndex = "60";
     hoverTooltip.hidden = true;
     window.__MM_SCENE__?.setJoiningProbeVisible?.(probeVisible);
-    if (probeVisible) paintDock();
+    if (probeVisible) {
+      paintDock();
+      void refreshDischarge(selectedNumber);
+      void refreshLiveBodCod();
+    }
+  }
+
+  function fmtQ(v) {
+    if (v == null || !Number.isFinite(Number(v))) return "--";
+    const n = Number(v);
+    return n >= 10 ? n.toFixed(2) : n.toFixed(3);
+  }
+
+  function fmtLen(m) {
+    if (m == null || !Number.isFinite(Number(m)) || Number(m) <= 0) return "--";
+    const n = Number(m);
+    if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 1 : 2)} km`;
+    return `${Math.round(n)} m`;
+  }
+
+  function rangeFromRows(rows) {
+    let qMin = null;
+    let qMax = null;
+    for (const r of rows || []) {
+      const q = r?.q_now == null ? NaN : Number(r.q_now);
+      if (!Number.isFinite(q)) continue;
+      if (qMin == null || q < qMin) qMin = q;
+      if (qMax == null || q > qMax) qMax = q;
+    }
+    return { qMin, qMax };
+  }
+
+  function lengthFromPack(pack, rec) {
+    const fromCurve = Number(rec?.fullCurveLength || rec?.lengthM || rec?.curveLength);
+    if (Number.isFinite(fromCurve) && fromCurve > 0) return fromCurve;
+    const fromLive = Number(pack?.lengthM);
+    if (Number.isFinite(fromLive) && fromLive > 0) return fromLive;
+    const rows = pack?.rows || [];
+    if (rows.length) {
+      const chs = rows.map((r) => Number(r.ch_m)).filter(Number.isFinite);
+      if (chs.length) return Math.max(...chs) - Math.min(...chs);
+    }
+    return null;
+  }
+
+  /**
+   * Live discharge at a position along the stream — matches NadiTwin
+   * "Discharge along chainage" (~10 m points), not the stream average.
+   */
+  function buildSortedRows(rows) {
+    return (rows || [])
+      .map((r) => ({
+        ch_m: Number(r.ch_m),
+        q_now: r.q_now == null ? null : Number(r.q_now),
+        q_peak24: r.q_peak24 == null ? null : Number(r.q_peak24),
+        label: r.label || null,
+      }))
+      .filter((r) => Number.isFinite(r.ch_m))
+      .sort((a, b) => a.ch_m - b.ch_m);
+  }
+
+  function dischargeAtProgress(n, progress01) {
+    const pack = dischargeByNumber.get(n);
+    if (!pack) {
+      return { q: null, qPoint: null, qAvg: null, qOutfall: null, qPeak24: null, label: null, ch_m: null };
+    }
+    // Use rows sorted once at fetch time — never re-sort on scrub/hover/paint.
+    const rows = pack.sortedRows || pack.rows || [];
+    let qPoint = null;
+    let label = null;
+    let ch_m = null;
+    if (rows.length) {
+      const t = clamp01(progress01);
+      const chMin = rows[0].ch_m;
+      const chMax = rows[rows.length - 1].ch_m;
+      const targetCh = Number.isFinite(chMax) && chMax > chMin
+        ? chMin + t * (chMax - chMin)
+        : chMin;
+      ch_m = targetCh;
+      if (rows.length === 1 || targetCh <= rows[0].ch_m) {
+        qPoint = Number.isFinite(rows[0].q_now) ? rows[0].q_now : null;
+        label = rows[0].label;
+      } else if (targetCh >= rows[rows.length - 1].ch_m) {
+        const last = rows[rows.length - 1];
+        qPoint = Number.isFinite(last.q_now) ? last.q_now : null;
+        label = last.label;
+      } else {
+        let lo = 0;
+        let hi = rows.length - 1;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (rows[mid].ch_m <= targetCh) lo = mid;
+          else hi = mid;
+        }
+        const a = rows[lo];
+        const b = rows[hi] || a;
+        const span = (b.ch_m - a.ch_m) || 1;
+        const u = (targetCh - a.ch_m) / span;
+        const aq = Number.isFinite(a.q_now) ? a.q_now : null;
+        const bq = Number.isFinite(b.q_now) ? b.q_now : null;
+        if (aq != null && bq != null) qPoint = aq + (bq - aq) * u;
+        else qPoint = aq ?? bq;
+        label = u < 0.5 ? a.label : b.label;
+      }
+    }
+    // Prefer chainage-local live Q; fall back to outfall / avg only if missing.
+    // Treat non-finite only as missing — real 0.0 near the source is valid.
+    const q = Number.isFinite(qPoint) ? qPoint : (pack.qOutfall ?? pack.qAvg);
+    return {
+      q,
+      qPoint: Number.isFinite(qPoint) ? qPoint : null,
+      qAvg: pack.qAvg,
+      qOutfall: pack.qOutfall,
+      qPeak24: pack.qPeak24,
+      label,
+      ch_m,
+    };
+  }
+
+  let dischargeInFlight = null;
+
+  async function refreshDischarge(streamNum = null) {
+    // Prefer the selected stream first so the dock/arrow stay responsive.
+    // Full catalogue refresh is staggered to avoid main-thread freezes.
+    const fetchAll = streamNum == null;
+    // Collapse overlapping full refreshes (geology + setJoiningStreams both fire).
+    if (fetchAll && dischargeInFlight) return dischargeInFlight;
+
+    const primary = Math.min(10, Math.max(1, Number(streamNum) || selectedNumber || 1));
+    const my = ++dischargeToken;
+
+    async function fetchOne(n) {
+      const idx = n - 1;
+      const [livePack, profPack] = await Promise.all([
+        fetchNadiTwinStreamLive(idx, "all"),
+        fetchNadiTwinStreamProfile(idx),
+      ]);
+      if (my !== dischargeToken) return null;
+      const live = livePack?.data || livePack?.raw || {};
+      const profile = profPack?.data || profPack?.raw || {};
+      const rows = (profile.sections || []).flatMap((s) => s.rows || []);
+      const sortedRows = buildSortedRows(rows);
+      const mm = live.minmax_now;
+      const fromLiveMin = Number(mm?.min?.q);
+      const fromLiveMax = Number(mm?.max?.q);
+      const fromRows = rangeFromRows(sortedRows.map((r) => ({ q_now: r.q_now })));
+      const lengthM = Number(
+        live.length_m ?? live.total_length_m ?? profile.length_m ?? profile.total_length_m,
+      );
+      const pack = {
+        qAvg: Number.isFinite(Number(live.q_avg_now)) ? Number(live.q_avg_now) : null,
+        qOutfall: Number.isFinite(Number(live.q_outfall_now)) ? Number(live.q_outfall_now) : null,
+        qPeak24: Number.isFinite(Number(live.q_avg_peak24)) ? Number(live.q_avg_peak24) : null,
+        qMin: Number.isFinite(fromLiveMin) ? fromLiveMin : fromRows.qMin,
+        qMax: Number.isFinite(fromLiveMax) ? fromLiveMax : fromRows.qMax,
+        lengthM: Number.isFinite(lengthM) && lengthM > 0 ? lengthM : null,
+        rows: sortedRows,
+        sortedRows,
+        fetchedAt: Date.now(),
+      };
+      dischargeByNumber.set(n, pack);
+      window.__MM_SCENE__?.setJoiningDischargeProfile?.(n, pack);
+      return pack;
+    }
+
+    const run = (async () => {
+      try {
+        await fetchOne(primary);
+        if (my === dischargeToken) paintDock();
+        if (!fetchAll || my !== dischargeToken) return;
+        // Background: remaining streams one-by-one with a yield between each.
+        for (let n = 1; n <= 10; n += 1) {
+          if (n === primary) continue;
+          if (my !== dischargeToken) break;
+          await new Promise((r) => setTimeout(r, 0));
+          try {
+            await fetchOne(n);
+          } catch (err) {
+            console.warn("[joining-streams] discharge", n, err?.message || err);
+          }
+        }
+        if (my === dischargeToken) {
+          paintDock();
+          window.__MM_SCENE__?.setJoiningDischargeProfiles?.(dischargeByNumber);
+        }
+      } catch (err) {
+        console.warn("[joining-streams] discharge", primary, err?.message || err);
+      } finally {
+        if (dischargeInFlight === run) dischargeInFlight = null;
+      }
+    })();
+
+    if (fetchAll) dischargeInFlight = run;
+    return run;
+  }
+
+  async function refreshLiveBodCod() {
+    try {
+      await ensureStreamsBodCod();
+      const session = window.__RIVER_SESSION__ || {};
+      const payload = session.results?.["streams-bod-cod"] || session.results?.streams_bod_cod || {};
+      const liveStreams = payload.streams || payload.streams_bod_cod || payload.data?.streams || listStreamsBodCod();
+      if (liveStreams) {
+        updateLiveData({
+          streams: liveStreams,
+          riverWq: payload.riverWq || payload.river_wq,
+          source: streamsBodCodMeta.source || "jalnetra-live",
+        });
+      }
+      paintDock();
+    } catch (err) {
+      console.warn("[joining-streams] BOD/COD refresh", err?.message || err);
+    }
   }
 
   function paintDock() {
@@ -201,8 +422,31 @@ export function mountJoiningStreamsNav(root) {
     dock.querySelector("#js-stream-kind").classList.toggle("is-official", official.has(n));
     dock.querySelector("#js-stream-count").textContent = `${n} / 10`;
     dock.querySelector("#js-stream-name").textContent = name;
-    dock.querySelector("#js-stream-pct").textContent = `${positionPct}%`;
-    const { bod, cod } = interpolatedWq(n, positionPct / 100);
+    const progress = positionPct / 100;
+    const { bod, cod } = interpolatedWq(n, progress);
+    const qPack = dischargeAtProgress(n, progress);
+    const pack = dischargeByNumber.get(n);
+    const qEl = dock.querySelector("#js-stream-q");
+    if (qEl) qEl.textContent = fmtQ(qPack.q);
+    const avgEl = dock.querySelector("#js-stream-q-avg");
+    if (avgEl) avgEl.textContent = fmtQ(pack?.qAvg ?? qPack.qAvg);
+    const rangeEl = dock.querySelector("#js-stream-q-range");
+    if (rangeEl) {
+      const qMin = pack?.qMin;
+      const qMax = pack?.qMax;
+      rangeEl.textContent =
+        qMin != null && qMax != null
+          ? `${fmtQ(qMin)} – ${fmtQ(qMax)} m³/s`
+          : "--";
+    }
+    const lenEl = dock.querySelector("#js-stream-len");
+    if (lenEl) lenEl.textContent = fmtLen(lengthFromPack(pack, rec));
+    const pctEl = dock.querySelector("#js-stream-pct");
+    if (pctEl) {
+      pctEl.textContent = qPack.label
+        ? `${positionPct}% · ${qPack.label}`
+        : `${positionPct}%`;
+    }
     dock.querySelector("#js-stream-bod").textContent = fmtMgL(bod);
     dock.querySelector("#js-stream-cod").textContent = fmtMgL(cod);
     paintRiverReadout();
@@ -210,6 +454,10 @@ export function mountJoiningStreamsNav(root) {
     dock.querySelector("#js-stream-scrubber").style.setProperty("--progress", `${positionPct}%`);
     probeLabel.querySelector("#label-probe-title").textContent = `Upstream ${String(n).padStart(2, "0")} · ${name}`;
     probeLabel.querySelector("#label-probe-pct").textContent = `\u2022 ${positionPct}%`;
+    const probeQ = probeLabel.querySelector("#label-probe-q");
+    if (probeQ) probeQ.textContent = fmtQ(qPack.q);
+    const probeCh = probeLabel.querySelector("#label-probe-ch");
+    if (probeCh) probeCh.textContent = qPack.label ? `· ${qPack.label}` : "";
     probeLabel.querySelector("#label-probe-bod").textContent = fmtMgL(bod);
     probeLabel.querySelector("#label-probe-cod").textContent = fmtMgL(cod);
   }
@@ -218,21 +466,54 @@ export function mountJoiningStreamsNav(root) {
     selectedNumber = Math.min(10, Math.max(1, Number(n) || 1));
     positionPct = 0;
     const rec = selectedRecord();
+    const map2d =
+      state.cameraMode === "aerial" ||
+      state.cameraMode === "top" ||
+      state.cameraMode === "2d";
     if (rec) {
-      window.__MM_SCENE__?.selectJoiningStream?.(rec);
-      window.__MM_SCENE__?.setJoiningProbePosition?.(0, false);
+      // 2D: frame the full drain; 3D: dock number may fly the camera.
+      window.__MM_SCENE__?.selectJoiningStream?.(rec, {
+        focusCamera: true,
+        source: "dock-number",
+      });
     } else {
       window.__MM_SCENE__?.selectJoiningStreamNumber?.(selectedNumber);
     }
+    window.setTimeout(() => {
+      // Probe at source — camera already framed full stream in 2D (no tip-only pan).
+      setPosition(0, { fly: !map2d, durMs: map2d ? 0 : 520 });
+    }, 40);
     paintDock();
+    void refreshDischarge(selectedNumber);
   }
-  function setPosition(pct) {
+  /** Step along the drain in ~10 m chainage increments (NadiTwin profile step). */
+  function stepSizePct() {
+    const rec = selectedRecord();
+    const len = Number(rec?.fullCurveLength || rec?.curveLength) || 0;
+    if (!(len > 1)) return 5;
+    return Math.max(1, Math.min(10, Math.round((10 / len) * 100)));
+  }
+
+  /**
+   * @param {number} pct
+   * @param {{ fly?: boolean, durMs?: number }} [opts]
+   */
+  function setPosition(pct, opts = {}) {
     positionPct = Math.min(100, Math.max(0, Math.round(Number(pct))));
-    const point = window.__MM_SCENE__?.setJoiningProbePosition?.(positionPct / 100);
+    if (!probeVisible && state.joiningStreamsMode) setLayerVisible(true);
+    window.__MM_SCENE__?.setJoiningProbeVisible?.(true);
+    const fly = opts.fly !== false;
+    const point = window.__MM_SCENE__?.setJoiningProbePosition?.(positionPct / 100, fly, {
+      durMs: opts.durMs,
+    });
     probeWorld = point ? new THREE.Vector3(point.x, point.y, point.z) : null;
     paintDock();
     dock?.querySelector("#js-stream-scrubber")?.style.setProperty("--progress", `${positionPct}%`);
-    document.dispatchEvent(new CustomEvent("joining-stream-position", { detail: { stream: selectedNumber, percent: positionPct, point } }));
+    document.dispatchEvent(
+      new CustomEvent("joining-stream-position", {
+        detail: { stream: selectedNumber, percent: positionPct, point },
+      }),
+    );
   }
   function updateLiveData(liveArray) {
     const streamRows = liveArray?.streams || liveArray?.streams_bod_cod || liveArray?.data?.streams || liveArray?.records;
@@ -330,9 +611,12 @@ export function mountJoiningStreamsNav(root) {
         if (d2 < bestD2) { bestD2 = d2; progress = t; }
       }
       const q = interpolatedWq(n, progress);
+      const qPack = dischargeAtProgress(n, progress);
       return {
         ...q,
         progress,
+        discharge: qPack.q,
+        dischargeLabel: qPack.label,
         stream: names[n - 1] || rec.displayName,
         source: streamsBodCodMeta.source || "stream reference data",
         observation: !/live|jalnetra/i.test(String(streamsBodCodMeta.source || "")) && streamsBodCodMeta.startDate && streamsBodCodMeta.endDate
@@ -351,6 +635,16 @@ export function mountJoiningStreamsNav(root) {
     const sceneProbe = window.__MM_SCENE__?.getJoiningProbeWorldPosition?.();
     const worldPoint = sceneProbe || { x: p.x, y: p.y + 1.1, z: p.z };
     probeWorld = new THREE.Vector3(worldPoint.x, worldPoint.y, worldPoint.z);
+    // Keep pill suppressed while the hover tip is showing (avoids double data).
+    if (!hoverTooltip.hidden) {
+      probeLabel.hidden = true;
+      probeLabel.style.display = "none";
+      return;
+    }
+    if (probeLabel.hidden) {
+      probeLabel.hidden = false;
+      probeLabel.style.display = "block";
+    }
     if (camera) {
       probeNdc.copy(probeWorld).project(camera);
       const rect = root.querySelector("canvas")?.getBoundingClientRect?.() || { left: 0, top: 0, width: innerWidth, height: innerHeight };
@@ -369,6 +663,10 @@ export function mountJoiningStreamsNav(root) {
     getRiverSampleAtGeo,
     getStreamSampleAtPoint,
     getStreamName: (n) => names[Number(n) - 1] || "",
+    getDischarge: (n = selectedNumber, progress01 = positionPct / 100) => dischargeAtProgress(n, progress01),
+    getAllDischargeProfiles: () => dischargeByNumber,
+    refreshDischarge,
+    refreshLiveBodCod,
     setVisible,
     updateProbe,
     computeWangS2BodCod,
@@ -394,30 +692,41 @@ export function mountJoiningStreamsNav(root) {
   });
 
   function showHover(data, clientX, clientY) {
-    if (!probeVisible || !data) { hoverTooltip.hidden = true; return; }
+    if (!data) {
+      hoverTooltip.hidden = true;
+      // Restore probe pill once hover tip is gone.
+      if (probeVisible) {
+        probeLabel.hidden = false;
+        probeLabel.style.display = "block";
+      }
+      return;
+    }
     const lat = Number(data.lat);
     const lon = Number(data.lon);
     const name = data.name || "Mithi River";
     const bod = fmtMgL(Number(data.bod));
     const cod = fmtMgL(Number(data.cod));
-    const mainCache = getMainBodCodCache();
-    let sourceText = "";
-    if (data.source === "main-bod-cod") {
-      sourceText = mainCache?.stale || mainCache?._source === "history"
-        ? `Cached JalNetra history · ${mainCache?.dataDate || mainCache?.observationDate || "date unavailable"}`
-        : `JalNetra run · observation ${mainCache?.observationDate || "date unavailable"}`;
-    } else if (/same-day-cache/i.test(String(data.source || ""))) {
-      sourceText = "JalNetra same-day cached analysis · no new POST this session";
-    } else if (/cached-result/i.test(String(data.source || ""))) {
-      sourceText = "JalNetra cached result · no new POST this session";
-    } else if (/live|jalnetra/i.test(String(data.source || ""))) {
-      sourceText = `JalNetra live response${data.observation ? ` · ${data.observation}` : ""}`;
-    } else if (data.source) {
-      sourceText = `${data.source === "default-kml" ? "Reference grid · current date unverified" : data.source}${data.observation ? ` · ${data.observation}` : ""}`;
-    }
-    const sourceLine = sourceText ? `<small>${escapeHtml(sourceText)}</small>` : "";
-    hoverTooltip.innerHTML = `<strong>${escapeHtml(name)}</strong><span>Lat ${lat.toFixed(6)}°N · Lon ${lon.toFixed(6)}°E</span><span>BOD ${bod} · COD ${cod} mg/L</span>${sourceLine}`;
+    const streamNo = Number(
+      data.streamNumber
+      ?? (/upstream\s*0*(\d+)/i.exec(String(name))?.[1])
+      ?? selectedNumber,
+    );
+    const progress = Number.isFinite(Number(data.progress)) ? Number(data.progress) : positionPct / 100;
+    const qPack = dischargeAtProgress(streamNo, progress);
+    const pointQ = Number.isFinite(Number(data.discharge))
+      ? Number(data.discharge)
+      : (qPack.qPoint ?? qPack.q);
+    const qTxt = fmtQ(pointQ);
+    const chBit = qPack.label ? ` · ${escapeHtml(qPack.label)}` : "";
+    const qLine = qTxt !== "--"
+      ? `<span class="js-hov-q">Discharge ${qTxt} m³/s${chBit}</span>`
+      : "";
+    // No provenance / source line — keep tip readable over water.
+    hoverTooltip.innerHTML = `<strong>${escapeHtml(name)}</strong><span>Lat ${Number.isFinite(lat) ? lat.toFixed(6) : "—"}°N · Lon ${Number.isFinite(lon) ? lon.toFixed(6) : "—"}°E</span>${qLine}<span>BOD ${bod} · COD ${cod} mg/L</span>`;
     hoverTooltip.hidden = false;
+    // Hide probe pill while hover tip is up — same stream data, was stacking.
+    probeLabel.hidden = true;
+    probeLabel.style.display = "none";
     const x = Math.min(innerWidth - 18, Math.max(18, Number(clientX) + 14));
     const y = Math.min(innerHeight - 18, Math.max(18, Number(clientY) + 14));
     hoverTooltip.style.transform = `translate(${x}px, ${y}px)`;
@@ -430,15 +739,25 @@ export function mountJoiningStreamsNav(root) {
   dockClick("#js-stream-next", () => selectNumber(selectedNumber + 1));
   dockClick("#js-focus-foam", () => window.__MM_SCENE__?.focusJoiningStreamFoam?.());
   dockClick("#js-focus-all", () => window.__MM_SCENE__?.overviewJoiningStreams?.());
-  dockClick("#js-step-back", () => setPosition(positionPct - 1));
-  dockClick("#js-step-forward", () => setPosition(positionPct + 1));
+  dockClick("#js-step-back", () => setPosition(positionPct - stepSizePct(), { fly: true, durMs: 420 }));
+  dockClick("#js-step-forward", () => setPosition(positionPct + stepSizePct(), { fly: true, durMs: 420 }));
   dock?.addEventListener("pointerdown", (e) => e.stopPropagation());
+  let scrubFlyTimer = 0;
+  dock?.querySelector("#js-stream-scrubber")?.addEventListener("pointerdown", (e) => e.stopPropagation());
   dock?.querySelector("#js-stream-scrubber")?.addEventListener("input", (e) => {
-    e.stopPropagation(); setPosition(e.target.value);
+    e.stopPropagation();
+    // Live scrub: move probe immediately; soft-follow camera (no stacked flights).
+    setPosition(e.target.value, { fly: true, durMs: 0 });
+    window.clearTimeout(scrubFlyTimer);
+    scrubFlyTimer = window.setTimeout(() => {
+      setPosition(positionPct, { fly: true, durMs: 380 });
+    }, 140);
   });
   dock?.querySelector("#js-stream-scrubber")?.addEventListener("click", (e) => e.stopPropagation());
   dock?.querySelector("#js-stream-scrubber")?.addEventListener("change", (e) => {
-    e.stopPropagation(); setPosition(e.target.value);
+    e.stopPropagation();
+    window.clearTimeout(scrubFlyTimer);
+    setPosition(e.target.value, { fly: true, durMs: 480 });
   });
   document.addEventListener("keydown", (e) => {
     if (!state.joiningStreamsMode) return;
@@ -447,8 +766,8 @@ export function mountJoiningStreamsNav(root) {
     else if (e.key === "0") { e.preventDefault(); e.stopPropagation(); selectNumber(10); }
     else if (e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); selectNumber(selectedNumber + 1); }
     else if (e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); selectNumber(selectedNumber - 1); }
-    else if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); setPosition(positionPct - 1); }
-    else if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); setPosition(positionPct + 1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); setPosition(positionPct - stepSizePct(), { fly: true, durMs: 420 }); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); setPosition(positionPct + stepSizePct(), { fly: true, durMs: 420 }); }
   });
 
   /** @type {object|null} */

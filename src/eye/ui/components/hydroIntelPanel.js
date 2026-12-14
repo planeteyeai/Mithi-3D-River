@@ -56,6 +56,7 @@ import {
   collapseThreeGraphExpandIfNeeded,
 } from "./hydroIntelThreeGraphs.js";
 import { mountMarginBoard } from "./hydroIntelMarginBoard.js";
+import { mountJoiningStreamsBoard } from "./hydroIntelJoiningStreams.js";
 import {
   getTimerangeMeta,
   getLocationsSeries,
@@ -247,10 +248,39 @@ export function mountHydroIntelPanel(root) {
   const histStepNext = panel.querySelector("#hip-hist-next");
   const histStepLabel = panel.querySelector("#hip-hist-step-label");
   const marginBoardBtn = panel.querySelector("#hip-margin-board-btn");
+  const joiningStreamsBtn = panel.querySelector("#hip-joining-streams-btn");
+  const titleMain = panel.querySelector(".hip-main-title");
+  const titleTag = panel.querySelector(".hip-tag");
 
   const marginBoard = mountMarginBoard(panel, {
     getMode: () => _mode,
     getHistoricAt: () => _historicAt,
+  });
+
+  function _setChartsTitle(mode = "charts") {
+    if (titleMain) titleMain.textContent = mode === "joining" ? "JOINING STREAMS" : "MITHI CHARTS";
+    if (titleTag) {
+      titleTag.textContent = mode === "joining"
+        ? "NadiTwin · Streams · Discharge @ 10 m"
+        : "NadiTwin · Discharge · Stage · Hydro";
+    }
+  }
+
+  const joiningStreamsBoard = mountJoiningStreamsBoard(panel, {
+    onClose: (selected) => {
+      _setChartsTitle("charts");
+      joiningStreamsBtn?.classList.remove("active");
+      // Keep selection for twin when board closes with a stream picked.
+      if (selected) {
+        // Scene apply already done inside board.close unless quiet.
+      }
+    },
+    onApplyToScene: (selected) => {
+      _setChartsTitle("charts");
+      joiningStreamsBtn?.classList.remove("active");
+      // Close the full charts panel so the 2D/3D twin is visible with the stream.
+      if (selected) hide();
+    },
   });
 
   function _parseChainageInput(raw) {
@@ -406,7 +436,18 @@ export function mountHydroIntelPanel(root) {
     _analyticalOpen = false;
     _stopChartRefresh();
     resetThreeGraphExpand();
+    // If a joining stream was selected in charts, keep it visible on the twin.
+    const picked = joiningStreamsBoard.getSelected?.();
+    if (joiningStreamsBoard.isOpen?.()) {
+      joiningStreamsBoard.close();
+    } else if (picked) {
+      joiningStreamsBoard.applySelectedToScene?.();
+    } else {
+      marginBoard.close();
+    }
     marginBoard.close();
+    _setChartsTitle("charts");
+    joiningStreamsBtn?.classList.remove("active");
     setHydrologyView("current");
     // Clear DT chrome when charts close
     const dtBtn = document.querySelector("[data-analytics='digital_twin']");
@@ -565,7 +606,24 @@ export function mountHydroIntelPanel(root) {
     _loadAndRender();
     marginBoard.refresh();
   });
-  marginBoardBtn?.addEventListener("click", () => marginBoard.toggle());
+  marginBoardBtn?.addEventListener("click", () => {
+    if (joiningStreamsBoard.isOpen?.()) joiningStreamsBoard.closeQuiet?.();
+    _setChartsTitle("charts");
+    joiningStreamsBtn?.classList.remove("active");
+    marginBoard.toggle();
+  });
+  joiningStreamsBtn?.addEventListener("click", () => {
+    if (marginBoard.isOpen?.()) marginBoard.close();
+    const willOpen = !joiningStreamsBoard.isOpen?.();
+    joiningStreamsBoard.toggle();
+    if (willOpen) {
+      _setChartsTitle("joining");
+      joiningStreamsBtn?.classList.add("active");
+    } else {
+      _setChartsTitle("charts");
+      joiningStreamsBtn?.classList.remove("active");
+    }
+  });
 
   function _chartPastHours() {
     return _mode === "historic" ? (_histLookbackH || 72) : 72;
@@ -1683,6 +1741,7 @@ export function mountHydroIntelPanel(root) {
             <span>CH</span>
             <input id="hip-chainage-input" class="hip-chainage-input" type="text" inputmode="numeric" placeholder="8+400" aria-label="Chainage km+m"/>
           </label>
+          <button type="button" id="hip-joining-streams-btn" class="hip-margin-board-btn hip-joining-streams-btn" title="Joining Streams · discharge every 10 m">Joining Streams</button>
           <button type="button" id="hip-margin-board-btn" class="hip-margin-board-btn" title="NadiTwin Margin Board">Margin Board</button>
         </div>
         <div id="hip-coverage" class="hip-coverage" aria-live="polite"></div>
@@ -1725,10 +1784,14 @@ body.hydro-intel-open .lu-hud {
    left-ui-stack (left), or any map control.
 ───────────────────────────────────────────────────────────────────── */
 
-/* Full-screen Charts — Profile Analysis dark neon look. */
+/* Full-screen Charts — always fill the visible browser pane (not a half strip). */
 .hydro-intel-backdrop {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  width: 100dvw;
+  height: 100vh;
+  height: 100dvh;
   background: rgba(2, 8, 14, 0.78);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -1736,8 +1799,8 @@ body.hydro-intel-open .lu-hud {
   display: flex;
   align-items: stretch;
   justify-content: stretch;
-  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
-    max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   box-sizing: border-box;
   overflow: hidden;
   pointer-events: auto;
@@ -1747,9 +1810,12 @@ body.hydro-intel-open .lu-hud {
 .hydro-intel-panel {
   pointer-events: auto;
   position: relative;
+  flex: 1 1 auto;
   width: 100%;
+  min-width: 0;
   max-width: none;
   height: 100%;
+  min-height: 0;
   max-height: none;
   background: linear-gradient(165deg, rgba(18, 42, 54, 0.98), rgba(6, 18, 26, 0.97));
   backdrop-filter: blur(18px) saturate(130%);
@@ -1765,8 +1831,20 @@ body.hydro-intel-open .lu-hud {
   color: #eaf8fb;
   font-size: 13px;
   overflow: hidden;
-  flex-shrink: 0;
+  flex-shrink: 1;
   box-sizing: border-box;
+}
+@media (max-width: 900px) {
+  .hydro-intel-backdrop {
+    padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right))
+      max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  }
+  .hydro-intel-panel {
+    border-radius: 12px;
+    font-size: 12px;
+  }
+  .hip-header-top { padding: 10px 12px 6px; gap: 6px; }
+  .hip-main-title { font-size: 13px; }
 }
 
 .hip-header {
@@ -1957,10 +2035,17 @@ body.hydro-intel-open .lu-hud {
   appearance: none;
   border: 1px solid rgba(91, 200, 232, 0.45);
   background: rgba(91, 200, 232, 0.14);
-  color: #dff8ff; border-radius: 9px; padding: 7px 12px;
+  color: #dff8ff; border-radius: 0; padding: 7px 12px;
   font-size: 11px; font-weight: 800; cursor: pointer; letter-spacing: 0.03em; flex-shrink: 0;
 }
 .hip-margin-board-btn:hover { background: rgba(91, 200, 232, 0.26); border-color: rgba(91, 200, 232, 0.7); }
+.hip-joining-streams-btn.active,
+.hip-margin-board-btn.active {
+  background: rgba(48, 174, 210, 0.35);
+  border-color: rgba(125, 211, 252, 0.75);
+  color: #e8fcff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.2);
+}
 .hip-margin-board {
   position: absolute; inset: 0; z-index: 20; display: flex;
   padding: 12px; background: rgba(2, 8, 14, 0.55); backdrop-filter: blur(6px);
@@ -2940,6 +3025,13 @@ body.hydro-intel-open .lu-hud {
     isAnalyticalOpen,
     showAnalyticalCharts,
     showCharts: showAnalyticalCharts,
+    openJoiningStreams: () => {
+      showAnalyticalCharts();
+      if (marginBoard.isOpen?.()) marginBoard.close();
+      joiningStreamsBoard.open();
+      _setChartsTitle("joining");
+      joiningStreamsBtn?.classList.add("active");
+    },
   };
 
   return { show, hide, el: backdrop, isOpen, showAnalyticalCharts };

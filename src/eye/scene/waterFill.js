@@ -3,7 +3,7 @@ import { SURFACE_Y } from "./river.js";
 
 /** Keep volume top just under the waving sheet (SURFACE_Y + 0.15) and below dry banks (SURFACE_Y + 0.25). */
 const TOP_Y = SURFACE_Y + 0.05;
-/** Bed floor of the water column — matches deepened DTM carve. */
+/** Fallback bed floor when DTM sample is missing — matches deepened carve. */
 const DTM_FLOOR_Y = SURFACE_Y - 8.5;
 
 /**
@@ -11,8 +11,17 @@ const DTM_FLOOR_Y = SURFACE_Y - 8.5;
  * (not empty air above the carved DTM).
  *
  * Prefers live permanent-water surface geometry when provided; otherwise corridor.
+ * Bottom of the column follows the DTM (terrain) up to the water surface / water level.
  */
-export function createWaterFill(_terrainMesh, river, _dataset, _landCover, _osmWater, liveSurface = null) {
+export function createWaterFill(
+  _terrainMesh,
+  river,
+  _dataset,
+  _landCover,
+  _osmWater,
+  liveSurface = null,
+  getTerrainY = null,
+) {
   const surfGeo = liveSurface?.geometry || river?.mesh?.geometry;
   const bedGeo = liveSurface ? null : river?.bed?.geometry;
   const sAttr = surfGeo?.attributes?.position;
@@ -22,10 +31,21 @@ export function createWaterFill(_terrainMesh, river, _dataset, _landCover, _osmW
   const sPos = sAttr.array;
   const aAttr = surfGeo?.attributes?.across;
   const aArr = aAttr?.array;
+  const depthAttr = surfGeo?.attributes?.aDepth;
+  const depthArr = depthAttr?.array;
+  const simAttr = surfGeo?.attributes?.aSimulated;
+  const simArr = simAttr?.array;
   const bPos = bedGeo?.attributes?.position?.array;
   const idx = index.array;
   const n = sAttr.count;
   if (n < 3 || idx.length < 3) return null;
+
+  const sampleTerrain =
+    typeof getTerrainY === "function"
+      ? getTerrainY
+      : typeof river?.dtmHeightAt === "function"
+        ? river.dtmHeightAt
+        : null;
 
   const pos = new Float32Array(n * 6);
   const col = new Float32Array(n * 6);
@@ -37,22 +57,46 @@ export function createWaterFill(_terrainMesh, river, _dataset, _landCover, _osmW
     const edgeDrop = Number.isFinite(acrossV) && acrossV < 0.12 ? (1 - acrossV / 0.12) * 0.3 : 0;
     const topY = TOP_Y - edgeDrop;
     baseTopY[i] = topY;
-    let bed = bPos && bPos.length >= (i + 1) * 3 ? bPos[i * 3 + 1] : DTM_FLOOR_Y;
+
+    // Prefer real DTM height so the column fills from bed → water surface.
+    let bed = null;
+    if (sampleTerrain) {
+      const ty = sampleTerrain(x, z);
+      if (Number.isFinite(ty)) bed = ty;
+    }
+    if (!Number.isFinite(bed) && bPos && bPos.length >= (i + 1) * 3) {
+      bed = bPos[i * 3 + 1];
+    }
+    if (!Number.isFinite(bed) && depthArr && Number.isFinite(depthArr[i])) {
+      bed = topY - Math.max(0.4, Number(depthArr[i]));
+    }
     if (!Number.isFinite(bed)) bed = DTM_FLOOR_Y;
-    const bot = Math.min(bed - 0.2, DTM_FLOOR_Y);
+
+    // Keep a real water column: bed below surface, clamped to carve floor.
+    const bot = Math.min(bed, topY - 0.35, DTM_FLOOR_Y + 2.5);
     pos[i * 3] = x;
     pos[i * 3 + 1] = topY;
     pos[i * 3 + 2] = z;
     pos[(n + i) * 3] = x;
     pos[(n + i) * 3 + 1] = bot;
     pos[(n + i) * 3 + 2] = z;
-    // Natural river blue-teal surface → deep navy bed volume (no bright halo).
-    col[i * 3] = 0.14;
-    col[i * 3 + 1] = 0.44;
-    col[i * 3 + 2] = 0.65;
-    col[(n + i) * 3] = 0.08;
-    col[(n + i) * 3 + 1] = 0.28;
-    col[(n + i) * 3 + 2] = 0.48;
+    // Observed water: teal. Simulated (assumed) water: very light pale cyan.
+    const sim = simArr ? Number(simArr[i]) > 0.5 : false;
+    if (sim) {
+      col[i * 3] = 0.78;
+      col[i * 3 + 1] = 0.92;
+      col[i * 3 + 2] = 0.97;
+      col[(n + i) * 3] = 0.62;
+      col[(n + i) * 3 + 1] = 0.84;
+      col[(n + i) * 3 + 2] = 0.92;
+    } else {
+      col[i * 3] = 0.14;
+      col[i * 3 + 1] = 0.44;
+      col[i * 3 + 2] = 0.65;
+      col[(n + i) * 3] = 0.08;
+      col[(n + i) * 3 + 1] = 0.28;
+      col[(n + i) * 3 + 2] = 0.48;
+    }
   }
 
   const tris = [];
@@ -112,10 +156,11 @@ export function createWaterFill(_terrainMesh, river, _dataset, _landCover, _osmW
     }
     posAttr.needsUpdate = true;
   };
-  console.info("[water-fill] column under water surface", {
+  console.info("[water-fill] column under water surface (DTM bed → surface)", {
     verts: n,
     tris: tris.length / 3,
     live: !!liveSurface,
+    dtm: !!sampleTerrain,
   });
   return mesh;
 }
