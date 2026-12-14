@@ -32,9 +32,9 @@ export function createChainageLayer(dataset) {
   const majors = points.filter((p) => p.major || (Number(p.meters) % 1000 === 0));
   const minors = points.filter((p) => !majors.includes(p));
 
-  const rimGeo = makeDiscGeometry(1.85);
-  const majorGeo = makeDiscGeometry(1.5);
-  const minorGeo = makeDiscGeometry(1.0);
+  const rimGeo = makeDiscGeometry(2.55);
+  const majorGeo = makeDiscGeometry(2.1);
+  const minorGeo = makeDiscGeometry(1.45);
   const rimMat = new THREE.MeshBasicMaterial({
     color: "#fff3bd",
     depthTest: false,
@@ -57,13 +57,13 @@ export function createChainageLayer(dataset) {
     color: "#ffd54a",
     depthTest: false,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.95,
   });
   const selectRingMat = new THREE.MeshBasicMaterial({
     color: "#ff8a00",
     depthTest: false,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.82,
   });
 
   const rimMesh = new THREE.InstancedMesh(rimGeo, rimMat, Math.max(1, majors.length));
@@ -79,6 +79,17 @@ export function createChainageLayer(dataset) {
   majorMesh.userData.pickable = true;
   minorMesh.userData.pickable = true;
   rimMesh.renderOrder = 25;
+
+  // Larger ground pin at the active chainage (readable in both 2D ortho + 3D).
+  const selectFill = new THREE.Mesh(makeDiscGeometry(3.6), selectFillMat);
+  const selectRing = new THREE.Mesh(makeDiscGeometry(5.0), selectRingMat);
+  selectFill.name = "chainageSelectFill";
+  selectRing.name = "chainageSelectRing";
+  for (const m of [selectFill, selectRing]) {
+    m.frustumCulled = false;
+    m.visible = false;
+    m.renderOrder = 28;
+  }
 
   const dummy = new THREE.Object3D();
   const majorIndex = [];
@@ -112,6 +123,8 @@ export function createChainageLayer(dataset) {
   group.add(rimMesh);
   group.add(majorMesh);
   group.add(minorMesh);
+  group.add(selectRing);
+  group.add(selectFill);
 
   // White dashed centerline (reference style)
   const resolution = new THREE.Vector2(
@@ -226,7 +239,19 @@ export function createChainageLayer(dataset) {
     const sel = state.selectedChainageMeters;
     if (sel == null) {
       selLine.visible = false;
+      selectFill.visible = false;
+      selectRing.visible = false;
       return;
+    }
+    const cur = interpolateChainage(points, sel);
+    if (cur && Number.isFinite(cur.x) && Number.isFinite(cur.z)) {
+      selectFill.position.set(cur.x, MARKER_Y + 0.08, cur.z);
+      selectRing.position.set(cur.x, MARKER_Y + 0.04, cur.z);
+      selectFill.visible = true;
+      selectRing.visible = true;
+    } else {
+      selectFill.visible = false;
+      selectRing.visible = false;
     }
     const idx = points.findIndex((c) => Math.abs((c.meters ?? 0) - sel) < 0.5);
     if (idx < 0) {

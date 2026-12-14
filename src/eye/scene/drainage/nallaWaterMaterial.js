@@ -112,17 +112,16 @@ export function createNallaWaterMaterial() {
         vec3 midA = vec3(0.22, 0.55, 0.78);
         vec3 cyanA = vec3(0.55, 0.90, 1.0);
 
-        // Joining Streams: smooth professional dark-blue channel (reference)
-        // ~#0a3d6e → #1a6aad, not neon
-        vec3 deepB = vec3(0.03, 0.36, 0.58);
-        vec3 midB = vec3(0.08, 0.58, 0.82);
-        vec3 cyanB = vec3(0.22, 0.74, 0.97);
+        // Joining Streams: darker charcoal pipe (not cyan neon)
+        // ~#0b0f14 → #1a1f26 → #2e343c
+        vec3 deepB = vec3(0.04, 0.05, 0.07);
+        vec3 midB = vec3(0.10, 0.12, 0.15);
+        vec3 cyanB = vec3(0.22, 0.24, 0.28);
         vec3 deep = mix(deepA, deepB, uJoiningStyle);
         vec3 mid = mix(midA, midB, uJoiningStyle);
         vec3 cyan = mix(cyanA, cyanB, uJoiningStyle);
-        vec3 foam = mix(vec3(0.85, 0.95, 1.0), vec3(0.75, 0.88, 1.0), uJoiningStyle);
-        // Shader equivalent of the #0ea5e9 / 0.65 emissive joining-water glow.
-        vec3 joiningGlow = vec3(0.055, 0.647, 0.914) * 0.65 * uJoiningStyle;
+        vec3 foam = mix(vec3(0.85, 0.95, 1.0), vec3(0.48, 0.50, 0.53), uJoiningStyle);
+        vec3 joiningGlow = vec3(0.18, 0.20, 0.23) * 0.14 * uJoiningStyle;
 
         vec3 col = mix(deep, mid, smoothstep(0.0, 0.55, edge) * 0.7 + nSlow * mix(0.35, 0.12, uJoiningStyle));
         col = mix(col, cyan, smoothstep(0.55, 0.92, edge) * mix(0.4, 0.28, uJoiningStyle));
@@ -136,11 +135,11 @@ export function createNallaWaterMaterial() {
         float ndv = abs(dot(N, V));
         float fres = pow(1.0 - ndv, 2.2);
         float spec = pow(max(ndv, 0.0), mix(8.0, 28.0, uJoiningStyle));
-        col += cyan * fres * mix(0.2, 0.32, uJoiningStyle);
-        col += vec3(0.55, 0.75, 1.0) * spec * mix(0.05, 0.22, uJoiningStyle);
+        col += cyan * fres * mix(0.2, 0.12, uJoiningStyle);
+        col += mix(vec3(0.55, 0.75, 1.0), cyanB, uJoiningStyle) * spec * mix(0.05, 0.08, uJoiningStyle);
 
-        // Selected: brighter readable navy, still not neon
-        col = mix(col, col * vec3(1.15, 1.25, 1.4) + vec3(0.05, 0.12, 0.28), uSelectedBoost * 0.65);
+        // Selected: slightly lighter gray rim so the active drain reads
+        col = mix(col, col * vec3(1.12, 1.13, 1.14) + vec3(0.04, 0.045, 0.05), uSelectedBoost * 0.45);
 
         float wave = sin((across + nSlow) * 12.0 + uTime * spd * 1.8) * 0.5 + 0.5;
         col += cyan * wave * mix(0.06, 0.02, uJoiningStyle) * (1.0 - edge);

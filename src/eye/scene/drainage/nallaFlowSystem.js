@@ -34,7 +34,7 @@ function getActualRiverChainageMeters(rec) {
 
 /**
  * Axis-aligned XZ bounds for a joining stream (full curve + river mouth).
- * Used to zoom/pan the 2D map so the entire drain is on screen.
+ * Used to center the 2D map on the drain (pan only; zoom stays put).
  * @param {object} rec
  * @returns {{ minX:number, maxX:number, minZ:number, maxZ:number, center: THREE.Vector3 }|null}
  */
@@ -459,9 +459,9 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
       sys.startDrainageFlight(pose.position, pose.target, {
         durMs: mode === "overview" ? 1100 : 900,
         fov: pose.fov,
-        // 2D: fit the full joining stream in the ortho window (not just the source tip).
+        // 2D: recenter on the stream only — keep current ortho zoom.
         fitXZ: map2d ? pose.fitXZ : null,
-        fitPad: map2d ? 1.5 : undefined,
+        preserveZoom: map2d,
       });
     } else if (sys?.focusPose) {
       sys.focusPose({
@@ -530,17 +530,47 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
   const activeProbeMesh = new THREE.Group();
   activeProbeMesh.name = "RiverEye_JoiningStreams_ActiveProbe";
   activeProbeMesh.visible = false;
-  const probeSphere = new THREE.Mesh(
-    new THREE.SphereGeometry(0.38, 20, 16),
-    new THREE.MeshBasicMaterial({ color: 0xfacc15, toneMapped: false }),
+  // Dark amber pin + white rim — readable on dark-gray joining pipes (2D + 3D).
+  const probeCore = new THREE.Mesh(
+    new THREE.SphereGeometry(1.35, 24, 18),
+    new THREE.MeshBasicMaterial({ color: 0x9a3412, toneMapped: false, depthTest: false }),
   );
+  probeCore.renderOrder = 40;
+  activeProbeMesh.add(probeCore);
+  const probeSphere = new THREE.Mesh(
+    new THREE.SphereGeometry(0.95, 24, 18),
+    new THREE.MeshBasicMaterial({ color: 0xc2410c, toneMapped: false, depthTest: false }),
+  );
+  probeSphere.renderOrder = 41;
   activeProbeMesh.add(probeSphere);
   const probeHalo = new THREE.Mesh(
-    new THREE.TorusGeometry(0.62, 0.045, 8, 32),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, toneMapped: false }),
+    new THREE.TorusGeometry(1.75, 0.14, 10, 40),
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      toneMapped: false,
+      depthTest: false,
+    }),
   );
   probeHalo.rotation.x = -Math.PI / 2;
+  probeHalo.renderOrder = 39;
   activeProbeMesh.add(probeHalo);
+  const probeDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(2.15, 36),
+    new THREE.MeshBasicMaterial({
+      color: 0x7c2d12,
+      transparent: true,
+      opacity: 0.55,
+      toneMapped: false,
+      depthTest: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  probeDisc.rotation.x = -Math.PI / 2;
+  probeDisc.position.y = -0.05;
+  probeDisc.renderOrder = 38;
+  activeProbeMesh.add(probeDisc);
   group.add(activeProbeMesh);
   group.userData.activeProbeMesh = activeProbeMesh;
   group.userData.setProbeVisible = (on) => { activeProbeMesh.visible = !!on && !!state.joiningStreamsMode; };
@@ -660,10 +690,18 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     const progress = Number(window.RiverEyeJoiningStreams?.getPosition?.() ?? 0) / 100;
     if (state.joiningStreamsMode && activeProbeMesh.visible && selectedRec?.curve?.getPointAt) {
       const point = selectedRec.curve.getPointAt(THREE.MathUtils.clamp(progress, 0, 1));
-      activeProbeMesh.position.set(point.x, point.y + 1.1, point.z);
-      const pulse = 1 + 0.14 * Math.sin(elapsed * 4.2);
+      // Sit clearly above the dark pipe so the pin doesn't sink into the mesh.
+      const map2d =
+        state.cameraMode === "aerial" ||
+        state.cameraMode === "top" ||
+        state.cameraMode === "2d";
+      activeProbeMesh.position.set(point.x, point.y + (map2d ? 2.4 : 1.8), point.z);
+      const pulse = 1 + 0.1 * Math.sin(elapsed * 3.6);
       probeHalo.scale.setScalar(pulse);
-      probeHalo.material.opacity = 0.62 + 0.3 * (0.5 + 0.5 * Math.sin(elapsed * 4.2));
+      probeHalo.material.opacity = 0.75 + 0.2 * (0.5 + 0.5 * Math.sin(elapsed * 3.6));
+      // Slightly larger in 2D so it reads on the pipe from top-down.
+      const s = map2d ? 1.35 : 1;
+      activeProbeMesh.scale.setScalar(s);
     }
     // updateProbe projects the active 3D marker every frame into the UI viewport.
     window.RiverEyeJoiningStreams?.updateProbe?.(camera);
@@ -1016,10 +1054,10 @@ function trimPolylineToOutletMeters(pts, maxM) {
 
 /** Channel radii from KML waterway / width when present. */
 function channelRadius(rec) {
-  // Joining streams: short + wide so the drain is obvious in Joining Streams mode.
+  // Joining streams: a little wider so the drain reads clearly in 2D/3D.
   if (rec.connectsToRiver) {
     const name = String(rec.meta?.name || rec.name || "");
-    return /branch[-\s]*[12]/i.test(name) ? 3.4 : 5.4;
+    return /branch[-\s]*[12]/i.test(name) ? 4.4 : 7.0;
   }
   const ww = String(rec.meta?.waterway || "").toLowerCase();
   const L = rec.lengthM || 100;

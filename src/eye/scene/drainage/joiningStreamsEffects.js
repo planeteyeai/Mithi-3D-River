@@ -516,10 +516,10 @@ function buildPipeEdges(records) {
   const root = new THREE.Group();
   root.name = "joiningPipeEdges";
   const defaultMat = new THREE.MeshBasicMaterial({
-    color: 0x0a2a4a,
+    color: 0x1f2937,
     transparent: true,
     // Keep non-selected Upstream pipes readable in overview (all 5 visible)
-    opacity: 0.45,
+    opacity: 0.5,
     depthWrite: false,
     depthTest: true,
     side: THREE.BackSide,
@@ -529,7 +529,7 @@ function buildPipeEdges(records) {
     polygonOffsetUnits: -2,
   });
   const glowMat = new THREE.MeshBasicMaterial({
-    color: 0x1a5a8a,
+    color: 0x374151,
     transparent: true,
     opacity: 0.14,
     depthWrite: false,
@@ -541,9 +541,9 @@ function buildPipeEdges(records) {
     polygonOffsetUnits: -2,
   });
   const selMat = new THREE.MeshBasicMaterial({
-    color: 0x0e3a68,
+    color: 0x111827,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.52,
     depthWrite: false,
     depthTest: true,
     side: THREE.BackSide,
@@ -553,9 +553,9 @@ function buildPipeEdges(records) {
     polygonOffsetUnits: -2,
   });
   const selGlow = new THREE.MeshBasicMaterial({
-    color: 0x2a7aaa,
+    color: 0x4b5563,
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.18,
     depthWrite: false,
     depthTest: true,
     side: THREE.BackSide,

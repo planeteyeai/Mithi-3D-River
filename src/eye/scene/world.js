@@ -3286,7 +3286,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       const t = Math.max(0, Math.min(1, Number(percent) || 0));
       const point = rec?.curve?.getPointAt?.(t) || null;
       if (!point) return null;
-      // Keep the yellow probe mesh in sync while scrubbing / stepping.
+      // Keep the dark joining-probe pin in sync while scrubbing / stepping.
       nallaFlow.userData?.setProbeVisible?.(true);
       const probeMesh = nallaFlow.userData?.activeProbeMesh;
       if (probeMesh) {

@@ -8,9 +8,8 @@ canvas { touch-action: none; }
 
 /* GIS dashboard UI — Zoom Earth–style type hierarchy */
 /*
- * HUD COLOR LOCK (second-image / Vercel RiverEye chrome).
- * Do NOT retune these without an explicit user unlock command
- * (e.g. "unlock hud colors" / "change ui colors"). See visualLock.js → freezeHudColors.
+ * HUD COLOR LOCK — right-rail = glassy gray toolbar; other glass stays frosted navy.
+ * Do NOT retune without unlock (e.g. "unlock hud colors"). See visualLock.js.
  */
 :root {
   --gis-bg: #101A21;
@@ -40,16 +39,24 @@ canvas { touch-action: none; }
     rgba(14, 28, 42, 0.38) 55%,
     rgba(8, 16, 28, 0.48) 100%
   );
-  /* Soft translucent frosted button plate — more see-through glass. */
+  /* Soft frosted chip for telemetry / analytics (unchanged). */
   --gis-glass-chip: linear-gradient(145deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.06) 55%, rgba(14, 28, 40, 0.28) 100%);
   --gis-glass-chip-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.28) 0%, rgba(220, 235, 250, 0.12) 55%, rgba(14, 36, 52, 0.34) 100%);
   --gis-glass-chip-active: linear-gradient(145deg, rgba(255, 255, 255, 0.32) 0%, rgba(200, 230, 255, 0.16) 55%, rgba(56, 189, 248, 0.18) 100%);
   --gis-accent-cyan: #38bdf8;
   --gis-accent-cyan-soft: rgba(56, 189, 248, 0.55);
   --gis-place-gold: #f0c14a;
-  /* Right-rail icons = same soft frosted chip as top nav. */
-  --gis-toolbar-bg: var(--gis-glass-chip);
-  --gis-toolbar-border: rgba(255, 255, 255, 0.36);
+  /*
+   * Right-rail ONLY — glassy gray (see-through frosted slate), not plain opaque gray.
+   * Matches 2nd-image toolbar: translucent gray glass + blur.
+   */
+  --gis-toolbar-bg: linear-gradient(
+    155deg,
+    rgba(90, 100, 115, 0.38) 0%,
+    rgba(45, 52, 64, 0.42) 48%,
+    rgba(28, 34, 44, 0.48) 100%
+  );
+  --gis-toolbar-border: transparent;
 }
 
 /* Soft PCs: drop expensive backdrop blur — solid dark glass stays readable. */
@@ -221,15 +228,13 @@ html.perf-low .film-build-status {
 .map-ctrl-btn {
   appearance: none;
   margin: 0;
-  border: 1px solid var(--gis-toolbar-border);
+  border: none;
   background: var(--gis-toolbar-bg) !important;
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
   border-radius: 0;
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.35),
-    0 6px 16px rgba(0, 0, 0, 0.22);
-  color: rgba(236, 246, 252, 0.95);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+  color: #f8fafc;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -261,7 +266,7 @@ html.perf-low .film-build-status {
   color: inherit;
 }
 .map-ctrl-label {
-  color: #f8fafc;
+  color: #e2e8f0;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.3px;
@@ -269,13 +274,16 @@ html.perf-low .film-build-status {
   text-shadow: none;
 }
 .map-ctrl-btn:hover {
-  background: rgba(18, 32, 48, 0.68) !important;
-  border-color: rgba(135, 220, 255, 0.45);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 8px 18px rgba(0, 0, 0, 0.32);
+  background: linear-gradient(
+    155deg,
+    rgba(110, 122, 140, 0.48) 0%,
+    rgba(55, 64, 78, 0.52) 48%,
+    rgba(34, 42, 54, 0.58) 100%
+  ) !important;
+  border: none;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28);
   color: #7dd3fc;
-  transform: scale(1.06);
+  transform: scale(1.04);
 }
 .map-ctrl-btn:hover .map-ctrl-icon,
 .map-ctrl-btn:hover .map-ctrl-label {
@@ -283,12 +291,16 @@ html.perf-low .film-build-status {
 }
 .map-ctrl-btn.active,
 .map-ctrl-btn[aria-pressed="true"] {
-  background: rgba(20, 40, 58, 0.72) !important;
-  border-color: rgba(125, 211, 252, 0.55);
+  background: linear-gradient(
+    155deg,
+    rgba(100, 130, 155, 0.5) 0%,
+    rgba(48, 70, 92, 0.55) 48%,
+    rgba(30, 52, 72, 0.58) 100%
+  ) !important;
+  border: none;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 0 12px rgba(56, 189, 248, 0.18),
-    0 6px 16px rgba(0, 0, 0, 0.3);
+    0 0 10px rgba(56, 189, 248, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.28);
   color: #7dd3fc;
 }
 .map-ctrl-btn.active .map-ctrl-icon,
@@ -2474,15 +2486,19 @@ html.perf-low .film-build-status {
 #ui-root.gis-ui .gis-brand-mark { display:flex; align-items:center; gap:9px; }
 #ui-root.gis-ui .planet-eye-logo {
   display: block;
-  width: clamp(112px, 12vw, 168px);
+  width: clamp(140px, 15vw, 210px);
   height: auto;
-  max-height: clamp(64px, 8vw, 96px);
+  max-height: clamp(78px, 9.5vw, 118px);
   object-fit: contain;
+  /* Logo only — no frosted plate behind the mark. */
+  padding: 0;
   background: transparent;
   border: none;
-  border-radius: 10px;
+  border-radius: 0;
   box-shadow: none;
-  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.35));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  filter: none;
 }
 #ui-root.gis-ui .gis-brand-mark--logo-only {
   gap: 0;
@@ -4897,7 +4913,7 @@ html.perf-low .film-build-status {
   white-space: nowrap;
 }
 
-/* Frosted-glass telemetry cards — locked navy (reference). */
+/* Frosted-glass telemetry cards — fill only, no box border. */
 #ui-root.gis-ui .weather-widget .weather-wq,
 #ui-root.gis-ui .weather-widget .weather-copy-btn,
 #ui-root.gis-ui .weather-widget .weather-time-block {
@@ -4907,17 +4923,17 @@ html.perf-low .film-build-status {
   background: var(--gis-glass-card) !important;
   backdrop-filter: blur(var(--gis-glass-blur, 18px)) saturate(155%);
   -webkit-backdrop-filter: blur(var(--gis-glass-blur, 18px)) saturate(155%);
-  border: 1px solid var(--gis-glass-border, rgba(160, 190, 210, 0.16)) !important;
+  border: none !important;
   outline: none !important;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
-  transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
 #ui-root.gis-ui .weather-widget .weather-wq:hover,
 #ui-root.gis-ui .weather-widget .weather-copy-btn:hover,
 #ui-root.gis-ui .weather-widget .weather-time-block:hover {
   transform: translateY(-1px);
   background: var(--gis-glass-card-hover) !important;
-  border-color: rgba(135, 220, 255, 0.4) !important;
+  border: none !important;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
 }
 #ui-root.gis-ui .weather-widget .weather-wq::after,
@@ -4969,20 +4985,18 @@ html.perf-low .film-build-status {
 .view-toggle {
   width: 68px;
   padding: 7px 5px 6px;
-  border: 1px solid var(--gis-toolbar-border);
+  border: none;
   border-radius: 0;
   background: var(--gis-toolbar-bg) !important;
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.35),
-    0 6px 16px rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(18px) saturate(155%);
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
 }
-.view-toggle-title { display: block; margin-bottom: 5px; text-align: center; color: #f8fafc; font: 600 8px/1 var(--font-mono); letter-spacing: .1em; text-shadow: none; }
+.view-toggle-title { display: block; margin-bottom: 5px; text-align: center; color: #e2e8f0; font: 600 8px/1 var(--font-mono); letter-spacing: .1em; text-shadow: none; }
 .view-toggle-segment { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; border-radius: 0; background: rgba(0, 0, 0, .22); }
-.view-toggle-btn { appearance: none; min-width: 0; height: 25px; padding: 0; border: 0; border-radius: 0; background: transparent; color: rgba(206, 226, 232, .7); font: 600 10px/1 var(--font-ui); cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease; }
-.view-toggle-btn:hover { color: #dff9ff; background: rgba(77, 189, 220, .12); }
-.view-toggle-btn.active { color: #e8fcff; background: rgba(48, 174, 210, .42); box-shadow: 0 0 8px rgba(56, 189, 248, .16); font-weight: 700; }
+.view-toggle-btn { appearance: none; min-width: 0; height: 25px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #cbd5e1; font: 600 10px/1 var(--font-ui); cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease; }
+.view-toggle-btn:hover { color: #f8fafc; background: rgba(77, 189, 220, .14); }
+.view-toggle-btn.active { color: #f8fafc; background: rgba(48, 174, 210, .42); box-shadow: 0 0 8px rgba(56, 189, 248, .16); font-weight: 700; }
 
 .gis-ui .chainage-ruler {
   bottom: max(10px, env(safe-area-inset-bottom));
@@ -9382,13 +9396,60 @@ html.perf-low .film-build-status {
   width: min(980px, calc(100vw - 20px));
 }
 .joining-probe-pill { position:fixed; z-index:60; pointer-events:none; padding:9px 12px; border-radius:0; color:#ffffff; background:rgba(4,10,18,.96); border:1px solid rgba(250,204,21,.8); box-shadow:0 8px 22px rgba(0,0,0,.5); white-space:nowrap; font:700 13px/1.4 var(--font-ui); text-shadow:0 1px 2px rgba(0,0,0,.9); }
-.joining-hover-tooltip { position:fixed; z-index:70; pointer-events:none; padding:11px 13px; border:1px solid rgba(125,211,252,.55); border-radius:0; color:#ffffff; background:rgba(4,10,18,.96); box-shadow:0 10px 26px rgba(0,0,0,.55); transform:translate(-9999px,-9999px); white-space:nowrap; font:700 13px/1.5 var(--font-ui); text-shadow:0 1px 2px rgba(0,0,0,.9); }
-.joining-hover-tooltip[hidden] { display:none !important; }
-.joining-hover-tooltip strong,.joining-hover-tooltip span { display:block; }
-.joining-hover-tooltip strong { color:#9fe7f6; margin-bottom:4px; font-size:15px; font-weight:800; }
-.joining-hover-tooltip span { color:#ffffff; font-size:13px; }
-.joining-hover-tooltip .js-hov-q { color:#dff9ff; font-size:14px; font-weight:800; }
-.joining-hover-tooltip small { display:none !important; } /* never show data source on hover */
+.joining-hover-tooltip {
+  position: fixed;
+  z-index: 70;
+  pointer-events: none;
+  padding: 11px 13px;
+  border: 1px solid rgba(180, 200, 220, 0.4);
+  border-radius: 0;
+  color: #ffffff;
+  background: rgba(4, 10, 18, 0.94);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  transform: translate(-9999px, -9999px);
+  white-space: nowrap;
+  font: 700 13px/1.5 var(--font-ui);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+/* Docked beside RiverEye logo — map keeps only the hover pin. */
+.joining-hover-tooltip--logo {
+  left: max(14px, env(safe-area-inset-left));
+  top: max(110px, calc(env(safe-area-inset-top) + 96px));
+  transform: none;
+  max-width: min(320px, calc(100vw - 28px));
+  white-space: normal;
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+.joining-hover-tooltip[hidden] { display: none !important; }
+.joining-hover-tooltip strong,
+.joining-hover-tooltip span { display: block; }
+.joining-hover-tooltip strong {
+  color: #9fe7f6;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 800;
+}
+.joining-hover-tooltip span { color: #ffffff; font-size: 13px; }
+.joining-hover-tooltip .js-hov-q { color: #dff9ff; font-size: 14px; font-weight: 800; }
+.joining-hover-tooltip small { display: none !important; }
+.joining-hover-pin {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 69;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: rgba(56, 189, 248, 0.85);
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.35), 0 0 12px rgba(56, 189, 248, 0.55);
+  pointer-events: none;
+  transform: translate(-9999px, -9999px);
+}
+.joining-hover-pin[hidden] { display: none !important; }
 .joining-probe-pill[hidden] { display:none !important; }
 .joining-probe-pill > div { display:flex; justify-content:space-between; gap:12px; color:#ffe08a; font-size:13px; }
 .joining-probe-pill > span { display:block; margin-top:3px; font-family:monospace; color:#ffffff; font-size:13px; }
@@ -10274,7 +10335,7 @@ body:has(#ui-root.gis-ui.joining-streams-mode) .chainage-destination-marker {
   font-size: clamp(9px, calc(var(--ctrl-size) * 0.2), 11.5px);
   line-height: 1;
   white-space: nowrap;
-  color: #f8fafc;
+  color: #e2e8f0;
   text-shadow: none;
 }
 #ui-root.gis-ui .gis-tools-stack .view-toggle {
@@ -10286,8 +10347,16 @@ body:has(#ui-root.gis-ui.joining-streams-mode) .chainage-destination-marker {
 #ui-root.gis-ui .gis-tools-stack .view-toggle-title {
   margin-bottom: 3px;
   font-size: clamp(7px, calc(var(--ctrl-size) * 0.14), 8.5px);
-  color: #f1f5f9;
+  color: #e2e8f0;
   text-shadow: none;
+}
+/* Keep right-rail glass blur strong so gray reads as glass, not flat paint. */
+#ui-root.gis-ui .gis-tools-stack .map-ctrl-btn,
+#ui-root.gis-ui .gis-tools-stack .view-toggle,
+#ui-root.gis-ui .gis-tools-stack .weather-tool-btn {
+  background: var(--gis-toolbar-bg) !important;
+  backdrop-filter: blur(18px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(150%) !important;
 }
 #ui-root.gis-ui .gis-tools-stack .view-toggle-btn {
   height: calc(var(--ctrl-size) * 0.42);
@@ -11770,15 +11839,19 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
 
 #ui-root.gis-ui .brand-telemetry-bar .planet-eye-logo {
   display: block !important;
-  width: clamp(112px, 12vw, 168px) !important;
+  width: clamp(140px, 15vw, 210px) !important;
   height: auto !important;
-  max-height: clamp(64px, 8vw, 96px) !important;
+  max-height: clamp(78px, 9.5vw, 118px) !important;
   object-fit: contain !important;
+  padding: 0 !important;
   background: transparent !important;
   border: none !important;
-  border-radius: 10px !important;
+  outline: none !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
-  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.35)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
 }
 #ui-root.gis-ui .brand-telemetry-bar .gis-brand-mark--logo-only .gis-brand-text {
   display: none !important;
@@ -11794,8 +11867,8 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   font-size: 13px !important;
   font-weight: 750 !important;
   letter-spacing: 0.12em !important;
-  color: #ffffff !important;
-  text-shadow: 0 0 10px rgba(100, 210, 240, 0.35) !important;
+  color: #f8fafc !important;
+  text-shadow: none !important;
   white-space: nowrap !important;
 }
 
@@ -11803,7 +11876,7 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   margin-top: 3px !important;
   font-size: 9.5px !important;
   letter-spacing: 0.05em !important;
-  color: rgba(179, 225, 237, 0.85) !important;
+  color: #cbd5e1 !important;
   white-space: nowrap !important;
 }
 
@@ -12314,15 +12387,19 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
 
 #ui-root.gis-ui .brand-telemetry-bar .planet-eye-logo {
   display: block !important;
-  width: clamp(112px, 12vw, 168px) !important;
+  width: clamp(140px, 15vw, 210px) !important;
   height: auto !important;
-  max-height: clamp(64px, 8vw, 96px) !important;
+  max-height: clamp(78px, 9.5vw, 118px) !important;
   object-fit: contain !important;
+  padding: 0 !important;
   background: transparent !important;
   border: none !important;
-  border-radius: 10px !important;
+  outline: none !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
-  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.35)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
 }
 #ui-root.gis-ui .brand-telemetry-bar .gis-brand-mark--logo-only .gis-brand-text {
   display: none !important;
@@ -12338,8 +12415,8 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   font-size: 13px !important;
   font-weight: 750 !important;
   letter-spacing: 0.12em !important;
-  color: #ffffff !important;
-  text-shadow: 0 0 10px rgba(100, 210, 240, 0.35) !important;
+  color: #f8fafc !important;
+  text-shadow: none !important;
   white-space: nowrap !important;
 }
 
@@ -12347,7 +12424,7 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   margin-top: 3px !important;
   font-size: 9.5px !important;
   letter-spacing: 0.05em !important;
-  color: rgba(179, 225, 237, 0.85) !important;
+  color: #cbd5e1 !important;
   white-space: nowrap !important;
 }
 
@@ -12601,7 +12678,7 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   flex-shrink: 0;
   border-radius: 0 !important;
   background: var(--gis-glass-chip) !important;
-  border: 1px solid var(--gis-toolbar-border) !important;
+  border: 1px solid rgba(255, 255, 255, 0.36) !important;
   box-shadow:
     0 8px 20px rgba(6, 12, 36, 0.22),
     inset 0 1px 1px rgba(255, 255, 255, 0.42);
@@ -12639,7 +12716,7 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
     0 10px 24px rgba(7, 14, 42, 0.48),
     inset 0 1px 2px rgba(255, 255, 255, 0.65);
 }
-/* Analytics / module chips keep frosted plate on hover (not dark chip token). */
+/* Analytics / module chips keep frosted plate on hover. */
 #ui-root.gis-ui .analytics-controls .nav-button.glass-surface:hover,
 #ui-root.gis-ui .glass-surface.glass-btn:hover,
 #ui-root.gis-ui .geology-module-btn.glass-surface:hover,
@@ -12653,7 +12730,7 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
     0 8px 20px rgba(0, 0, 0, 0.28) !important;
   transform: scale(1.1);
 }
-/* Right-rail: second-image soft frosted chips — icon + label. */
+/* Right-rail ONLY: glassy fill, no outline. */
 #ui-root.gis-ui .gis-tools-stack .map-ctrl-btn,
 #ui-root.gis-ui .gis-tools-stack .map-ctrl-btn--labeled,
 #ui-root.gis-ui .gis-tools-stack .map-ctrl-btn--icon,
@@ -12664,13 +12741,11 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   position: relative !important;
   border-radius: 0 !important;
   background: var(--gis-toolbar-bg) !important;
-  border: 1px solid var(--gis-toolbar-border) !important;
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.4),
-    0 6px 16px rgba(0, 0, 0, 0.18) !important;
-  backdrop-filter: blur(18px) saturate(155%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(155%) !important;
+  border: none !important;
   outline: none !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22) !important;
+  backdrop-filter: blur(18px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(150%) !important;
   overflow: hidden !important;
   color: #f8fafc !important;
   isolation: auto !important;
@@ -12678,7 +12753,7 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
 #ui-root.gis-ui .gis-tools-stack .map-ctrl-label,
 #ui-root.gis-ui .gis-tools-stack .view-toggle-title {
   display: block !important;
-  color: #f8fafc !important;
+  color: #e2e8f0 !important;
   text-shadow: none !important;
   filter: none !important;
 }
@@ -12695,12 +12770,12 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   box-shadow: none !important;
   backdrop-filter: none !important;
   border-radius: 0 !important;
-  color: rgba(206, 226, 232, 0.72) !important;
+  color: #cbd5e1 !important;
   text-shadow: none !important;
   font-weight: 600 !important;
 }
 #ui-root.gis-ui .gis-tools-stack .view-toggle-btn.active {
-  color: #e8fcff !important;
+  color: #f8fafc !important;
   background: rgba(48, 174, 210, 0.42) !important;
 }
 #ui-root.gis-ui .gis-tools-stack .map-ctrl-icon,
@@ -12717,10 +12792,15 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
 #ui-root.gis-ui .gis-tools-stack .weather-tool-btn:hover,
 #ui-root.gis-ui .gis-tools-stack .toolbar-button:hover,
 #ui-root.gis-ui .gis-tools-stack .zoom-btn:hover {
-  background: var(--gis-glass-chip-hover) !important;
-  border-color: rgba(135, 220, 255, 0.55) !important;
+  background: linear-gradient(
+    155deg,
+    rgba(110, 122, 140, 0.48) 0%,
+    rgba(55, 64, 78, 0.52) 48%,
+    rgba(34, 42, 54, 0.58) 100%
+  ) !important;
+  border: none !important;
   color: #7dd3fc !important;
-  transform: scale(1.06);
+  transform: scale(1.04);
   z-index: 5;
 }
 #ui-root.gis-ui .gis-tools-stack .map-ctrl-btn.active,
@@ -12729,8 +12809,13 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
 #ui-root.gis-ui .gis-tools-stack .weather-tool-btn[aria-pressed="true"],
 #ui-root.gis-ui .gis-tools-stack .toolbar-button.active,
 #ui-root.gis-ui .gis-tools-stack .toolbar-button[aria-pressed="true"] {
-  background: var(--gis-glass-chip-active) !important;
-  border-color: rgba(125, 211, 252, 0.65) !important;
+  background: linear-gradient(
+    155deg,
+    rgba(100, 130, 155, 0.5) 0%,
+    rgba(48, 70, 92, 0.55) 48%,
+    rgba(30, 52, 72, 0.58) 100%
+  ) !important;
+  border: none !important;
   color: #7dd3fc !important;
 }
 /* Labels live under the icon — hide the floating hover tip */
@@ -12768,7 +12853,7 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
     0 8px 20px rgba(8, 15, 45, 0.45),
     inset 0 1px 2px rgba(255, 255, 255, 0.55);
 }
-/* Top-right telemetry trio — dark navy frosted glass (reference). */
+/* Top telemetry trio — filled glass only, no box border. */
 #ui-root.gis-ui .weather-widget .glass-panel-card,
 #ui-root.gis-ui .weather-widget .weather-wq,
 #ui-root.gis-ui .weather-widget .weather-copy-btn,
@@ -12785,7 +12870,7 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   overflow: hidden;
   isolation: auto !important;
   background: var(--gis-glass-card) !important;
-  border: 1px solid var(--gis-glass-border, rgba(160, 190, 210, 0.16)) !important;
+  border: none !important;
   outline: none !important;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
   backdrop-filter: blur(var(--gis-glass-blur, 18px)) saturate(155%) !important;
@@ -12797,7 +12882,7 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
 #ui-root.gis-ui .weather-widget .weather-time-block:hover {
   transform: translateY(-1px);
   background: var(--gis-glass-card-hover) !important;
-  border-color: rgba(135, 220, 255, 0.4) !important;
+  border: none !important;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
 }
 #ui-root.gis-ui .weather-widget .weather-wq.glass-panel-card {
@@ -12975,8 +13060,8 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   max-width: clamp(42px, 3.8vw, 50px) !important;
   padding: 0 !important;
   border-radius: 0 !important;
-  background: var(--gis-toolbar-bg) !important;
-  border: 1px solid var(--gis-toolbar-border) !important;
+  background: var(--gis-glass-chip) !important;
+  border: 1px solid rgba(255, 255, 255, 0.36) !important;
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.35),
     0 6px 16px rgba(0, 0, 0, 0.22) !important;
@@ -13620,8 +13705,9 @@ html.perf-low .poll-hud .glass-surface:hover {
     z-index: 46 !important;
   }
   #ui-root.gis-ui .brand-telemetry-bar .planet-eye-logo {
-    width: min(108px, 30vw) !important;
-    max-height: 52px !important;
+    width: min(128px, 36vw) !important;
+    max-height: 64px !important;
+    border: none !important;
   }
   #ui-root.gis-ui .brand-telemetry-bar .brand-telemetry-divider,
   #ui-root.gis-ui .brand-telemetry-bar .water-telemetry-wq,
@@ -13838,8 +13924,9 @@ html.perf-low .poll-hud .glass-surface:hover {
 
 @media (max-width: 430px) {
   #ui-root.gis-ui .brand-telemetry-bar .planet-eye-logo {
-    width: 92px !important;
-    max-height: 44px !important;
+    width: 110px !important;
+    max-height: 54px !important;
+    border: none !important;
   }
   #ui-root.gis-ui .analytics-controls,
   #ui-root.gis-ui .top-navigation {

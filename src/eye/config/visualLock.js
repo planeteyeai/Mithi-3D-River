@@ -15,7 +15,7 @@ export const VISUAL_LOCK = Object.freeze({
   freezeBridges: false,
   // Unlocked 2026-11-19: user asked building foundations on DTM + CSIA airport.
   freezeBuildings: false,
-  /** Re-locked 2026-12-14: glassy transparent navy chrome + dark glass joining dock. */
+  /** Re-locked 2026-12-14: right-rail glassy gray only; other HUD glass unchanged. */
   freezeHudColors: true,
 
   vegetation: Object.freeze({
@@ -28,16 +28,17 @@ export const VISUAL_LOCK = Object.freeze({
     bridgeClearM: 14,
     // Clear only near the main channel — mangrove flats stay plantable.
     riverClearFrac: 0.55,
-    maxBankOutM: 320,
-    alongStepM: 8,
-    inlandKeepChance: 0.72,
-    farInlandKeepChance: 0.58,
-    nearBankKeepChance: 0.88,
-    flatFillKeepChance: 0.7,
-    overlayDensNear: 0.92,
-    overlayDensMid: 0.82,
-    overlayDensFar: 0.68,
-    vacantNoHitChance: 0.45,
+    /* Densify vacant Sion–Bandra / BKC flats (user 2026-12-14). */
+    maxBankOutM: 380,
+    alongStepM: 7,
+    inlandKeepChance: 0.8,
+    farInlandKeepChance: 0.68,
+    nearBankKeepChance: 0.92,
+    flatFillKeepChance: 0.88,
+    overlayDensNear: 0.95,
+    overlayDensMid: 0.88,
+    overlayDensFar: 0.78,
+    vacantNoHitChance: 0.28,
     osmGreenAreaDiv: 90,
     osmGreenMaxN: 40,
     osmGreenKeepChance: 0.7,
@@ -68,7 +69,7 @@ export const VISUAL_LOCK = Object.freeze({
     channelSealAlongM: 280,
   }),
 
-  /** Glassy transparent navy chrome — keep CSS vars in sync. */
+  /** Glassy navy chrome + right-rail glassy gray toolbar — keep CSS vars in sync. */
   hud: Object.freeze({
     glass: "rgba(10, 18, 28, 0.42)",
     glassDeep: "rgba(6, 12, 20, 0.55)",
@@ -76,9 +77,9 @@ export const VISUAL_LOCK = Object.freeze({
     text: "#ffffff",
     placeGold: "#f0c14a",
     accentCyan: "#38bdf8",
-    /* Soft translucent frosted chip — more see-through glass. */
-    toolbarBg: "linear-gradient(145deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.06) 55%, rgba(14,28,40,0.28) 100%)",
-    toolbarBorder: "rgba(255, 255, 255, 0.36)",
+    /* Right-rail only: translucent glassy gray (not plain opaque). */
+    toolbarBg: "linear-gradient(155deg, rgba(90, 100, 115, 0.38) 0%, rgba(45, 52, 64, 0.42) 48%, rgba(28, 34, 44, 0.48) 100%)",
+    toolbarBorder: "transparent",
   }),
 });
 

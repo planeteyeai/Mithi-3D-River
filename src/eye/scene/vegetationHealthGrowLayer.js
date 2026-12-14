@@ -498,8 +498,9 @@ export async function createVegetationHealthGrowLayer(dataset, opts = {}) {
       }
     }
 
-    const flatStep = Math.max(1, Math.round(10 / Math.max(5, gapM)));
-    const flatOuts = [70, 110, 155, 200, 250];
+    // Vacant corridor flats (Sion–Bandra / BKC) — denser inland fill so pale empty basins grow canopy.
+    const flatStep = Math.max(1, Math.round(8 / Math.max(5, gapM)));
+    const flatOuts = [55, 85, 120, 160, 205, 255, 310, 360];
     for (let i = 0; i < stations.length && placements.length < maxN; i += flatStep) {
       const st = stations[i];
       const half = Math.max(18, Number(st.halfWidth) || 30);
@@ -511,18 +512,19 @@ export async function createVegetationHealthGrowLayer(dataset, opts = {}) {
       for (const side of [-1, 1]) {
         for (const out of flatOuts) {
           if (placements.length >= maxN) break;
-          for (let k = 0; k < 2; k++) {
+          for (let k = 0; k < 3; k++) {
             if (rng() > V.flatFillKeepChance) continue;
-            const x = st.x + nx * side * (half + out) + (rng() - 0.5) * 16;
-            const z = st.z + nz * side * (half + out) + (rng() - 0.5) * 16;
+            const x = st.x + nx * side * (half + out) + (rng() - 0.5) * 18;
+            const z = st.z + nz * side * (half + out) + (rng() - 0.5) * 18;
+            const kind = out < 90 ? "mangrove" : out < 180 ? "mixed" : "trees";
             const hit = {
               id: "healthy",
               label: "Healthy",
               color: "#32CD32",
-              kind: "trees",
+              kind,
               dens: 1,
             };
-            if (tryPlace(x, z, hit, "trees", out)) typeCounts.bank_fill += 1;
+            if (tryPlace(x, z, hit, kind, out)) typeCounts.bank_fill += 1;
           }
         }
       }

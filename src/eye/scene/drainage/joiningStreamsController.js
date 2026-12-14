@@ -209,7 +209,7 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
         durMs: 1200,
         fov: 58,
         fitXZ: map2d ? { minX, maxX, minZ, maxZ } : null,
-        fitPad: map2d ? 1.35 : undefined,
+        preserveZoom: map2d,
       });
     } else if (typeof cam?.focusPose === "function") {
       cam.focusPose({ toP: position, toL: target, dur: 1.2, ease: "outCubic", fov: 58 });
@@ -383,7 +383,7 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
           durMs: mode === "overview" ? 1100 : 900,
           fov: pose.fov,
           fitXZ: map2d ? pose.fitXZ : null,
-          fitPad: map2d ? 1.5 : undefined,
+          preserveZoom: map2d,
         });
       } else {
         cam.focusPose({

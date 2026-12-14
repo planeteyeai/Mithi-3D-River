@@ -41,12 +41,33 @@ function yieldToMain(ms = 0) {
   });
 }
 
+/**
+ * Soft / small-PC boot path (lite DTM/OSM, no heavy decode under the film).
+ * Force on any machine for production checks:
+ *   ?soft=1   or  ?quality=low
+ * Force capable path:
+ *   ?soft=0   or  ?quality=high
+ */
+function softPcFlag() {
+  try {
+    const v = (new URLSearchParams(location.search).get("soft")
+      || new URLSearchParams(location.search).get("quality")
+      || new URLSearchParams(location.search).get("perf")
+      || "").toLowerCase();
+    if (v === "1" || v === "true" || v === "soft" || v === "low") return true;
+    if (v === "0" || v === "false" || v === "fast" || v === "high") return false;
+  } catch { /* ignore */ }
+  return null;
+}
+
 function isSoftPc() {
+  const forced = softPcFlag();
+  if (forced != null) return forced;
   return isLowMemoryDevice() || isMidLowLaptop();
 }
 
 // Soft PCs: drop HUD blur before the film even starts.
-if (isLowMemoryDevice()) applyPerfAttr("low");
+if (isSoftPc()) applyPerfAttr("low");
 
 registerServiceWorker();
 
@@ -600,22 +621,21 @@ async function boot() {
       });
 
     progress(0.15, warmBoot ? `Restoring ${session.riverName}…` : `Reading ${session.riverName}…`);
-    // Never build under a playing film on small/mid PCs — that causes "Page Unresponsive".
-    // Soft PC: wait for the whole film. Capable PC: start near the end.
-    if (softPc) {
-      await landing.whenFilmEnded();
-      console.info(`[perf] soft PC film ended — starting build (abs ${Math.round(performance.now())})`);
-    } else {
-      await landing.whenNearEnd();
-      console.info(`[perf] film gate passed (abs ${Math.round(performance.now())})`);
-    }
-    await yieldToMain();
+    // Start heavy build near film end on every PC. Soft path stays lite + yields so
+    // the video does not freeze, while production still finishes around film end.
+    const bootT0 = performance.now();
+    await landing.whenNearEnd();
+    const gateMs = Math.round(performance.now() - bootT0);
+    console.info(`[perf] film gate passed in ${gateMs}ms · soft=${softPc} · warm=${warmBoot}`);
+    await yieldToMain(softPc ? 16 : 0);
+    const datasetT0 = performance.now();
     const dataset = await buildDatasetFromKml(prepared, progress);
-    console.info(`[perf] dataset built (abs ${Math.round(performance.now())})`);
+    const datasetMs = Math.round(performance.now() - datasetT0);
+    console.info(`[perf] dataset built in ${datasetMs}ms`);
     // Soft / low-memory machines use the lite OSM + lighter terrain path.
     if (softPc || isLowMemoryDevice()) dataset.lite = true;
     window.__RIVER_DATASET__ = dataset;
-    await yieldToMain();
+    await yieldToMain(softPc ? 16 : 0);
 
     // Default BOD/COD pixels open immediately; live main-bod-cod runs in background
     // without fighting the one-by-one JalNetra toast queue.
@@ -675,11 +695,34 @@ async function boot() {
     // The river digital twin (terrain, river, bathymetry, silt, chainage …) is ready — land in it now.
     // OSM buildings / roads / bridges / trees keep streaming in behind it and appear when loaded, so
     // every river operation is usable immediately and nothing waits on the OSM layer.
-    console.info(`[perf] createWorld total ${Math.round(performance.now() - __w0)}ms (abs ${Math.round(performance.now())}, started abs ${Math.round(__w0)})`);
+    const worldMs = Math.round(performance.now() - __w0);
+    console.info(`[perf] createWorld total ${worldMs}ms`);
     progress(1, "Ready");
     landing.markLoaded();
     // Persist /data + DTM assets so the next same-system reload is cache-first.
     persistSceneForFastReload();
+    const readyMs = Math.round(performance.now() - bootT0);
+    const report = {
+      softPc,
+      warmBoot,
+      cores: navigator.hardwareConcurrency || null,
+      memoryGb: navigator.deviceMemory || null,
+      filmGateMs: gateMs,
+      datasetMs,
+      createWorldMs: worldMs,
+      readyAfterGateMs: readyMs,
+      force: softPcFlag(),
+    };
+    window.__MM_BOOT_PERF__ = report;
+    console.info(
+      `[perf] BOOT REPORT — soft=${report.softPc} warm=${report.warmBoot} ` +
+        `dataset=${report.datasetMs}ms world=${report.createWorldMs}ms ` +
+        `readyAfterGate=${report.readyAfterGateMs}ms`,
+      report,
+    );
+    if (report.createWorldMs > 20000) {
+      console.warn("[perf] createWorld > 20s — open with ?soft=1 and check Network / Cache.");
+    }
 
     mountUI(uiRoot, {
       dataset,

@@ -79,9 +79,16 @@ export function mountJoiningStreamsNav(root) {
   root.appendChild(probeLabel);
   const hoverTooltip = document.createElement("div");
   hoverTooltip.id = "hover-tooltip";
-  hoverTooltip.className = "joining-hover-tooltip";
+  hoverTooltip.className = "joining-hover-tooltip joining-hover-tooltip--logo";
   hoverTooltip.hidden = true;
   root.appendChild(hoverTooltip);
+  /** Tiny map pin only — full data lives beside the logo. */
+  const hoverPin = document.createElement("div");
+  hoverPin.id = "joining-hover-pin";
+  hoverPin.className = "joining-hover-pin";
+  hoverPin.hidden = true;
+  hoverPin.setAttribute("aria-hidden", "true");
+  root.appendChild(hoverPin);
   let probeWorld = null;
   const probeNdc = new THREE.Vector3();
   const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
@@ -691,9 +698,26 @@ export function mountJoiningStreamsNav(root) {
     updateLiveData({ streams: event.detail.streams, source: event.detail.meta?.source || "jalnetra-live" });
   });
 
+  function dockHoverBesideLogo() {
+    const brand = document.getElementById("hud-brand");
+    const br = brand?.getBoundingClientRect?.();
+    if (br && br.width > 0) {
+      const left = Math.min(innerWidth - 280, Math.max(12, br.right + 10));
+      const top = Math.max(12, br.top);
+      hoverTooltip.style.left = `${left}px`;
+      hoverTooltip.style.top = `${top}px`;
+      hoverTooltip.style.transform = "none";
+      return;
+    }
+    hoverTooltip.style.left = "max(14px, env(safe-area-inset-left))";
+    hoverTooltip.style.top = "max(110px, calc(env(safe-area-inset-top) + 96px))";
+    hoverTooltip.style.transform = "none";
+  }
+
   function showHover(data, clientX, clientY) {
     if (!data) {
       hoverTooltip.hidden = true;
+      hoverPin.hidden = true;
       // Restore probe pill once hover tip is gone.
       if (probeVisible) {
         probeLabel.hidden = false;
@@ -721,15 +745,17 @@ export function mountJoiningStreamsNav(root) {
     const qLine = qTxt !== "--"
       ? `<span class="js-hov-q">Discharge ${qTxt} m³/s${chBit}</span>`
       : "";
-    // No provenance / source line — keep tip readable over water.
+    // Data card docks beside the logo; map keeps only a pin.
     hoverTooltip.innerHTML = `<strong>${escapeHtml(name)}</strong><span>Lat ${Number.isFinite(lat) ? lat.toFixed(6) : "—"}°N · Lon ${Number.isFinite(lon) ? lon.toFixed(6) : "—"}°E</span>${qLine}<span>BOD ${bod} · COD ${cod} mg/L</span>`;
     hoverTooltip.hidden = false;
+    dockHoverBesideLogo();
+    const px = Math.min(innerWidth - 8, Math.max(8, Number(clientX) || 0));
+    const py = Math.min(innerHeight - 8, Math.max(8, Number(clientY) || 0));
+    hoverPin.hidden = false;
+    hoverPin.style.transform = `translate(${px}px, ${py}px) translate(-50%, -50%)`;
     // Hide probe pill while hover tip is up — same stream data, was stacking.
     probeLabel.hidden = true;
     probeLabel.style.display = "none";
-    const x = Math.min(innerWidth - 18, Math.max(18, Number(clientX) + 14));
-    const y = Math.min(innerHeight - 18, Math.max(18, Number(clientY) + 14));
-    hoverTooltip.style.transform = `translate(${x}px, ${y}px)`;
   }
 
   const dockClick = (selector, action) => dock?.querySelector(selector)?.addEventListener("click", (e) => {

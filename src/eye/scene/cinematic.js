@@ -691,22 +691,25 @@ export function createCameraSystem(canvas, dataset) {
     orientTransition = null;
 
     if (was2D) {
-      // Stay in true top-down north-up 2D; pan + zoom-to-fit when fitXZ is provided.
+      // Stay in true top-down north-up 2D; pan to fit center (optional zoom-to-fit).
       if (!toP || !toL) return;
       let lookX = toL.x;
       let lookZ = toL.z;
       let zoom2d = Number.isFinite(opts.zoom2d) ? opts.zoom2d : orthoCamera.zoom;
       const fit = opts.fitXZ;
+      const preserveZoom = opts.preserveZoom === true;
       if (fit && Number.isFinite(fit.minX) && Number.isFinite(fit.maxX)) {
         lookX = (fit.minX + fit.maxX) * 0.5;
         lookZ = (fit.minZ + fit.maxZ) * 0.5;
-        const spanX = Math.max(48, fit.maxX - fit.minX);
-        const spanZ = Math.max(48, fit.maxZ - fit.minZ);
-        const { aspect } = viewportSize();
-        const pad = Number.isFinite(opts.fitPad) ? opts.fitPad : 1.45;
-        // Visible height at zoom=1 is MAP2D_VIEW_HEIGHT_M; zoom = viewH / neededH.
-        const needH = Math.max(spanZ, spanX / Math.max(0.5, aspect)) * pad;
-        zoom2d = MAP2D_VIEW_HEIGHT_M / Math.max(80, needH);
+        if (!preserveZoom) {
+          const spanX = Math.max(48, fit.maxX - fit.minX);
+          const spanZ = Math.max(48, fit.maxZ - fit.minZ);
+          const { aspect } = viewportSize();
+          const pad = Number.isFinite(opts.fitPad) ? opts.fitPad : 1.45;
+          // Visible height at zoom=1 is MAP2D_VIEW_HEIGHT_M; zoom = viewH / neededH.
+          const needH = Math.max(spanZ, spanX / Math.max(0.5, aspect)) * pad;
+          zoom2d = MAP2D_VIEW_HEIGHT_M / Math.max(80, needH);
+        }
       }
       const height = Math.max(activeCamera.position.y, mapLookY + 400);
       tmpP.set(lookX, height, lookZ);

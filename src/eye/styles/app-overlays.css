@@ -292,11 +292,11 @@
   display: none !important;
 }
 .chainage-current-pin {
-  width: 2px;
-  height: 30px;
+  width: 3px;
+  height: 40px;
   background: linear-gradient(180deg, #fff 0%, #ffe16b 68%, rgba(255, 225, 107, 0.45) 100%);
-  box-shadow: 0 0 5px rgba(0, 0, 0, 0.95), 0 0 8px rgba(255, 214, 77, 0.6);
-  margin-bottom: 2px;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.95), 0 0 10px rgba(255, 214, 77, 0.7);
+  margin-bottom: 3px;
   order: 2;
 }
 .chainage-current-label {
@@ -328,7 +328,7 @@
     letter-spacing: 0.12em;
   }
   .chainage-current-pin {
-    height: 22px;
+    height: 32px;
   }
   .chainage-station-ch {
     font-size: 16px;
@@ -363,14 +363,20 @@
 .chainage-current-target {
   position: relative;
   top: 0;
-  width: 15px;
-  height: 15px;
+  width: 26px;
+  height: 26px;
   border: 3px solid #fff;
   border-radius: 50%;
   background: #ffb51b;
-  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.88), 0 0 12px rgba(255, 190, 40, 0.95);
+  box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.9), 0 0 16px rgba(255, 190, 40, 1);
   order: 1;
   flex: 0 0 auto;
+}
+@media (max-width: 640px) {
+  .chainage-current-target {
+    width: 22px;
+    height: 22px;
+  }
 }
 
 /* ─── DIGITAL TWIN PANEL (left-ui-stack sibling, same pattern as geology) ─── */
