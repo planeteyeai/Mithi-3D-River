@@ -29,9 +29,24 @@ import { loadOsmWater } from "./eye/geo/osmWater.js";
 import { loadLulcClassGrid } from "./eye/geo/lulcRaster.js";
 import { ensureMainBodCodLive } from "./eye/services/mainBodCodService.js";
 import { ensureBodCodPixels } from "./eye/services/bodCodPixelService.js";
-import { isLowMemoryDevice } from "./eye/perf/quality.js";
+import { applyPerfAttr, isLowMemoryDevice, isMidLowLaptop } from "./eye/perf/quality.js";
 import { registerServiceWorker } from "./eye/cache/registerServiceWorker.js";
 import { persistSceneForFastReload, isSceneWarm } from "./eye/cache/sceneAssetCache.js";
+
+/** Yield to the browser so the film / UI stay responsive during boot. */
+function yieldToMain(ms = 0) {
+  return new Promise((resolve) => {
+    if (ms > 0) setTimeout(resolve, ms);
+    else requestAnimationFrame(() => setTimeout(resolve, 0));
+  });
+}
+
+function isSoftPc() {
+  return isLowMemoryDevice() || isMidLowLaptop();
+}
+
+// Soft PCs: drop HUD blur before the film even starts.
+if (isLowMemoryDevice()) applyPerfAttr("low");
 
 registerServiceWorker();
 
@@ -426,40 +441,32 @@ async function boot() {
   const loadingFilm = loading?.querySelector?.(".loading-film");
   // Landing film: ticker, Replay / Skip, title card, and the "opening the digital twin" hold card.
   const landing = initLandingFilm(loading);
-  // Same-system reload: always play the intro video, but build the twin from cache
-  // in parallel so loading finishes inside the film timeline (enter when film ends).
   const warmBoot = isSceneWarm();
-  if (warmBoot) {
-    console.info("[perf] warm boot — film plays; scene builds in parallel from cache");
-  }
-  // Warm the HTTP cache for the urban / vegetation data now, behind the film, so the
-  // buildings, roads, bridges and trees stage only parses instead of downloading.
-  // River depth / water-mask / land-cover rasters (memoised) — decoded now so the
-  // "River awakening" stage of the scene build doesn't wait on them.
-  for (const load of [loadLiveWaterMask, loadOsmWater, loadLulcClassGrid, loadMithiDepthRaster]) {
-    try { Promise.resolve(load()).catch(() => {}); } catch { /* ignore */ }
-  }
+  const softPc = isSoftPc();
+  if (warmBoot) console.info("[perf] warm boot — cache-first after film gate");
+  if (softPc) console.info("[perf] soft PC — keep film free of heavy CPU work");
+
+  // Prefetch: network only on soft PCs (no decode). Capable machines may warm decodeers.
   for (const u of [
     "/data/mithi/osm_mithi_corridor.json",
     "/data/mithi/osm_mithi_trees.json",
     "/data/mithi/osm_mithi_aeroway.json",
     "/data/mithi/water_depth.json",
     "/data/mithi/mithi_osm_bridges.json",
-  ]) {
-    fetch(u, { cache: "force-cache" }).catch(() => {});
-  }
-  // Decode FABDEM behind the film so terrain is ready when the dataset finishes.
-  {
-    const lowMemory = isLowMemoryDevice();
-    const cores = Number(navigator.hardwareConcurrency || 0);
-    const dtmDim = lowMemory ? 224 : cores >= 12 ? 384 : 320;
-    warmFabdemDtmGrid("/data/mithi/fabdem_dtm.tif", dtmDim).catch(() => {});
-  }
-  for (const u of [
     "/data/hydrology/vegetation/vegetation_health_meta.json",
     "/data/hydrology/vegetation/vegetation_health_overlay.png",
   ]) {
-    fetch(u, { cache: "force-cache" }).then((r) => r.arrayBuffer()).catch(() => {});
+    fetch(u, { cache: "force-cache" }).catch(() => {});
+  }
+  if (!softPc) {
+    for (const load of [loadLiveWaterMask, loadOsmWater, loadLulcClassGrid, loadMithiDepthRaster]) {
+      try { Promise.resolve(load()).catch(() => {}); } catch { /* ignore */ }
+    }
+    const cores = Number(navigator.hardwareConcurrency || 0);
+    const dtmDim = cores >= 12 ? 384 : 320;
+    warmFabdemDtmGrid("/data/mithi/fabdem_dtm.tif", dtmDim).catch(() => {});
+  } else {
+    fetch("/data/mithi/fabdem_dtm.tif", { cache: "force-cache" }).catch(() => {});
   }
   if (loadingFilm && typeof MutationObserver !== "undefined") {
     new MutationObserver(() => {
@@ -593,21 +600,22 @@ async function boot() {
       });
 
     progress(0.15, warmBoot ? `Restoring ${session.riverName}…` : `Reading ${session.riverName}…`);
-    // Cold boot: keep the film smooth — start heavy build near the end.
-    // Warm reload: build immediately under the playing video (cache-first) so
-    // the twin is ready by the time the film timestamp ends.
-    if (!warmBoot) {
+    // Never build under a playing film on small/mid PCs — that causes "Page Unresponsive".
+    // Soft PC: wait for the whole film. Capable PC: start near the end.
+    if (softPc) {
+      await landing.whenFilmEnded();
+      console.info(`[perf] soft PC film ended — starting build (abs ${Math.round(performance.now())})`);
+    } else {
       await landing.whenNearEnd();
       console.info(`[perf] film gate passed (abs ${Math.round(performance.now())})`);
-    } else {
-      console.info(`[perf] warm parallel build start (abs ${Math.round(performance.now())})`);
     }
+    await yieldToMain();
     const dataset = await buildDatasetFromKml(prepared, progress);
     console.info(`[perf] dataset built (abs ${Math.round(performance.now())})`);
-    // Phones and memory-constrained laptops use the lighter terrain mesh and
-    // urban/tree caps from the start instead of freezing during full-detail setup.
-    if (isLowMemoryDevice()) dataset.lite = true;
+    // Soft / low-memory machines use the lite OSM + lighter terrain path.
+    if (softPc || isLowMemoryDevice()) dataset.lite = true;
     window.__RIVER_DATASET__ = dataset;
+    await yieldToMain();
 
     // Default BOD/COD pixels open immediately; live main-bod-cod runs in background
     // without fighting the one-by-one JalNetra toast queue.
@@ -639,12 +647,13 @@ async function boot() {
 
     progress(0.45, "Loading full 3D elevation topography…");
     const dtmPromise = maybeDtm(dataset, session);
-    if (typeof dataset.loadOsmLater === "function") {
+    if (typeof dataset.loadOsmLater === "function" && !softPc) {
       dataset.loadOsmLater().catch(() => {});
     }
     const __b0 = performance.now();
     await dtmPromise;
     console.info(`[perf] DTM ready (waited ${Math.round(performance.now() - __b0)}ms)`);
+    await yieldToMain(softPc ? 32 : 0);
 
     progress(0.6, "Preparing the 3D scene…");
     progress(0.85, "Constructing 3D river digital twin…");
@@ -652,6 +661,7 @@ async function boot() {
 
     const tooltip = createTooltip(uiRoot);
     mountCinematicOverlays(uiRoot, dataset);
+    await yieldToMain();
     let sceneReady = false;
     const app = await createWorld(canvas, dataset, tooltip, {
       onCoreReady() {
@@ -723,57 +733,40 @@ async function boot() {
     requestAnimationFrame(loop);
     saveSession(session);
 
-    // Film over + everything loaded -> land in the project (warm: film still plays;
-    // load usually finishes mid-film, then we wait only for the remaining video).
+    // Video plays through; if load finished early we already waited — enter when film ends.
     await landing.whenReadyToEnter();
     loading.classList.add("hidden");
     loadingScene.setVisible(false);
     setTimeout(() => landing.dispose(), 400);
 
-    // Warm reload: go straight to overview (no long 2D→fly-in after the film).
-    if (warmBoot) {
-      try {
-        window.__MM_SCENE__?.setCamera?.("overview");
-        document.getElementById("nav-overview")?.click?.();
-      } catch (err) {
-        console.warn("[landing] warm overview skipped", err?.message || err);
-      }
-      console.info("[perf] warm boot entered after film (no fly-in tour)");
-      return;
-    }
-
+    // Land in 3D overview, then fly to middle chainage (shorter on soft PCs).
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     try {
-      document.getElementById("nav-2d")?.click();
-      // Let the 2D transition finish (camera stops moving) — otherwise it overrides the fly-in below.
-      const camKey = () => {
-        const c = window.__MM_SCENE__?.getCamera?.();
-        return c ? `${c.position.x}|${c.position.y}|${c.position.z}|${c.zoom}` : "";
-      };
-      let still = 0;
-      let last = camKey();
-      for (let i = 0; i < 8 && still < 2; i++) {
-        await pause(100);
-        const now = camKey();
-        still = now === last ? still + 1 : 0;
-        last = now;
-      }
+      window.__MM_SCENE__?.setCamera?.("overview");
+      document.getElementById("nav-overview")?.click?.();
+      await pause(softPc ? 280 : 700);
     } catch (err) {
-      console.warn("[landing] 2D positioning skipped", err?.message || err);
+      console.warn("[landing] overview pose skipped", err?.message || err);
     }
     try {
       const chain = dataset.chainage || [];
       const mid = chain.length ? (chain[0].meters + chain[chain.length - 1].meters) / 2 : 0;
-      // The 2D transition can still be finishing and would override the fly-in (it re-selects 0+000),
-      // so retry until the camera really is in the perspective chainage view at the middle chainage.
-      for (let attempt = 0; attempt < 20; attempt++) {
-        window.__MM_SCENE__?.goToChainageView?.(mid, { dur: attempt === 0 ? 1.8 : 0.8 });
-        await pause(attempt === 0 ? 1900 : 900);
-        const c = window.__MM_SCENE__?.getCamera?.();
-        const sel = Number(eyeState.selectedChainageMeters);
-        if (c && !c.isOrthographicCamera && Number.isFinite(sel) && Math.abs(sel - mid) < 150) break;
+      const FLY_S = softPc ? 1.6 : 2.8;
+      window.__MM_SCENE__?.goToChainageView?.(mid, {
+        dur: FLY_S,
+        ease: "inOutCubic",
+        pose: window.__MM_NAV__?.view3DPose,
+      });
+      await pause(Math.round(FLY_S * 1000) + 120);
+      const sel = Number(eyeState.selectedChainageMeters);
+      if (!(Number.isFinite(sel) && Math.abs(sel - mid) < 200)) {
+        window.__MM_SCENE__?.goToChainageView?.(mid, {
+          dur: softPc ? 0.7 : 1.2,
+          pose: window.__MM_NAV__?.view3DPose,
+        });
+        await pause(softPc ? 800 : 1400);
       }
-      console.info("[landing] fly-in done", Math.round(mid), eyeState.selectedChainageMeters);
+      console.info("[landing] overview → mid chainage fly-in done", Math.round(mid), eyeState.selectedChainageMeters);
     } catch (err) {
       console.warn("[landing] chainage fly-in skipped", err?.message || err);
     }

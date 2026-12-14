@@ -1,22 +1,13 @@
 /**
- * RIVER.EYE landing film for the loading window (ported from the Mula-Mutha landing page).
- *
- * Phases:
- *   1. The 26 s film plays with the 22-module ticker, Replay and Skip buttons.
- *   2. When it ends (or Skip), the RIVER.EYE title card is held.
- *        - loading still running  -> the "Opening the digital twin" card shows (ring, stage, rivers).
- *        - loading already done   -> a short dwell on the title card, then enter the project.
- *   `whenReadyToEnter()` resolves in both cases once the film is over AND loading is done.
+ * Landing film:
+ *  1. Video always plays through (unless Skip).
+ *  2. If the twin finishes loading early, stay quiet and keep watching.
+ *  3. When the video ends and loading is done → enter automatically.
+ *  4. If the video ends first → show the hold card until loading finishes, then enter.
  */
 import "./landing-film.css";
 
-const TITLE_DWELL_MS = 0;
-/**
- * Film time at which the heavy 3D scene build starts.
- * ~23s leaves enough of the 26s film for dataset + DTM + core scene to finish
- * so most devices enter right as the film ends (Skip still starts immediately).
- * Weak devices start a touch later so the film stays smooth while work yields.
- */
+/** Start heavy scene build near the end so the film stays smooth. */
 function nearEndSeconds() {
   try {
     const cores = Number(navigator.hardwareConcurrency || 0);
@@ -52,7 +43,18 @@ function esc(s) {
 }
 
 function dotsHtml(idx) {
-  return MODULES.map((m, i) => `<i class="${i === idx ? "is-on" : i < idx ? "is-past" : ""}"></i>`).join("");
+  return MODULES.map((_, i) => `<i class="${i === idx ? "is-on" : i < idx ? "is-past" : ""}"></i>`).join("");
+}
+
+function moduleMetaHtml(idx) {
+  const n = Math.max(0, idx) + 1;
+  const total = MODULES.length;
+  const pct = Math.round((n / total) * 100);
+  return `<span class="module-ticker__meta">
+    <b>${String(n).padStart(2, "0")}</b><span class="module-ticker__of">/ ${String(total).padStart(2, "0")}</span>
+    <span class="module-ticker__track" aria-hidden="true"><i style="width:${pct}%"></i></span>
+    <span class="module-ticker__dots">${dotsHtml(idx)}</span>
+  </span>`;
 }
 
 function story(msg) {
@@ -82,6 +84,7 @@ export function initLandingFilm(loadingEl) {
       markLoaded() {},
       whenReadyToEnter: () => Promise.resolve(),
       whenNearEnd: () => Promise.resolve(),
+      whenFilmEnded: () => Promise.resolve(),
       skipNow() {},
       dispose() {},
     };
@@ -95,7 +98,7 @@ export function initLandingFilm(loadingEl) {
     <canvas class="flood-spill-overlay" aria-hidden="true"></canvas>
     <div class="module-ticker" aria-live="polite">
       <i class="module-ticker__scan" aria-hidden="true"></i>
-      <span class="module-ticker__kicker">RIVER.EYE · Intelligence modules</span>
+      <span class="module-ticker__kicker">River.Eye · Intelligence modules</span>
       <div class="module-ticker__body"></div>
     </div>
     <div class="film-live-title" hidden>
@@ -154,15 +157,18 @@ export function initLandingFilm(loadingEl) {
   let pct = 4;
   let lastMsg = "";
   let enterResolve = null;
-  let dwellTimer = 0;
-  let curName = "";
-  let tickerBuilt = false;
   let raf = 0;
   let disposed = false;
 
   const entered = new Promise((r) => (enterResolve = r));
   let nearEndResolve = null;
   const nearEnd = new Promise((r) => (nearEndResolve = r));
+  let filmEndedResolve = null;
+  const filmEnded = new Promise((r) => (filmEndedResolve = r));
+  const signalFilmEnded = () => {
+    nearEndResolve?.();
+    filmEndedResolve?.();
+  };
 
   // ── Ticker (film phase): CSS timeline built from the cue list ───────────────
   function buildFilmTicker() {
@@ -172,7 +178,7 @@ export function initLandingFilm(loadingEl) {
     tickerBody.innerHTML = `<div class="module-ticker__film"><i class="module-ticker__bar"></i>${CUES.map(([start, name], i) => {
       const end = i + 1 < CUES.length ? CUES[i + 1][0] : filmEnd;
       const idx = MODULES.indexOf(name);
-      return `<div class="mt-film-slide" data-start="${start}"><span class="module-ticker__cname">${esc(name)}</span><span class="module-ticker__meta"><b>${String(idx + 1).padStart(2, "0")}</b><span>/ ${MODULES.length}</span><span class="module-ticker__dots">${dotsHtml(idx)}</span></span></div>`;
+      return `<div class="mt-film-slide" data-start="${start}"><span class="module-ticker__cname">${esc(name)}</span>${moduleMetaHtml(idx)}</div>`;
     }).join("")}</div>`;
   }
 
@@ -183,7 +189,7 @@ export function initLandingFilm(loadingEl) {
     ticker.style.setProperty("--slot", `${SLOT_MS}ms`);
     tickerBody.innerHTML = `<div class="module-ticker__cycle"><i class="module-ticker__bar"></i>${LOADING_SEQUENCE.map((name, k) => {
       const idx = MODULES.indexOf(name);
-      return `<div class="module-ticker__slide" style="--k:${k}"><span class="module-ticker__cname">${esc(name)}</span><span class="module-ticker__meta"><b>${String(idx + 1).padStart(2, "0")}</b><span>/ ${MODULES.length}</span><span class="module-ticker__dots">${dotsHtml(idx)}</span></span></div>`;
+      return `<div class="module-ticker__slide" style="--k:${k}"><span class="module-ticker__cname">${esc(name)}</span>${moduleMetaHtml(idx)}</div>`;
     }).join("")}</div>`;
   }
 
@@ -207,7 +213,7 @@ export function initLandingFilm(loadingEl) {
     raf = requestAnimationFrame(tick);
   }
 
-  // ── Hold card ─────────────────────────────────────────────────────────────
+  // ── Hold card (only if the film ends before the twin is ready) ─────────────
   function paintHold() {
     const s = story(lastMsg);
     const p = Math.max(4, Math.min(100, Math.round(pct)));
@@ -219,11 +225,11 @@ export function initLandingFilm(loadingEl) {
     hold.className = `film-hold-overlay is-${s.kind}`;
   }
 
-  function maybeEnter() {
-    if (!ended || !loaded || dwellTimer) return;
+  function enterNow() {
+    if (!ended || !loaded) return;
     hold.hidden = true;
-    // Loaded before the film ended: let the RIVER.EYE title card breathe, then go.
-    dwellTimer = setTimeout(() => enterResolve?.(), TITLE_DWELL_MS);
+    liveTitle.hidden = true;
+    enterResolve?.();
   }
 
   function stopVideoHard() {
@@ -237,12 +243,29 @@ export function initLandingFilm(loadingEl) {
     }
   }
 
-  function finishFilm() {
+  /** Natural end of the video — land if ready, otherwise wait on the hold card. */
+  function onFilmEnded() {
     if (ended) return;
     ended = true;
-    nearEndResolve?.();
+    signalFilmEnded();
+    if (loaded) {
+      enterNow();
+      return;
+    }
     loadingEl.classList.add("film-skipped");
-    // Replay + Skip stay visible for the whole intro (never hide).
+    liveTitle.hidden = false;
+    stopVideoHard();
+    startCycle();
+    hold.hidden = false;
+    paintHold();
+  }
+
+  /** Skip / error / autoplay-blocked — end the film early. */
+  function finishFilmEarly() {
+    if (ended) return;
+    ended = true;
+    signalFilmEnded();
+    loadingEl.classList.add("film-skipped");
     skipBtn.hidden = false;
     skipBtn.removeAttribute("hidden");
     liveTitle.hidden = false;
@@ -251,15 +274,13 @@ export function initLandingFilm(loadingEl) {
     if (!loaded) {
       hold.hidden = false;
       paintHold();
+      return;
     }
-    maybeEnter();
+    enterNow();
   }
 
   function restart() {
-    clearTimeout(dwellTimer);
-    dwellTimer = 0;
     ended = false;
-    curName = "";
     loadingEl.classList.remove("film-skipped");
     buildFilmTicker();
     hold.hidden = true;
@@ -275,20 +296,19 @@ export function initLandingFilm(loadingEl) {
     e?.preventDefault?.();
     e?.stopPropagation?.();
     if (!ended) {
-      finishFilm();
+      finishFilmEarly();
       return;
     }
-    // Film already over — Skip enters as soon as the twin is ready.
     if (loaded) {
-      enterResolve?.();
+      enterNow();
       return;
     }
     hold.hidden = false;
     paintHold();
   }
 
-  video.addEventListener("ended", finishFilm);
-  video.addEventListener("error", finishFilm);
+  video.addEventListener("ended", onFilmEnded);
+  video.addEventListener("error", finishFilmEarly);
   // pointerdown + click: some browsers drop click after the film layer steals focus.
   const bindSkip = (el) => {
     if (!el) return;
@@ -303,7 +323,7 @@ export function initLandingFilm(loadingEl) {
   });
   // Autoplay blocked / film never started: never trap the user behind it.
   const startGuard = setTimeout(() => {
-    if (video.paused && video.currentTime === 0) finishFilm();
+    if (video.paused && video.currentTime === 0) finishFilmEarly();
   }, 5000);
   video.addEventListener("playing", () => clearTimeout(startGuard), { once: true });
 
@@ -384,8 +404,7 @@ export function initLandingFilm(loadingEl) {
   video.addEventListener("timeupdate", scheduleSpill);
   video.addEventListener("seeked", scheduleSpill);
 
-  // Slides are time-independent (the active one follows video.currentTime), so build them up front.
-  tickerBuilt = true;
+  // Slides follow video.currentTime — build once up front.
   buildFilmTicker();
   video.playbackRate = 1;
   raf = requestAnimationFrame(tick);
@@ -398,33 +417,31 @@ export function initLandingFilm(loadingEl) {
       if (msg) lastMsg = msg;
       if (ended && !loaded) paintHold();
     },
+    /** Twin ready. If the film is still playing, just wait for it to finish. */
     markLoaded() {
       loaded = true;
       pct = 100;
-      if (ended) {
-        paintHold();
-        maybeEnter();
-      }
+      if (ended) enterNow();
     },
     whenReadyToEnter() {
       return entered;
     },
-    /** Resolves near the end of the film (or on Skip / error) — cold boot starts heavy build then. */
+    /** Resolves near the end of the film (or on Skip / error) — capable PCs start heavy build then. */
     whenNearEnd() {
       return nearEnd;
     },
-    /**
-     * Force-finish the film (Skip / emergency). Warm reload should NOT call this —
-     * keep the video playing while the twin builds from cache in parallel.
-     */
+    /** Resolves only when the film finishes / is skipped — use on small PCs so the video never freezes. */
+    whenFilmEnded() {
+      return filmEnded;
+    },
+    /** Skip / emergency only. Warm reload should not call this. */
     skipNow() {
-      finishFilm();
+      finishFilmEarly();
     },
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
       cancelAnimationFrame(spillFrame);
-      clearTimeout(dwellTimer);
       ui.remove();
     },
   };

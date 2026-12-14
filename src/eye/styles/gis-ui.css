@@ -52,6 +52,21 @@ canvas { touch-action: none; }
   --gis-toolbar-border: rgba(255, 255, 255, 0.36);
 }
 
+/* Soft PCs: drop expensive backdrop blur — solid dark glass stays readable. */
+html.perf-low #ui-root.gis-ui .glass-surface,
+html.perf-low #ui-root.gis-ui .glass-panel-card,
+html.perf-low #ui-root.gis-ui .weather-widget .weather-wq,
+html.perf-low #ui-root.gis-ui .weather-widget .weather-copy-btn,
+html.perf-low #ui-root.gis-ui .weather-widget .weather-time-block,
+html.perf-low #ui-root.gis-ui .gis-tools-stack .map-ctrl-btn,
+html.perf-low #ui-root.gis-ui .joining-streams-dock,
+html.perf-low .module-ticker,
+html.perf-low .film-quick-controls button,
+html.perf-low .film-build-status {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 #ui-root.gis-ui {
   z-index: 10;
   font-family: var(--font-ui);

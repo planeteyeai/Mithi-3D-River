@@ -244,8 +244,14 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     }
   }
 
+  // Keep the loader / film responsive between heavy sync stages.
+  const yieldToUi = () => new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve, 0));
+  });
+
   const terrain = await createTerrain(dataset);
   __mark("terrain built");
+  await yieldToUi();
   // 3D digital twin: natural DTM materials only — no Google Earth / orthophoto drape.
   // Layers → "Satellite Terrain Texture" remains an optional opt-in.
   setTerrainSatellite(false);
@@ -299,6 +305,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   }
   dataset.liveWaterMask = liveWaterMask;
   __mark("water mask + rasters ready");
+  await yieldToUi();
 
   if (dataset.isMandovi && liveWaterMask?.available && liveWaterMask.isWaterAtLocal) {
     // Fit wet banks from permanent-water mask, then clamp to channel scale
@@ -373,6 +380,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   });
   console.info("[terrain] carved under river water", { vertices: carved, liveWater: !!liveWaterMask?.available });
   __mark("first carve done");
+  await yieldToUi();
   logCorridorLandCover(dataset, landCover);
   river.dtmHeightAt = (x, z) => terrainHeightAt(x, z, dataset.corridor.stations);
   // Mild bed exaggerate so curved DTM carve reads under the original water sheet.
@@ -406,6 +414,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
 
   // Always-on: fuse mithi_river_depth.kml into normal water aDepth (accurate scale).
   __mark("live water surface + re-carve done");
+  await yieldToUi();
   let mithiDepthSampler = null;
   if (dataset.isMandovi) {
     try {
@@ -1068,6 +1077,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   });
 
   // Progressive load: core scene visible first (river + terrain + water)
+  await yieldToUi();
   onCoreReady?.();
   document.dispatchEvent(new CustomEvent("mm-core-ready"));
   __mark("core ready");
@@ -1214,10 +1224,6 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
 
   // 50 m bank strip (buildings, roads, trees) always loads after first paint.
   prefetchTreeAssets();
-  // Give the renderer / UI a few clean frames between heavy build steps so the twin stays responsive.
-  const yieldToUi = () => new Promise((resolve) => {
-    requestAnimationFrame(() => setTimeout(resolve, 0));
-  });
   const loadUrbanLayers = async () => {
     try {
         const lowTier = quality.get().tier === "low";
@@ -1675,10 +1681,12 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     if (isHighOverview && !journey.active) {
       chainFocusM = toM;
       state.selectedChainageMeters = toM;
+      const descendDur = Number.isFinite(opts.dur) ? opts.dur : 1.6;
       cam.focusOnXZ(p.x, p.z, {
         ...chainageCameraOptions(p, false),
-        dur: 1.6,
-        ease: "inOutCubic",
+        ...(opts.pose || {}),
+        dur: descendDur,
+        ease: opts.ease || "inOutCubic",
       });
       return null;
     }
@@ -2643,7 +2651,11 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       state.showChainageLabels = false;
 
       if (!wasMap2d) {
-        startChainFlight(p.meters);
+        startChainFlight(p.meters, {
+          dur: opts.instant ? 0 : opts.dur,
+          pose: opts.pose,
+          ease: opts.ease,
+        });
         document.dispatchEvent(
           new CustomEvent("chainage-select", {
             detail: { meters: p.meters, notes: false, focus: false },
@@ -2660,6 +2672,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         ...chainageCameraOptions(p, false),
         ...(opts.pose || {}),
         dur: opts.instant ? 0 : Number.isFinite(opts.dur) ? opts.dur : wasMap2d ? 2.0 : 1.4,
+        ease: opts.ease || "inOutCubic",
       });
 
       document.dispatchEvent(

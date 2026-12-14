@@ -95,6 +95,7 @@ export function createQualityProfile() {
   const integrated = isLikelyIntegratedGpu();
   // Default medium so visuals stay accurate; weak devices start low; FPS auto-adapts down.
   // Hosted sessions stay medium unless the machine is actually weak (auto-downgrade handles FPS).
+  // Weak devices start low; mid laptops stay medium and auto-downgrade if FPS tanks.
   let tier =
     forced ||
     (isLowMemoryDevice() ? "low" : "medium");
