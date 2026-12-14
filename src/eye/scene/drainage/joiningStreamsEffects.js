@@ -12,7 +12,7 @@ import { isRiverConnectedDrainage } from "./flowDirectionResolver.js";
 
 /**
  * Joining Streams presentation layer on top of existing nullah geometry:
- * - dark navy pipe edge highlight
+ * - dark blue pipe edge highlight
  * - animated flow arrows along each curve (source → river)
  * - soft confluence mist at river outlets
  * - named glass labels (existing names only)
@@ -44,10 +44,10 @@ function arrowCountForLength(lengthM, maxCount) {
 
 function arrowScaleFactorForLength(lengthM) {
   const L = Number(lengthM) || 0;
-  // Short streams: shrink chevrons so 2–3 fit along the pipe.
-  return THREE.MathUtils.clamp(L / 420, 0.42, 1);
+  // Keep chevrons readable on short drains (never tiny pin-dots).
+  return THREE.MathUtils.clamp(L / 420, 0.62, 1);
 }
-/** Discharge color: green (low) → yellow → red (high). */
+/** Discharge color: green (low) → yellow → red (high) — same as Q legend. */
 const Q_COLOR_LOW = new THREE.Color("#22c55e");
 const Q_COLOR_MID = new THREE.Color("#eab308");
 const Q_COLOR_HIGH = new THREE.Color("#ef4444");
@@ -63,7 +63,8 @@ function isMap2D() {
  * Sized for readable top-down (2D) chevrons, not pin-dots.
  */
 function makeChevronGeometry() {
-  const geo = new THREE.ConeGeometry(1.15, 2.9, 12);
+  // Slightly taller tip so flow direction always reads on dark-blue pipes.
+  const geo = new THREE.ConeGeometry(1.25, 3.2, 14);
   geo.rotateX(Math.PI / 2);
   geo.computeBoundingBox();
   return geo;
@@ -122,7 +123,6 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
     ARROWS_PER_STREAM_MAX +
     DOWNSTREAM_ARROWS_MAX +
     COMPANION_ARROWS_2D_MAX * Math.min(12, Math.max(0, records.length));
-  const DOWNSTREAM_TINT = new THREE.Color("#38bdf8");
   const uiRoot = opts.uiRoot || document.getElementById("ui-root");
   const getCamera = opts.getCamera;
   const _toOutlet = new THREE.Vector3();
@@ -134,7 +134,7 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
   const arrowMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.98,
+    opacity: 1,
     depthTest: false,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -143,7 +143,7 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
   const arrowMesh = new THREE.InstancedMesh(arrowGeo, arrowMat, arrowCapacity);
   arrowMesh.name = "joiningStreamArrows";
   arrowMesh.frustumCulled = false;
-  arrowMesh.renderOrder = 24;
+  arrowMesh.renderOrder = 36;
   arrowMesh.count = 0;
   arrowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   group.add(arrowMesh);
@@ -291,7 +291,9 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
     dummy.position.y += liftY;
     dummy.up.copy(_up);
     dummy.quaternion.setFromUnitVectors(_fwd, _t);
-    dummy.scale.set(scale, scale * 0.78, scale * 1.35);
+    // Uniform-ish chevron so tip never collapses in 2D ortho.
+    const s = Math.max(2.4, scale);
+    dummy.scale.set(s, s * 0.85, s * 1.45);
     dummy.updateMatrix();
     arrowMesh.setMatrixAt(writtenSlots, dummy.matrix);
     arrowMesh.setColorAt(writtenSlots, color);
@@ -323,11 +325,11 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
       const isHov = recordsMatch(hovered, slot.rec);
       const pipeR = Math.max(1.6, slot.rec.channelRadius || 3.2);
       const lenScale = arrowScaleFactorForLength(L);
-      // Flat lift so arrows sit on the pipe in top-down; taller in 3D.
-      const lift = map2d ? Math.max(1.6, pipeR * 0.28) : pipeR * 0.55;
+      // Sit clearly on top of the dark-blue pipe in both 2D and 3D.
+      const lift = map2d ? Math.max(2.2, pipeR * 0.38) : Math.max(2.4, pipeR * 0.62);
       const baseScale = (map2d
-        ? THREE.MathUtils.clamp(pipeR * 1.25, 3.8, 8.5)
-        : THREE.MathUtils.clamp(pipeR * 0.72, 2.2, 4.6)) * lenScale;
+        ? THREE.MathUtils.clamp(pipeR * 1.35, 4.4, 9.2)
+        : THREE.MathUtils.clamp(pipeR * 0.85, 3.0, 5.6)) * lenScale;
       const outlet =
         slot.rec.outletPoint ||
         slot.rec.connection?.riverPoint ||
@@ -348,8 +350,9 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
         const ch = u * L;
         const q = pack ? sampleQAtCh(pack.sorted, ch) : null;
         const tQ = Number.isFinite(q) && pack?.qMax ? q / pack.qMax : u;
+        // Match discharge Q color exactly (green → yellow → red).
         dischargeColor(tQ, _arrowColor);
-        const s = baseScale * (isSel ? 1.12 : isHov ? 1.05 : 1);
+        const s = baseScale * (isSel ? 1.18 : isHov ? 1.08 : 1);
         if (!writeArrow(_p, _t, s, _arrowColor, lift)) break;
       }
 
@@ -379,7 +382,6 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
           );
           const fade = 1 - k / (nDown + 0.5);
           dischargeColor(0.55 + fade * 0.35, _arrowColor);
-          _arrowColor.lerp(DOWNSTREAM_TINT, 0.25 * (1 - fade));
           if (!writeArrow(_p, _downDir, downScale * (0.85 + fade * 0.2), _arrowColor, 0)) break;
         }
       }
@@ -394,8 +396,8 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
         const nComp = arrowCountForLength(other.length, COMPANION_ARROWS_2D_MAX);
         if (nComp < 1) continue;
         const pipeR = Math.max(1.4, other.rec.channelRadius || 2.8);
-        const lift = Math.max(1.4, pipeR * 0.25);
-        const s = THREE.MathUtils.clamp(pipeR * 0.75, 2.4, 4.8) * arrowScaleFactorForLength(other.length);
+        const lift = Math.max(1.9, pipeR * 0.32);
+        const s = THREE.MathUtils.clamp(pipeR * 0.9, 3.0, 5.4) * arrowScaleFactorForLength(other.length);
         const outlet =
           other.rec.outletPoint ||
           other.rec.connection?.riverPoint ||
@@ -408,8 +410,9 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
             _toOutlet.set(outlet.x - _p.x, 0, outlet.z - _p.z);
             if (_toOutlet.lengthSq() > 1e-6 && _t.dot(_toOutlet) < 0) _t.negate();
           }
-          _arrowColor.set("#64748b").lerp(Q_COLOR_MID, 0.35);
-          if (!writeArrow(_p, _t, s * 0.8, _arrowColor, lift)) break;
+          // Companion drains: low-mid discharge band (same palette).
+          dischargeColor(0.25 + (k / Math.max(1, nComp - 1)) * 0.45, _arrowColor);
+          if (!writeArrow(_p, _t, s * 0.88, _arrowColor, lift)) break;
         }
       }
     }
@@ -419,9 +422,9 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
       instanceColorReady = true;
     }
     arrowMesh.count = writtenSlots;
-    arrowMesh.instanceMatrix.needsUpdate = writtenSlots > 0;
-    if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = writtenSlots > 0;
-    arrowMat.opacity = 0.98;
+    arrowMesh.instanceMatrix.needsUpdate = true;
+    if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
+    arrowMat.opacity = 1;
 
     mist.update(dt, t, selected, cam);
 
@@ -516,33 +519,9 @@ function buildPipeEdges(records) {
   const root = new THREE.Group();
   root.name = "joiningPipeEdges";
   const defaultMat = new THREE.MeshBasicMaterial({
-    color: 0x1f2937,
+    color: 0x12304a,
     transparent: true,
     // Keep non-selected Upstream pipes readable in overview (all 5 visible)
-    opacity: 0.5,
-    depthWrite: false,
-    depthTest: true,
-    side: THREE.BackSide,
-    toneMapped: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const glowMat = new THREE.MeshBasicMaterial({
-    color: 0x374151,
-    transparent: true,
-    opacity: 0.14,
-    depthWrite: false,
-    depthTest: true,
-    side: THREE.BackSide,
-    toneMapped: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const selMat = new THREE.MeshBasicMaterial({
-    color: 0x111827,
-    transparent: true,
     opacity: 0.52,
     depthWrite: false,
     depthTest: true,
@@ -552,10 +531,34 @@ function buildPipeEdges(records) {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const selGlow = new THREE.MeshBasicMaterial({
-    color: 0x4b5563,
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: 0x1e4d72,
     transparent: true,
-    opacity: 0.18,
+    opacity: 0.16,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.BackSide,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const selMat = new THREE.MeshBasicMaterial({
+    color: 0x0a1628,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.BackSide,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const selGlow = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.2,
     depthWrite: false,
     depthTest: true,
     side: THREE.BackSide,

@@ -18,6 +18,7 @@ import {
   fetchNadiTwinStreamLive,
   fetchNadiTwinStreamProfile,
 } from "../../services/hydrology/naditwinApi.js";
+import { metersToStation } from "../../scene/chainageMarkers.js";
 
 /**
  * Compact drainage navigator above the chainage ruler.
@@ -70,12 +71,20 @@ export function mountJoiningStreamsNav(root) {
   let dischargeToken = 0;
   const probeLabel = document.createElement("div");
   probeLabel.id = "label-probe";
-  probeLabel.className = "joining-probe-pill";
+  probeLabel.className = "joining-probe-pin";
   probeLabel.hidden = true;
+  probeLabel.setAttribute("aria-hidden", "true");
   probeLabel.innerHTML =
-    '<div><strong id="label-probe-title"></strong><span id="label-probe-pct">\u2022 0%</span></div>' +
-    '<span class="js-probe-q">Discharge <b id="label-probe-q">--</b> m³/s <em id="label-probe-ch"></em></span>' +
-    '<span>BOD <b id="label-probe-bod">--</b> | COD <b id="label-probe-cod">--</b> mg/L</span>';
+    '<div class="joining-probe-pin__label" id="label-probe-ch-text">—</div>' +
+    '<div class="joining-probe-pin__head" aria-hidden="true"></div>' +
+    '<div class="joining-probe-pin__stick" aria-hidden="true"></div>' +
+    // Keep hidden fields so existing paintRiverReadout queries still resolve.
+    '<span hidden id="label-probe-title"></span>' +
+    '<span hidden id="label-probe-pct"></span>' +
+    '<span hidden id="label-probe-q"></span>' +
+    '<span hidden id="label-probe-ch"></span>' +
+    '<span hidden id="label-probe-bod"></span>' +
+    '<span hidden id="label-probe-cod"></span>';
   root.appendChild(probeLabel);
   const hoverTooltip = document.createElement("div");
   hoverTooltip.id = "hover-tooltip";
@@ -199,9 +208,9 @@ export function mountJoiningStreamsNav(root) {
     probeVisible = !!on;
     if (dock) dock.hidden = !probeVisible;
     probeLabel.hidden = !probeVisible;
-    probeLabel.style.display = probeVisible ? "block" : "none";
+    probeLabel.style.display = probeVisible ? "flex" : "none";
     probeLabel.style.pointerEvents = "none";
-    probeLabel.style.zIndex = "60";
+    probeLabel.style.zIndex = "70";
     hoverTooltip.hidden = true;
     window.__MM_SCENE__?.setJoiningProbeVisible?.(probeVisible);
     if (probeVisible) {
@@ -467,6 +476,23 @@ export function mountJoiningStreamsNav(root) {
     if (probeCh) probeCh.textContent = qPack.label ? `· ${qPack.label}` : "";
     probeLabel.querySelector("#label-probe-bod").textContent = fmtMgL(bod);
     probeLabel.querySelector("#label-probe-cod").textContent = fmtMgL(cod);
+    // White pin label: river chainage at confluence (or scrub % along drain).
+    const pinText = probeLabel.querySelector("#label-probe-ch-text");
+    if (pinText) {
+      const chM =
+        Number(rec?.riverChainageMeters) ||
+        Number(rec?.nearestChainageMeters) ||
+        Number(rec?.connection?.riverChainage) ||
+        Number(rec?.connection?.bankChainage) ||
+        Number(rec?.connection?.alongM);
+      if (Number.isFinite(chM)) {
+        pinText.textContent = metersToStation(chM);
+      } else if (qPack.label) {
+        pinText.textContent = String(qPack.label).replace(/^·\s*/, "");
+      } else {
+        pinText.textContent = `#${String(n).padStart(2, "0")} · ${positionPct}%`;
+      }
+    }
   }
 
   function selectNumber(n) {
@@ -650,14 +676,15 @@ export function mountJoiningStreamsNav(root) {
     }
     if (probeLabel.hidden) {
       probeLabel.hidden = false;
-      probeLabel.style.display = "block";
+      probeLabel.style.display = "flex";
     }
     if (camera) {
       probeNdc.copy(probeWorld).project(camera);
       const rect = root.querySelector("canvas")?.getBoundingClientRect?.() || { left: 0, top: 0, width: innerWidth, height: innerHeight };
       const x = rect.left + (probeNdc.x * .5 + .5) * rect.width;
       const y = rect.top + (-probeNdc.y * .5 + .5) * rect.height;
-      probeLabel.style.transform = `translate(${x}px, ${y}px) translate(-50%, calc(-100% - 10px))`;
+      // Anchor pin tip on the 3D probe; label stacks above.
+      probeLabel.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
       probeLabel.style.visibility = probeNdc.z < -1 || probeNdc.z > 1 || Math.abs(probeNdc.x) > 1 || Math.abs(probeNdc.y) > 1 ? "hidden" : "visible";
     }
   }
@@ -718,10 +745,10 @@ export function mountJoiningStreamsNav(root) {
     if (!data) {
       hoverTooltip.hidden = true;
       hoverPin.hidden = true;
-      // Restore probe pill once hover tip is gone.
+      // Restore white probe pin once hover tip is gone.
       if (probeVisible) {
         probeLabel.hidden = false;
-        probeLabel.style.display = "block";
+        probeLabel.style.display = "flex";
       }
       return;
     }

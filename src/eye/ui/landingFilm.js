@@ -1,25 +1,14 @@
 /**
  * Landing film:
- *  1. Video always plays through (unless Skip).
- *  2. If the twin finishes loading early, stay quiet and keep watching.
- *  3. When the video ends and loading is done → enter automatically.
- *  4. If the video ends first → show the hold card until loading finishes, then enter.
+ *  1. Intro video always plays (unless user hits Skip).
+ *  2. 3D twin builds in the background under the film (starts immediately).
+ *  3. If twin finishes early → keep watching quietly until the film ends, then enter.
+ *  4. Hold card only if the film ends before the twin is ready.
  */
 import "./landing-film.css";
 
-/** Start heavy scene build near the end so the film stays smooth. */
-function nearEndSeconds() {
-  try {
-    const cores = Number(navigator.hardwareConcurrency || 0);
-    const memoryGb = Number(navigator.deviceMemory || 0);
-    if ((cores > 0 && cores <= 4) || (memoryGb > 0 && memoryGb <= 4)) return 24.2;
-    if ((cores > 0 && cores <= 8) || (memoryGb > 0 && memoryGb <= 8)) return 23.4;
-  } catch {
-    /* ignore */
-  }
-  return 22.8;
-}
-const NEAR_END_T = nearEndSeconds();
+/** Build starts immediately under the film (tick 0). */
+const NEAR_END_T = 0;
 const RIVERS = ["Ganga", "Yamuna", "Brahmaputra", "Godavari", "Narmada", "Krishna", "Mithi"];
 
 const MODULES = [
@@ -417,24 +406,33 @@ export function initLandingFilm(loadingEl) {
       if (msg) lastMsg = msg;
       if (ended && !loaded) paintHold();
     },
-    /** Twin ready. If the film is still playing, just wait for it to finish. */
+    /**
+     * Twin ready under the film.
+     * Do NOT skip the video — keep playing; enter when the film ends (or Skip).
+     */
     markLoaded() {
       loaded = true;
       pct = 100;
+      // Film still playing → stay quiet (no hold). Film already ended → enter now.
       if (ended) enterNow();
+      else {
+        hold.hidden = true;
+        liveTitle.hidden = true;
+      }
     },
     whenReadyToEnter() {
       return entered;
     },
-    /** Resolves near the end of the film (or on Skip / error) — capable PCs start heavy build then. */
+    /** Resolves immediately so 3D build starts under the film with no delay. */
     whenNearEnd() {
+      nearEndResolve?.();
       return nearEnd;
     },
-    /** Resolves only when the film finishes / is skipped — use on small PCs so the video never freezes. */
+    /** Resolves when the film finishes / is skipped. */
     whenFilmEnded() {
       return filmEnded;
     },
-    /** Skip / emergency only. Warm reload should not call this. */
+    /** User Skip / emergency only — do not call on warm boot. */
     skipNow() {
       finishFilmEarly();
     },

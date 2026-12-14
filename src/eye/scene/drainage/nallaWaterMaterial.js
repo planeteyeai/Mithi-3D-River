@@ -112,16 +112,16 @@ export function createNallaWaterMaterial() {
         vec3 midA = vec3(0.22, 0.55, 0.78);
         vec3 cyanA = vec3(0.55, 0.90, 1.0);
 
-        // Joining Streams: darker charcoal pipe (not cyan neon)
-        // ~#0b0f14 → #1a1f26 → #2e343c
-        vec3 deepB = vec3(0.04, 0.05, 0.07);
-        vec3 midB = vec3(0.10, 0.12, 0.15);
-        vec3 cyanB = vec3(0.22, 0.24, 0.28);
+        // Joining Streams: dark blue engineered pipe
+        // ~#071428 → #0e2f52 → #1a4f7a
+        vec3 deepB = vec3(0.03, 0.08, 0.16);
+        vec3 midB = vec3(0.055, 0.18, 0.32);
+        vec3 cyanB = vec3(0.12, 0.35, 0.55);
         vec3 deep = mix(deepA, deepB, uJoiningStyle);
         vec3 mid = mix(midA, midB, uJoiningStyle);
         vec3 cyan = mix(cyanA, cyanB, uJoiningStyle);
-        vec3 foam = mix(vec3(0.85, 0.95, 1.0), vec3(0.48, 0.50, 0.53), uJoiningStyle);
-        vec3 joiningGlow = vec3(0.18, 0.20, 0.23) * 0.14 * uJoiningStyle;
+        vec3 foam = mix(vec3(0.85, 0.95, 1.0), vec3(0.62, 0.78, 0.92), uJoiningStyle);
+        vec3 joiningGlow = vec3(0.08, 0.24, 0.42) * 0.2 * uJoiningStyle;
 
         vec3 col = mix(deep, mid, smoothstep(0.0, 0.55, edge) * 0.7 + nSlow * mix(0.35, 0.12, uJoiningStyle));
         col = mix(col, cyan, smoothstep(0.55, 0.92, edge) * mix(0.4, 0.28, uJoiningStyle));
@@ -138,8 +138,8 @@ export function createNallaWaterMaterial() {
         col += cyan * fres * mix(0.2, 0.12, uJoiningStyle);
         col += mix(vec3(0.55, 0.75, 1.0), cyanB, uJoiningStyle) * spec * mix(0.05, 0.08, uJoiningStyle);
 
-        // Selected: slightly lighter gray rim so the active drain reads
-        col = mix(col, col * vec3(1.12, 1.13, 1.14) + vec3(0.04, 0.045, 0.05), uSelectedBoost * 0.45);
+        // Selected: slightly lighter blue rim so the active drain reads
+        col = mix(col, col * vec3(1.14, 1.18, 1.22) + vec3(0.04, 0.08, 0.12), uSelectedBoost * 0.45);
 
         float wave = sin((across + nSlow) * 12.0 + uTime * spd * 1.8) * 0.5 + 0.5;
         col += cyan * wave * mix(0.06, 0.02, uJoiningStyle) * (1.0 - edge);
@@ -149,8 +149,8 @@ export function createNallaWaterMaterial() {
         col += joiningGlow;
 
         float alpha = uOpacity * fill;
-        // Joining: ~0.82–0.90 body so white chevrons read inside
-        alpha *= mix(0.98, mix(0.82, 0.9, edge), uJoiningStyle);
+        // Joining: solid-enough dark-blue body; white chevrons sit on top (depthTest off)
+        alpha *= mix(0.98, mix(0.88, 0.94, edge), uJoiningStyle);
         alpha *= mix(1.0, 0.92, mouth);
         alpha *= mix(0.85, 1.0, fres * 0.4 + 0.6);
         alpha = mix(alpha, min(0.96, alpha + 0.08), uSelectedBoost);
@@ -163,13 +163,12 @@ export function createNallaWaterMaterial() {
           float tip = smoothstep(0.5, 0.06, chevCell);
           float arms = smoothstep(0.5, 0.0, abs(acrossC - chevCell * 0.75));
           float chev = tip * arms * smoothstep(0.72, 0.12, acrossC);
-          col = mix(col, vec3(0.95, 0.98, 1.0), chev * (0.45 + uSelectedBoost * 0.2));
+          col = mix(col, vec3(0.95, 0.98, 1.0), chev * (0.55 + uSelectedBoost * 0.2));
           alpha = mix(alpha, min(0.97, alpha + 0.06), chev * 0.4);
         }
 
-        // Joining Streams is a single translucent pipe; keep its shader alpha
-        // within the requested visual opacity even when selected.
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, mix(0.94, 0.42, uJoiningStyle)));
+        // Joining Streams: keep dark-blue pipe opaque enough to read as engineered channel
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, mix(0.94, 0.78, uJoiningStyle)));
       }
     `,
   });

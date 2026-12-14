@@ -1203,16 +1203,15 @@ html.perf-low .film-build-status {
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  padding: 6px 12px;
+  padding: 0;
   pointer-events: auto;
-  border-radius: 999px;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.12) 0%, rgba(8, 18, 30, 0.36) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  box-shadow:
-    0 8px 28px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
 }
 .chainage-step-hud[hidden] {
   display: none !important;
@@ -1238,18 +1237,18 @@ html.perf-low .film-build-status {
   margin: 0;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: none;
+  outline: none;
   background: rgba(255, 255, 255, 0.12);
   color: #ffffff;
   cursor: pointer;
   text-shadow:
     0 0 2px rgba(0, 0, 0, 0.95),
     0 2px 6px rgba(0, 0, 0, 0.8);
-  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition: background 140ms ease, transform 140ms ease;
 }
 .chainage-step-btn:hover:not(:disabled) {
   background: rgba(255, 213, 74, 0.22);
-  border-color: rgba(255, 213, 74, 0.75);
   transform: translateY(-1px);
 }
 .chainage-step-btn:active:not(:disabled) {
@@ -1296,14 +1295,13 @@ html.perf-low .film-build-status {
 }
 .chainage-step-btn.is-explore.active {
   background: rgba(255, 213, 74, 0.26);
-  border-color: rgba(255, 213, 74, 0.8);
 }
 @media (max-width: 720px) {
   .chainage-step-hud {
     /* Analytics bar drops lower on small screens */
     top: calc(max(14px, env(safe-area-inset-top)) + 118px);
     gap: 8px;
-    padding: 5px 10px;
+    padding: 0;
   }
   .chainage-step-station {
     font-size: 32px;
@@ -4913,10 +4911,12 @@ html.perf-low .film-build-status {
   white-space: nowrap;
 }
 
-/* Frosted-glass telemetry cards — fill only, no box border. */
+/* Frosted-glass telemetry cards — fill only, no box border / outline. */
 #ui-root.gis-ui .weather-widget .weather-wq,
 #ui-root.gis-ui .weather-widget .weather-copy-btn,
-#ui-root.gis-ui .weather-widget .weather-time-block {
+#ui-root.gis-ui .weather-widget .weather-time-block,
+#ui-root.gis-ui .weather-widget .glass-surface,
+#ui-root.gis-ui .weather-widget .glass-panel-card {
   border-radius: 0 !important;
   padding: 14px 20px;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -4925,16 +4925,19 @@ html.perf-low .film-build-status {
   -webkit-backdrop-filter: blur(var(--gis-glass-blur, 18px)) saturate(155%);
   border: none !important;
   outline: none !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28) !important;
   transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
 #ui-root.gis-ui .weather-widget .weather-wq:hover,
 #ui-root.gis-ui .weather-widget .weather-copy-btn:hover,
-#ui-root.gis-ui .weather-widget .weather-time-block:hover {
+#ui-root.gis-ui .weather-widget .weather-time-block:hover,
+#ui-root.gis-ui .weather-widget .glass-surface:hover,
+#ui-root.gis-ui .weather-widget .glass-panel-card:hover {
   transform: translateY(-1px);
   background: var(--gis-glass-card-hover) !important;
   border: none !important;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+  outline: none !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32) !important;
 }
 #ui-root.gis-ui .weather-widget .weather-wq::after,
 #ui-root.gis-ui .weather-widget .weather-copy-btn::after,
@@ -9396,6 +9399,44 @@ html.perf-low .film-build-status {
   width: min(980px, calc(100vw - 20px));
 }
 .joining-probe-pill { position:fixed; z-index:60; pointer-events:none; padding:9px 12px; border-radius:0; color:#ffffff; background:rgba(4,10,18,.96); border:1px solid rgba(250,204,21,.8); box-shadow:0 8px 22px rgba(0,0,0,.5); white-space:nowrap; font:700 13px/1.4 var(--font-ui); text-shadow:0 1px 2px rgba(0,0,0,.9); }
+/* White map pin + chainage label over the joining-stream probe. */
+.joining-probe-pin {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  transform: translate(-9999px, -9999px);
+}
+.joining-probe-pin[hidden] { display: none !important; }
+.joining-probe-pin__label {
+  color: #ffffff;
+  font: 800 clamp(18px, 2.4vw, 28px)/1 "Segoe UI", Arial, sans-serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow: 0 2px 3px #000, 0 0 8px rgba(0, 0, 0, 0.95), 0 0 14px rgba(0, 0, 0, 0.85);
+  margin-bottom: 2px;
+}
+.joining-probe-pin__head {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 3px solid #0f172a;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 0 14px rgba(0, 0, 0, 0.75);
+  flex: 0 0 auto;
+}
+.joining-probe-pin__stick {
+  width: 3px;
+  height: 18px;
+  margin-top: -1px;
+  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.35) 100%);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+  flex: 0 0 auto;
+}
 .joining-hover-tooltip {
   position: fixed;
   z-index: 70;
@@ -9450,7 +9491,8 @@ html.perf-low .film-build-status {
   transform: translate(-9999px, -9999px);
 }
 .joining-hover-pin[hidden] { display: none !important; }
-.joining-probe-pill[hidden] { display:none !important; }
+.joining-probe-pill[hidden],
+.joining-probe-pin[hidden] { display:none !important; }
 .joining-probe-pill > div { display:flex; justify-content:space-between; gap:12px; color:#ffe08a; font-size:13px; }
 .joining-probe-pill > span { display:block; margin-top:3px; font-family:monospace; color:#ffffff; font-size:13px; }
 .joining-probe-pill .js-probe-q { color:#dff9ff; font-size:14px; font-weight:800; }
@@ -12853,8 +12895,9 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
     0 8px 20px rgba(8, 15, 45, 0.45),
     inset 0 1px 2px rgba(255, 255, 255, 0.55);
 }
-/* Top telemetry trio — filled glass only, no box border. */
+/* Top telemetry trio — filled glass only, no box border / outline. */
 #ui-root.gis-ui .weather-widget .glass-panel-card,
+#ui-root.gis-ui .weather-widget .glass-surface,
 #ui-root.gis-ui .weather-widget .weather-wq,
 #ui-root.gis-ui .weather-widget .weather-copy-btn,
 #ui-root.gis-ui .weather-widget .weather-time-block {
@@ -12872,18 +12915,42 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   background: var(--gis-glass-card) !important;
   border: none !important;
   outline: none !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32) !important;
   backdrop-filter: blur(var(--gis-glass-blur, 18px)) saturate(155%) !important;
   -webkit-backdrop-filter: blur(var(--gis-glass-blur, 18px)) saturate(155%) !important;
 }
 #ui-root.gis-ui .weather-widget .glass-panel-card:hover,
+#ui-root.gis-ui .weather-widget .glass-surface:hover,
 #ui-root.gis-ui .weather-widget .weather-wq:hover,
 #ui-root.gis-ui .weather-widget .weather-copy-btn:hover,
 #ui-root.gis-ui .weather-widget .weather-time-block:hover {
   transform: translateY(-1px);
   background: var(--gis-glass-card-hover) !important;
   border: none !important;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+  outline: none !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32) !important;
+}
+#ui-root.gis-ui .weather-widget .glass-surface::before,
+#ui-root.gis-ui .weather-widget .glass-surface::after,
+#ui-root.gis-ui .weather-widget .glass-panel-card::before,
+#ui-root.gis-ui .weather-widget .glass-panel-card::after {
+  display: none !important;
+  content: none !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+#ui-root.gis-ui #chainage-step-hud.chainage-step-hud,
+#ui-root.gis-ui .chainage-step-hud.map-chrome,
+html.perf-low #ui-root.gis-ui #chainage-step-hud.chainage-step-hud,
+html[data-perf="low"] #ui-root.gis-ui #chainage-step-hud.chainage-step-hud {
+  border: none !important;
+  outline: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
 }
 #ui-root.gis-ui .weather-widget .weather-wq.glass-panel-card {
   padding: 8px 10px;
@@ -13164,6 +13231,7 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   transform: scale(1.1);
   z-index: 3;
 }
+/* Active subpoints stay frosted glass like idle — never go opaque dark. */
 #ui-root.gis-ui .glass-surface.glass-btn.is-active,
 #ui-root.gis-ui .glass-surface.glass-btn[aria-pressed="true"],
 .poll-hud .glass-surface.glass-btn.is-active,
@@ -13180,12 +13248,19 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
 .poll-hud .poll-hud__item.glass-surface[aria-pressed="true"],
 #ui-root.gis-ui .lu-hud__item.glass-surface.is-active,
 #ui-root.gis-ui .lu-hud__item.glass-surface[aria-pressed="true"] {
-  background: rgba(175, 210, 240, 0.3) !important;
-  border: 1px solid rgba(200, 235, 255, 0.75) !important;
+  background: rgba(186, 208, 228, 0.28) !important;
+  border: 1px solid rgba(255, 255, 255, 0.55) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.6),
-    0 0 12px rgba(125, 211, 252, 0.2),
-    0 6px 16px rgba(0, 0, 0, 0.26) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 0 10px rgba(125, 211, 252, 0.18),
+    0 6px 16px rgba(0, 0, 0, 0.22) !important;
+}
+#ui-root.gis-ui .geology-module-btn.glass-surface:active,
+#ui-root.gis-ui .wq-hud__item.glass-surface:active,
+.poll-hud .poll-hud__item.glass-surface:active,
+#ui-root.gis-ui .lu-hud__item.glass-surface:active {
+  background: rgba(186, 208, 228, 0.28) !important;
+  border: 1px solid rgba(255, 255, 255, 0.5) !important;
 }
 /* Submenus must sit above weather cards and receive clicks. */
 #ui-root.gis-ui .geology-workspace.is-open,
@@ -13643,14 +13718,13 @@ body.hydro-intel-open #pollution-hud { display: none !important; }
   }
 }
 
-/* Low-end CPU / adaptive quality: drop expensive blur; keep the same layout. */
+/* Low-end CPU: drop blur, keep the same milky frosted chip (never opaque dark). */
 html.perf-low #ui-root.gis-ui .glass-surface,
 html.perf-low .poll-hud .glass-surface,
 html.perf-low #ui-root.gis-ui .geology-module-btn.glass-surface,
 html.perf-low #ui-root.gis-ui .wq-hud__item.glass-surface,
 html.perf-low .poll-hud .poll-hud__item.glass-surface,
 html.perf-low #ui-root.gis-ui .lu-hud__item.glass-surface,
-html.perf-low #ui-root.gis-ui .chainage-step-hud,
 html.perf-low #ui-root.gis-ui .layers-panel,
 html.perf-low #ui-root.gis-ui .settings-panel,
 html.perf-low #ui-root.gis-ui .bod-cod-hud,
@@ -13658,7 +13732,31 @@ html[data-perf="low"] #ui-root.gis-ui .glass-surface,
 html[data-perf="low"] .poll-hud .glass-surface {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  background: linear-gradient(145deg, rgba(18, 32, 48, 0.88) 0%, rgba(12, 22, 36, 0.82) 100%) !important;
+  background: rgba(186, 208, 228, 0.28) !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 4px 14px rgba(0, 0, 0, 0.2) !important;
+}
+/* Subpoints must match top analytics chips — including active / pressed. */
+html.perf-low #ui-root.gis-ui .geology-module-btn.glass-surface,
+html.perf-low #ui-root.gis-ui .wq-hud__item.glass-surface,
+html.perf-low .poll-hud .poll-hud__item.glass-surface,
+html.perf-low #ui-root.gis-ui .lu-hud__item.glass-surface,
+html.perf-low #ui-root.gis-ui .geology-module-btn.glass-surface.is-active,
+html.perf-low #ui-root.gis-ui .geology-module-btn.glass-surface[aria-pressed="true"],
+html.perf-low #ui-root.gis-ui .wq-hud__item.glass-surface.is-active,
+html.perf-low #ui-root.gis-ui .wq-hud__item.glass-surface[aria-pressed="true"],
+html.perf-low .poll-hud .poll-hud__item.glass-surface.is-active,
+html.perf-low .poll-hud .poll-hud__item.glass-surface[aria-pressed="true"],
+html.perf-low #ui-root.gis-ui .lu-hud__item.glass-surface.is-active,
+html.perf-low #ui-root.gis-ui .lu-hud__item.glass-surface[aria-pressed="true"],
+html[data-perf="low"] #ui-root.gis-ui .geology-module-btn.glass-surface,
+html[data-perf="low"] #ui-root.gis-ui .wq-hud__item.glass-surface,
+html[data-perf="low"] .poll-hud .poll-hud__item.glass-surface,
+html[data-perf="low"] #ui-root.gis-ui .lu-hud__item.glass-surface {
+  background: rgba(186, 208, 228, 0.28) !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
 }
 html.perf-low #ui-root.gis-ui .glass-surface::before,
 html.perf-low .poll-hud .glass-surface::before,
@@ -13669,6 +13767,7 @@ html[data-perf="low"] .poll-hud .glass-surface::before {
 html.perf-low #ui-root.gis-ui .glass-surface:hover,
 html.perf-low .poll-hud .glass-surface:hover {
   transform: none;
+  background: rgba(210, 228, 245, 0.36) !important;
 }
 @media (prefers-reduced-motion: reduce) {
   #ui-root.gis-ui .glass-surface,

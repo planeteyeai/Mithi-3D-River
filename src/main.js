@@ -621,13 +621,13 @@ async function boot() {
       });
 
     progress(0.15, warmBoot ? `Restoring ${session.riverName}…` : `Reading ${session.riverName}…`);
-    // Start heavy build near film end on every PC. Soft path stays lite + yields so
-    // the video does not freeze, while production still finishes around film end.
+    // Intro film plays; 3D build starts immediately behind it (no film-clock gate).
     const bootT0 = performance.now();
-    await landing.whenNearEnd();
+    landing.whenNearEnd();
     const gateMs = Math.round(performance.now() - bootT0);
-    console.info(`[perf] film gate passed in ${gateMs}ms · soft=${softPc} · warm=${warmBoot}`);
-    await yieldToMain(softPc ? 16 : 0);
+    console.info(`[perf] build under film · soft=${softPc} · warm=${warmBoot}`);
+    // Soft PCs: yield often so the video stays smooth while the twin builds.
+    await yieldToMain(softPc ? 8 : 0);
     const datasetT0 = performance.now();
     const dataset = await buildDatasetFromKml(prepared, progress);
     const datasetMs = Math.round(performance.now() - datasetT0);
@@ -635,7 +635,7 @@ async function boot() {
     // Soft / low-memory machines use the lite OSM + lighter terrain path.
     if (softPc || isLowMemoryDevice()) dataset.lite = true;
     window.__RIVER_DATASET__ = dataset;
-    await yieldToMain(softPc ? 16 : 0);
+    await yieldToMain(softPc ? 8 : 0);
 
     // Default BOD/COD pixels open immediately; live main-bod-cod runs in background
     // without fighting the one-by-one JalNetra toast queue.
@@ -673,7 +673,7 @@ async function boot() {
     const __b0 = performance.now();
     await dtmPromise;
     console.info(`[perf] DTM ready (waited ${Math.round(performance.now() - __b0)}ms)`);
-    await yieldToMain(softPc ? 32 : 0);
+    await yieldToMain(softPc ? 16 : 0);
 
     progress(0.6, "Preparing the 3D scene…");
     progress(0.85, "Constructing 3D river digital twin…");
@@ -681,12 +681,15 @@ async function boot() {
 
     const tooltip = createTooltip(uiRoot);
     mountCinematicOverlays(uiRoot, dataset);
-    await yieldToMain();
+    await yieldToMain(softPc ? 8 : 0);
     let sceneReady = false;
     const app = await createWorld(canvas, dataset, tooltip, {
       onCoreReady() {
         if (sceneReady) return;
         sceneReady = true;
+        // Core ready under the film — keep watching; enter when the video ends.
+        progress(0.94, "Scene ready — finishing intro…");
+        landing.markLoaded();
         document.dispatchEvent(new CustomEvent("mm-core-ready", {
           detail: { warm: isSceneWarm() },
         }));
@@ -698,7 +701,7 @@ async function boot() {
     const worldMs = Math.round(performance.now() - __w0);
     console.info(`[perf] createWorld total ${worldMs}ms`);
     progress(1, "Ready");
-    landing.markLoaded();
+    if (!sceneReady) landing.markLoaded();
     // Persist /data + DTM assets so the next same-system reload is cache-first.
     persistSceneForFastReload();
     const readyMs = Math.round(performance.now() - bootT0);
@@ -776,42 +779,27 @@ async function boot() {
     requestAnimationFrame(loop);
     saveSession(session);
 
-    // Video plays through; if load finished early we already waited — enter when film ends.
+    // Wait for film end (twin usually already ready behind it) → enter without hold.
     await landing.whenReadyToEnter();
     loading.classList.add("hidden");
     loadingScene.setVisible(false);
-    setTimeout(() => landing.dispose(), 400);
+    setTimeout(() => landing.dispose(), 300);
 
-    // Land in 3D overview, then fly to middle chainage (shorter on soft PCs).
-    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-    try {
-      window.__MM_SCENE__?.setCamera?.("overview");
-      document.getElementById("nav-overview")?.click?.();
-      await pause(softPc ? 280 : 700);
-    } catch (err) {
-      console.warn("[landing] overview pose skipped", err?.message || err);
-    }
+    // Land mid-chainage quickly after the film.
     try {
       const chain = dataset.chainage || [];
       const mid = chain.length ? (chain[0].meters + chain[chain.length - 1].meters) / 2 : 0;
-      const FLY_S = softPc ? 1.6 : 2.8;
+      const FLY_S = warmBoot || softPc ? 0.7 : 1.2;
+      window.__MM_SCENE__?.setCamera?.("overview");
+      document.getElementById("nav-overview")?.click?.();
       window.__MM_SCENE__?.goToChainageView?.(mid, {
         dur: FLY_S,
-        ease: "inOutCubic",
+        ease: "outCubic",
         pose: window.__MM_NAV__?.view3DPose,
       });
-      await pause(Math.round(FLY_S * 1000) + 120);
-      const sel = Number(eyeState.selectedChainageMeters);
-      if (!(Number.isFinite(sel) && Math.abs(sel - mid) < 200)) {
-        window.__MM_SCENE__?.goToChainageView?.(mid, {
-          dur: softPc ? 0.7 : 1.2,
-          pose: window.__MM_NAV__?.view3DPose,
-        });
-        await pause(softPc ? 800 : 1400);
-      }
-      console.info("[landing] overview → mid chainage fly-in done", Math.round(mid), eyeState.selectedChainageMeters);
+      console.info("[landing] settled mid chainage", Math.round(mid));
     } catch (err) {
-      console.warn("[landing] chainage fly-in skipped", err?.message || err);
+      console.warn("[landing] chainage settle skipped", err?.message || err);
     }
   } catch (err) {
     console.error(err);

@@ -530,25 +530,26 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
   const activeProbeMesh = new THREE.Group();
   activeProbeMesh.name = "RiverEye_JoiningStreams_ActiveProbe";
   activeProbeMesh.visible = false;
-  // Dark amber pin + white rim — readable on dark-gray joining pipes (2D + 3D).
+  // White map pin head — high contrast on dark-gray joining pipes (2D + 3D).
+  // DOM overlay supplies the chainage label above this point.
   const probeCore = new THREE.Mesh(
-    new THREE.SphereGeometry(1.35, 24, 18),
-    new THREE.MeshBasicMaterial({ color: 0x9a3412, toneMapped: false, depthTest: false }),
+    new THREE.SphereGeometry(1.55, 24, 18),
+    new THREE.MeshBasicMaterial({ color: 0x0f172a, toneMapped: false, depthTest: false }),
   );
   probeCore.renderOrder = 40;
   activeProbeMesh.add(probeCore);
   const probeSphere = new THREE.Mesh(
-    new THREE.SphereGeometry(0.95, 24, 18),
-    new THREE.MeshBasicMaterial({ color: 0xc2410c, toneMapped: false, depthTest: false }),
+    new THREE.SphereGeometry(1.2, 24, 18),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, depthTest: false }),
   );
   probeSphere.renderOrder = 41;
   activeProbeMesh.add(probeSphere);
   const probeHalo = new THREE.Mesh(
-    new THREE.TorusGeometry(1.75, 0.14, 10, 40),
+    new THREE.TorusGeometry(1.85, 0.12, 10, 40),
     new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.92,
       toneMapped: false,
       depthTest: false,
     }),
@@ -557,11 +558,11 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
   probeHalo.renderOrder = 39;
   activeProbeMesh.add(probeHalo);
   const probeDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(2.15, 36),
+    new THREE.CircleGeometry(2.3, 36),
     new THREE.MeshBasicMaterial({
-      color: 0x7c2d12,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.35,
       toneMapped: false,
       depthTest: false,
       side: THREE.DoubleSide,
