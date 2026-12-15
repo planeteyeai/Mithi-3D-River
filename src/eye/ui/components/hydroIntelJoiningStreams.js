@@ -92,7 +92,10 @@ function ensureStyles() {
 .hip-js-panel {
   flex: 1; min-height: 0; display: flex; flex-direction: column;
   padding: 0 0 14px; gap: 10px; overflow: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+.hip-js-panel::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .hip-js-topbar {
   display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   align-items: center;
@@ -321,6 +324,7 @@ function ensureStyles() {
 .hip-js-note { font-size: 10px; color: rgba(190, 220, 230, 0.65); margin-top: 8px; }
 .hip-js-err { color: #ff8f8f; font-size: 12px; font-weight: 700; }
 .hip-js-empty { padding: 24px; text-align: center; color: rgba(190, 220, 230, 0.7); }
+.hip-js-card-actions { display: inline-flex; gap: 4px; align-items: center; }
 .hip-js-minmax {
   appearance: none; width: 28px; height: 26px; padding: 0;
   border: 1px solid rgba(255,255,255,0.16);
@@ -329,9 +333,44 @@ function ensureStyles() {
   display: inline-flex; align-items: center; justify-content: center;
 }
 .hip-js-minmax:hover { border-color: rgba(125, 211, 252, 0.55); color: #7dd3fc; }
+.hip-js-minmax svg { display: block; }
 .hip-js-card.is-minimized .hip-js-svg-wrap,
 .hip-js-card.is-minimized .hip-js-note { display: none; }
 .hip-js-card.is-minimized { padding-bottom: 10px; }
+.hip-js-fs-backdrop {
+  position: fixed; inset: 0; z-index: 70;
+  background: rgba(2, 8, 16, 0.72);
+  border: 0; padding: 0; cursor: pointer;
+}
+.hip-js-fs-backdrop[hidden] { display: none !important; }
+.hip-js-card.is-maximized {
+  position: fixed;
+  inset: 18px;
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: auto;
+  max-width: none;
+  background: rgba(6, 12, 20, 0.98);
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  padding: 14px 16px 16px;
+}
+.hip-js-card.is-maximized .hip-js-card__head { margin-bottom: 12px; flex-shrink: 0; }
+.hip-js-card.is-maximized .hip-js-svg-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+}
+.hip-js-card.is-maximized .hip-js-svg-wrap svg {
+  width: 100%;
+  height: 100%;
+  min-height: min(68vh, 560px);
+}
+.hip-js-card.is-maximized .hip-js-note { flex-shrink: 0; }
+.hip-joining-streams.is-chart-fs .hip-js-panel { overflow: hidden; }
 .hip-joining-streams .chart-tip {
   background: rgba(8, 16, 26, 0.96) !important;
   border: 1px solid rgba(125, 211, 252, 0.35) !important;
@@ -461,6 +500,11 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
   let lastProfile = null;
   /** @type {{ profile: boolean, hydro: boolean }} */
   let cardMinimized = { profile: false, hydro: false };
+  /** @type {"profile"|"hydro"|null} */
+  let cardMaximized = null;
+
+  const ICON_EXPAND = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+  const ICON_COLLAPSE = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
 
   let overlay = host.querySelector("#hip-joining-streams");
   if (!overlay) {
@@ -639,23 +683,84 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
       .join("");
   }
 
+  function chartLayoutSize(which) {
+    const tall = cardMaximized === which;
+    if (tall) {
+      const w = Math.max(720, Math.min(1280, (overlay.clientWidth || window.innerWidth) - 48));
+      const h = Math.max(420, Math.min(720, (overlay.clientHeight || window.innerHeight) - 120));
+      return { W: w, H: h, padB: which === "hydro" ? 44 : 36 };
+    }
+    return which === "hydro"
+      ? { W: 700, H: 280, padB: 40 }
+      : { W: 700, H: 280 };
+  }
+
   function syncCardChrome() {
+    const backdrop = overlay.querySelector("#hip-js-fs-backdrop");
+    const fsOn = !!cardMaximized;
+    overlay.classList.toggle("is-chart-fs", fsOn);
+    if (backdrop) backdrop.hidden = !fsOn;
     ["profile", "hydro"].forEach((which) => {
       const card = overlay.querySelector(`[data-card="${which}"]`);
-      const btn = overlay.querySelector(`#hip-js-minmax-${which}`);
-      if (!card || !btn) return;
-      const minimized = !!cardMinimized[which];
+      const minBtn = overlay.querySelector(`#hip-js-min-${which}`);
+      const maxBtn = overlay.querySelector(`#hip-js-max-${which}`);
+      if (!card) return;
+      const minimized = !!cardMinimized[which] && cardMaximized !== which;
+      const maximized = cardMaximized === which;
       card.classList.toggle("is-minimized", minimized);
-      btn.title = minimized ? "Maximize" : "Minimize";
-      btn.setAttribute("aria-label", minimized ? "Maximize chart" : "Minimize chart");
-      btn.setAttribute("aria-expanded", minimized ? "false" : "true");
-      btn.textContent = minimized ? "▴" : "▾";
+      card.classList.toggle("is-maximized", maximized);
+      if (minBtn) {
+        minBtn.hidden = maximized;
+        minBtn.title = minimized ? "Restore" : "Minimize";
+        minBtn.setAttribute("aria-label", minimized ? "Restore chart" : "Minimize chart");
+        minBtn.setAttribute("aria-expanded", minimized ? "false" : "true");
+        minBtn.textContent = minimized ? "▴" : "▾";
+      }
+      if (maxBtn) {
+        maxBtn.title = maximized ? "Exit full screen" : "Full screen";
+        maxBtn.setAttribute("aria-label", maximized ? "Exit full screen" : "Full screen chart");
+        maxBtn.setAttribute("aria-pressed", maximized ? "true" : "false");
+        maxBtn.innerHTML = maximized ? ICON_COLLAPSE : ICON_EXPAND;
+      }
     });
   }
 
-  function toggleCardMinmax(which) {
+  function rerenderMaximizedChart(which) {
+    if (which === "profile" && lastProfile) renderProfileChart(lastProfile);
+    if (which === "hydro") void renderHydroChart();
+  }
+
+  function toggleCardMinimize(which) {
+    if (cardMaximized === which) {
+      cardMaximized = null;
+      cardMinimized[which] = false;
+      syncCardChrome();
+      rerenderMaximizedChart(which);
+      return;
+    }
     cardMinimized[which] = !cardMinimized[which];
     syncCardChrome();
+  }
+
+  function toggleCardFullscreen(which) {
+    if (cardMaximized === which) {
+      cardMaximized = null;
+      syncCardChrome();
+      rerenderMaximizedChart(which);
+      return;
+    }
+    cardMinimized[which] = false;
+    cardMaximized = which;
+    syncCardChrome();
+    rerenderMaximizedChart(which);
+  }
+
+  function exitChartFullscreen() {
+    if (!cardMaximized) return;
+    const which = cardMaximized;
+    cardMaximized = null;
+    syncCardChrome();
+    rerenderMaximizedChart(which);
   }
 
   function renderProfileChart(profile) {
@@ -676,10 +781,10 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
     const finite = [...ysNow, ...ysPeak].filter(Number.isFinite);
     const yMin = 0;
     const yMax = Math.max(0.01, ...(finite.length ? finite : [0.01])) * 1.12;
-    const L = layout({ W: 700, H: 280 });
+    const L = layout(chartLayoutSize("profile"));
     const scX = scaleLinear([xs[0], xs[xs.length - 1]], [L.padL, L.padL + L.plotW]);
     const scY = scaleLinear([yMin, yMax], [L.padT + L.plotH, L.padT]);
-    const ticks = niceTicks(yMin, yMax, 4);
+    const ticks = niceTicks(yMin, yMax, cardMaximized === "profile" ? 6 : 4);
     const xLabs = [0, 0.25, 0.5, 0.75, 1].map((t) => {
       const i = Math.min(xs.length - 1, Math.round(t * (xs.length - 1)));
       const x = xs[i];
@@ -776,11 +881,11 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
       const finiteQ = [...ysObs, ...ysFc].filter(Number.isFinite);
       const yMax = Math.max(0.01, ...(finiteQ.length ? finiteQ : [0.01])) * 1.15;
       const rainMax = Math.max(1, ...ysRain.filter(Number.isFinite), 1);
-      const L = layout({ W: 700, H: 280, padB: 40 });
+      const L = layout(chartLayoutSize("hydro"));
       const scX = scaleLinear([0, xs.length - 1 || 1], [L.padL, L.padL + L.plotW]);
       const scY = scaleLinear([0, yMax], [L.padT + L.plotH, L.padT]);
       const scRain = scaleLinear([0, rainMax], [L.padT, L.padT + L.plotH * 0.35]);
-      const ticks = niceTicks(0, yMax, 4);
+      const ticks = niceTicks(0, yMax, cardMaximized === "hydro" ? 6 : 4);
       const nowIdx = Math.max(0, times.length - 1);
       const nowX = !at && nowIdx < xs.length ? scX(nowIdx) : null;
       const fmtT = (i) => {
@@ -982,8 +1087,11 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
       hydWin = e.target.value || "72";
       void renderHydroChart();
     });
-    overlay.querySelector("#hip-js-minmax-profile")?.addEventListener("click", () => toggleCardMinmax("profile"));
-    overlay.querySelector("#hip-js-minmax-hydro")?.addEventListener("click", () => toggleCardMinmax("hydro"));
+    overlay.querySelector("#hip-js-min-profile")?.addEventListener("click", () => toggleCardMinimize("profile"));
+    overlay.querySelector("#hip-js-min-hydro")?.addEventListener("click", () => toggleCardMinimize("hydro"));
+    overlay.querySelector("#hip-js-max-profile")?.addEventListener("click", () => toggleCardFullscreen("profile"));
+    overlay.querySelector("#hip-js-max-hydro")?.addEventListener("click", () => toggleCardFullscreen("hydro"));
+    overlay.querySelector("#hip-js-fs-backdrop")?.addEventListener("click", () => exitChartFullscreen());
     overlay.querySelector("#hip-js-step-back")?.addEventListener("click", () => nudgeHistoricHour(-1));
     overlay.querySelector("#hip-js-step-fwd")?.addEventListener("click", () => nudgeHistoricHour(1));
   }
@@ -1053,11 +1161,15 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
             <button type="button" class="hip-js-btn hip-js-btn--primary" id="hip-js-apply-2">Show on twin</button>
           </section>
 
+          <button type="button" class="hip-js-fs-backdrop" id="hip-js-fs-backdrop" hidden aria-label="Exit full screen chart"></button>
           <div class="hip-js-charts">
             <section class="hip-js-card" data-card="profile">
               <div class="hip-js-card__head">
                 <h3>Discharge along the chainage (m³/s) — now and forecast</h3>
-                <button type="button" class="hip-js-minmax" id="hip-js-minmax-profile" title="Minimize" aria-label="Minimize chart" aria-expanded="true">▾</button>
+                <div class="hip-js-card-actions">
+                  <button type="button" class="hip-js-minmax" id="hip-js-min-profile" title="Minimize" aria-label="Minimize chart" aria-expanded="true">▾</button>
+                  <button type="button" class="hip-js-minmax" id="hip-js-max-profile" title="Full screen" aria-label="Full screen chart" aria-pressed="false">${ICON_EXPAND}</button>
+                </div>
               </div>
               <div id="hip-js-profile-wrap" class="hip-js-svg-wrap"></div>
               <div id="hip-js-profile-note" class="hip-js-note"></div>
@@ -1069,7 +1181,10 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
                   <select id="hip-js-hyd-win" aria-label="Hydrograph window">
                     ${HYD_WINDOWS.map((w) => `<option value="${w.value}"${w.value === hydWin ? " selected" : ""}>${esc(w.label)}</option>`).join("")}
                   </select>
-                  <button type="button" class="hip-js-minmax" id="hip-js-minmax-hydro" title="Minimize" aria-label="Minimize chart" aria-expanded="true">▾</button>
+                  <div class="hip-js-card-actions">
+                    <button type="button" class="hip-js-minmax" id="hip-js-min-hydro" title="Minimize" aria-label="Minimize chart" aria-expanded="true">▾</button>
+                    <button type="button" class="hip-js-minmax" id="hip-js-max-hydro" title="Full screen" aria-label="Full screen chart" aria-pressed="false">${ICON_EXPAND}</button>
+                  </div>
                 </div>
               </div>
               <div id="hip-js-hydro-wrap" class="hip-js-svg-wrap"></div>
@@ -1084,6 +1199,15 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
     });
     syncModeUi();
     syncCardChrome();
+    if (!overlay.dataset.fsEscBound) {
+      overlay.dataset.fsEscBound = "1";
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && open && cardMaximized) {
+          e.preventDefault();
+          exitChartFullscreen();
+        }
+      });
+    }
     try {
       await loadCatalogue();
       const list = overlay.querySelector("#hip-js-stream-list");
@@ -1097,6 +1221,9 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
 
   function close(opts = {}) {
     open = false;
+    cardMaximized = null;
+    cardMinimized = { profile: false, hydro: false };
+    overlay.classList.remove("is-chart-fs");
     overlay.hidden = true;
     overlay.innerHTML = "";
     if (opts.applyScene !== false && lastSelected) {
