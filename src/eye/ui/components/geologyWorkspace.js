@@ -255,27 +255,31 @@ export function mountGeologyWorkspace(root) {
             <div class="js-dock-actions">
               <button type="button" class="js-dock-action" id="js-focus-foam" aria-label="Focus confluence foam">Foam</button>
               <button type="button" class="js-dock-action" id="js-focus-all" aria-label="Show all joining streams">All</button>
+              <button type="button" class="js-dock-action js-dock-minmax" id="js-dock-minmax" aria-label="Minimize joining streams panel" aria-expanded="true" title="Minimize">▾</button>
             </div>
             <button type="button" class="js-dock-btn" id="js-stream-next" aria-label="Next stream">›</button>
           </div>
-          <div class="js-dock-summary" aria-label="Stream discharge summary">
-            <div class="js-dock-kpi-band">
-              <span class="js-dock-kpi">Avg Discharge <b id="js-stream-q-avg">--</b> m³/s</span>
-              <span class="js-dock-kpi">Range <b id="js-stream-q-range">--</b></span>
-              <span class="js-dock-kpi js-dock-kpi--len">Length <b id="js-stream-len">--</b></span>
+          <div class="js-dock-branches" id="js-dock-branches" aria-label="Main and branch select" hidden></div>
+          <div class="js-dock-body" id="js-dock-body">
+            <div class="js-dock-summary" aria-label="Stream discharge summary">
+              <div class="js-dock-kpi-band">
+                <span class="js-dock-kpi">Avg Discharge <b id="js-stream-q-avg">--</b> m³/s</span>
+                <span class="js-dock-kpi">Range <b id="js-stream-q-range">--</b></span>
+                <span class="js-dock-kpi js-dock-kpi--len">Length <b id="js-stream-len">--</b></span>
+              </div>
             </div>
-          </div>
-          <div class="js-dock-metrics" aria-label="Live stream metrics">
-            <span id="js-stream-pct" class="js-dock-chip js-dock-chip--pct">0%</span>
-            <span class="js-dock-chip js-stream-q">Discharge <b id="js-stream-q">--</b> m³/s</span>
-            <span class="js-dock-chip">Stream BOD <b id="js-stream-bod">--</b></span>
-            <span class="js-dock-chip">COD <b id="js-stream-cod">--</b></span>
-            <span class="js-dock-chip js-river-value">River <b id="js-river-bod">--</b> / <b id="js-river-cod">--</b> mg/L</span>
-          </div>
-          <div class="js-dock-row js-dock-telemetry">
-            <button type="button" class="js-dock-btn" id="js-step-back" aria-label="Step toward source">‹</button>
-            <input id="js-stream-scrubber" aria-label="Stream position" type="range" min="0" max="100" step="1" value="0">
-            <button type="button" class="js-dock-btn" id="js-step-forward" aria-label="Step toward confluence">›</button>
+            <div class="js-dock-metrics" aria-label="Live stream metrics">
+              <span id="js-stream-pct" class="js-dock-chip js-dock-chip--pct">0%</span>
+              <span class="js-dock-chip js-stream-q">Discharge <b id="js-stream-q">--</b> m³/s</span>
+              <span class="js-dock-chip">Stream BOD <b id="js-stream-bod">--</b></span>
+              <span class="js-dock-chip">COD <b id="js-stream-cod">--</b></span>
+              <span class="js-dock-chip js-river-value">River <b id="js-river-bod">--</b> / <b id="js-river-cod">--</b> mg/L</span>
+            </div>
+            <div class="js-dock-row js-dock-telemetry">
+              <button type="button" class="js-dock-btn" id="js-step-back" aria-label="Step toward source">‹</button>
+              <input id="js-stream-scrubber" aria-label="Stream position" type="range" min="0" max="100" step="1" value="0">
+              <button type="button" class="js-dock-btn" id="js-step-forward" aria-label="Step toward confluence">›</button>
+            </div>
           </div>
         </div>
       </section>

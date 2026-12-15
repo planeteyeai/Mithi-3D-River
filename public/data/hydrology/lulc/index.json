@@ -1,0 +1,65 @@
+{
+  "source": "Mithi supplied annual LULC KML",
+  "years": [
+    {
+      "year": 2021,
+      "overlay": "/data/hydrology/lulc/2021/overlay.png",
+      "bounds": {
+        "north": 19.09682405,
+        "south": 19.03616096,
+        "east": 72.88881849,
+        "west": 72.82504466
+      }
+    },
+    {
+      "year": 2022,
+      "overlay": "/data/hydrology/lulc/2022/overlay.png",
+      "bounds": {
+        "north": 19.09682405,
+        "south": 19.03616096,
+        "east": 72.88881849,
+        "west": 72.82504466
+      }
+    },
+    {
+      "year": 2023,
+      "overlay": "/data/hydrology/lulc/2023/overlay.png",
+      "bounds": {
+        "north": 19.09682405,
+        "south": 19.03616096,
+        "east": 72.88881849,
+        "west": 72.82504466
+      }
+    },
+    {
+      "year": 2024,
+      "overlay": "/data/hydrology/lulc/2024/overlay.png",
+      "bounds": {
+        "north": 19.09682405,
+        "south": 19.03616096,
+        "east": 72.88881849,
+        "west": 72.82504466
+      }
+    },
+    {
+      "year": 2025,
+      "overlay": "/data/hydrology/lulc/2025/overlay.png",
+      "bounds": {
+        "north": 19.09682405,
+        "south": 19.03616096,
+        "east": 72.88881849,
+        "west": 72.82504466
+      }
+    },
+    {
+      "year": 2026,
+      "overlay": "/data/hydrology/lulc/2026/overlay.png",
+      "bounds": {
+        "north": 19.09682405,
+        "south": 19.03616096,
+        "east": 72.88881849,
+        "west": 72.82504466
+      }
+    }
+  ]
+}

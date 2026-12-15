@@ -9,7 +9,7 @@
 export const VISUAL_LOCK = Object.freeze({
   LOCKED: true,
 
-  /** Unlocked 2026-11-19: user asked to restore trees on the rejoined bank park. */
+  /** Unlocked: user restoring original bank trees (Mahim / Dharavi / Sion–Bandra). */
   freezeTrees: false,
   // Unlocked 2026-11-19: user asked pier→DTM attach (deck clearance preserved).
   freezeBridges: false,
@@ -19,29 +19,31 @@ export const VISUAL_LOCK = Object.freeze({
   freezeHudColors: true,
 
   vegetation: Object.freeze({
-    maxInstances: 18000,
-    stepM: 10,
+    /* Restored denser original bank canopy (user 2026-12-15 — Mahim / Dharavi view). */
+    maxInstances: 60000,
+    stepM: 5,
     seed: 0x51e9a01,
-    buildingClearM: 16,
-    buildingFootprintPadM: 10,
-    roadClearM: 4,
-    bridgeClearM: 14,
+    buildingClearM: 14,
+    buildingFootprintPadM: 8,
+    roadClearM: 3.5,
+    bridgeClearM: 12,
     // Clear only near the main channel — mangrove flats stay plantable.
-    riverClearFrac: 0.55,
-    /* Densify vacant Sion–Bandra / BKC flats (user 2026-12-14). */
-    maxBankOutM: 380,
-    alongStepM: 7,
-    inlandKeepChance: 0.8,
-    farInlandKeepChance: 0.68,
-    nearBankKeepChance: 0.92,
-    flatFillKeepChance: 0.88,
-    overlayDensNear: 0.95,
-    overlayDensMid: 0.88,
-    overlayDensFar: 0.78,
-    vacantNoHitChance: 0.28,
-    osmGreenAreaDiv: 90,
-    osmGreenMaxN: 40,
-    osmGreenKeepChance: 0.7,
+    riverClearFrac: 0.42,
+    /* Densify vacant Sion–Bandra / BKC / Mahim flats. */
+    maxBankOutM: 650,
+    alongStepM: 5,
+    /* Satellite tiers: dense wetland only; light parks stay open. */
+    inlandKeepChance: 0.4,
+    farInlandKeepChance: 0.22,
+    nearBankKeepChance: 0.65,
+    flatFillKeepChance: 0.28,
+    overlayDensNear: 0.85,
+    overlayDensMid: 0.55,
+    overlayDensFar: 0.3,
+    vacantNoHitChance: 0.08,
+    osmGreenAreaDiv: 70,
+    osmGreenMaxN: 55,
+    osmGreenKeepChance: 0.82,
   }),
 
   water: Object.freeze({

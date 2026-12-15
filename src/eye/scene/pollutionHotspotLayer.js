@@ -20,6 +20,7 @@ import {
 
 import { state } from "../state.js";
 import { MITHI_NEIGHBORHOODS } from "../geo/mithiNeighborhoods.js";
+import { computeHotspotCameraPose } from "./pollution/hotspotCamera.js";
 
 export const HOTSPOT_SELECT_EVENT = "mithi-pollution-hotspot-select";
 export const HOTSPOT_UPDATED_EVENT = "mithi-pollution-hotspot-updated";
@@ -236,9 +237,10 @@ export function createPollutionHotspotLayer(dataset = {}, opts = {}) {
       root.name = `mithiPollutionHotspot_${h.rank}`;
       root.position.set(local.x, y, local.z);
       root.userData.hotspot = h;
-      const outer = ring(5.6, 9.4, COLOR_IDLE, 0.3);
-      const mid = ring(2.5, 4.7, COLOR_IDLE, 0.9);
-      const edge = ring(9.05, 9.7, COLOR_IDLE, 0.2);
+      // Area rings sized for under-bridge / bank read in 3D (screenshot reference).
+      const outer = ring(6.4, 11.2, 0xf5c518, 0.34);
+      const mid = ring(3.0, 5.6, 0x43a047, 0.88);
+      const edge = ring(1.15, 2.55, COLOR_IDLE, 0.95);
       const pinMat = new THREE.MeshBasicMaterial({ color: COLOR_IDLE });
       const pin = new THREE.Mesh(new THREE.ConeGeometry(0.78, 3.1, 16), pinMat);
       pin.rotation.x = Math.PI;
@@ -246,7 +248,7 @@ export function createPollutionHotspotLayer(dataset = {}, opts = {}) {
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 12), pinMat);
       head.position.y = 3.35;
       // Generous invisible pick target (raycasting ignores material.visible).
-      const hit = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(11, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
       hit.position.y = 2;
       hit.userData.hotspotId = h.id;
       let nearbyAreas = [];
@@ -271,12 +273,14 @@ export function createPollutionHotspotLayer(dataset = {}, opts = {}) {
       const p = n.userData.parts;
       const color = on ? COLOR_SELECTED : COLOR_IDLE;
       n.userData.selected = on;
-      p.outer.material.color.set(color);
-      p.outer.material.opacity = on ? 0.4 : 0.3;
-      p.mid.material.color.set(on ? 0xe53935 : color);
-      p.edge.material.color.set(color);
-      p.edge.material.opacity = on ? 0.9 : 0.2;
-      p.pinMat.color.set(color);
+      // Keep yellow → green → red area rings; selected brightens the rim.
+      p.outer.material.color.set(on ? 0xffe066 : 0xf5c518);
+      p.outer.material.opacity = on ? 0.5 : 0.34;
+      p.mid.material.color.set(on ? 0x66bb6a : 0x43a047);
+      p.mid.material.opacity = on ? 0.95 : 0.88;
+      p.edge.material.color.set(on ? COLOR_SELECTED : COLOR_IDLE);
+      p.edge.material.opacity = on ? 1 : 0.95;
+      p.pinMat.color.set(on ? COLOR_SELECTED : COLOR_IDLE);
       if (p.card) p.card.visible = on;
       for (const l of n.userData.neighborhoodLabels || []) if (l) l.element.hidden = !on;
     }
@@ -403,11 +407,22 @@ export function createPollutionHotspotLayer(dataset = {}, opts = {}) {
     const { x, y, z } = node.position;
     try {
       const in2d = !!window.__MM_SCENE__?.isMap2D?.();
-      window.__MM_SCENE__?.startGarbageFlight?.(
-        in2d ? { x, y: y + 400, z } : { x: x + 28, y: y + 32, z: z + 36 },
+      const bridges = dataset.bridges || dataset.bridgeSpans || [];
+      const trees = dataset.osm?.trees || [];
+      const pose = computeHotspotCameraPose(
         { x, y, z },
-        { durMs: focusOpts.durMs ?? 1200, fov: 48 },
+        {
+          isMap2D: in2d,
+          bridges,
+          trees,
+          stations,
+        },
       );
+      window.__MM_SCENE__?.startGarbageFlight?.(pose.toP, pose.toL, {
+        durMs: focusOpts.durMs ?? pose.durMs ?? 1100,
+        fov: pose.fov ?? 48,
+      });
+      h.cameraMode = pose.mode;
     } catch (err) {
       console.warn("[mithi-pollution-hotspot] camera", err?.message || err);
     }

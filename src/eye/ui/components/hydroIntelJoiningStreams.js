@@ -1,6 +1,6 @@
 /**
- * Hydro-intel Joining Streams board — NadiTwin /streams charts inside Mithi Charts.
- * Point-wise discharge (10 m), hoverable graphs, clickable streams → 3D/2D twin.
+ * Hydro-intel Joining Streams board — /streams charts inside Mithi Charts.
+ * Point-wise discharge (10 m), hover, card min/max, Main/Branch BOD·COD, Live/Historic clock.
  */
 import { attachChartHover } from "../chartHover.js";
 import {
@@ -9,6 +9,13 @@ import {
   fetchNadiTwinStreamProfile,
   fetchNadiTwinStreamSeries,
 } from "../../services/hydrology/naditwinApi.js";
+import {
+  ensureStreamsBodCod,
+  streamBodCodFor,
+  streamBodCodOriginal,
+  streamBodCodAtPoint,
+  fmtMgL,
+} from "../../data/streamsBodCod.js";
 import { state } from "../../state.js";
 
 const STREAM_COL = [
@@ -60,84 +67,236 @@ function km(m) {
   return `${(Number(m) / 1000).toFixed(3)} km`;
 }
 
+const BRANCH_ACCENT = ["#38bdf8", "#f0c14a", "#e879f9", "#34d399", "#fb923c"];
+
 function ensureStyles() {
-  if (document.getElementById("hip-js-styles")) return;
-  const s = document.createElement("style");
-  s.id = "hip-js-styles";
+  let s = document.getElementById("hip-js-styles");
+  if (!s) {
+    s = document.createElement("style");
+    s.id = "hip-js-styles";
+    document.head.appendChild(s);
+  }
   s.textContent = `
 .hip-joining-streams {
   position: absolute; inset: 0; z-index: 40;
   display: flex; flex-direction: column;
-  background: rgba(6, 14, 22, 0.96);
+  background:
+    radial-gradient(1200px 480px at 12% -10%, rgba(56, 189, 248, 0.12), transparent 55%),
+    radial-gradient(900px 420px at 88% 0%, rgba(240, 193, 74, 0.06), transparent 50%),
+    rgba(6, 12, 20, 0.97);
   overflow: hidden;
+  color: #e8f6fb;
+  font-family: var(--font-ui);
 }
 .hip-joining-streams[hidden] { display: none !important; }
 .hip-js-panel {
   flex: 1; min-height: 0; display: flex; flex-direction: column;
-  padding: 12px 14px 14px; gap: 10px; overflow: auto;
+  padding: 0 0 14px; gap: 10px; overflow: auto;
 }
-.hip-js-bar {
-  display: flex; justify-content: space-between; gap: 12px;
-  flex-wrap: wrap; align-items: flex-start;
+.hip-js-topbar {
+  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--gis-glass-border, rgba(180, 210, 230, 0.28));
+  background: rgba(6, 12, 20, 0.88);
+  backdrop-filter: blur(var(--gis-glass-blur, 18px));
 }
-.hip-js-title { font-size: 16px; font-weight: 800; color: #dff8ff; letter-spacing: 0.04em; }
-.hip-js-sub { font-size: 11px; color: rgba(190, 220, 230, 0.78); margin-top: 2px; font-weight: 600; }
+.hip-js-brand {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.hip-js-title {
+  font-size: 18px; font-weight: 800; color: #fff; letter-spacing: 0.08em;
+}
+.hip-js-sub {
+  font-size: 11px; color: rgba(190, 220, 230, 0.78); font-weight: 600;
+}
 .hip-js-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .hip-js-btn {
-  appearance: none; border: 1px solid rgba(255,255,255,0.18);
+  appearance: none; border: 1px solid rgba(255,255,255,0.2);
   background: rgba(12, 20, 32, 0.72); color: #e8f6fb;
-  padding: 7px 12px; font: 700 11px/1 var(--font-ui); letter-spacing: 0.04em;
+  padding: 8px 12px; font: 700 11px/1 var(--font-ui); letter-spacing: 0.04em;
   cursor: pointer; border-radius: 0;
 }
-.hip-js-btn:hover { border-color: rgba(125, 211, 252, 0.55); color: #7dd3fc; }
+.hip-js-btn:hover { border-color: var(--gis-accent-cyan-soft, rgba(56,189,248,0.55)); color: #7dd3fc; }
 .hip-js-btn--primary {
-  background: rgba(48, 174, 210, 0.28);
+  background: rgba(56, 189, 248, 0.22);
   border-color: rgba(125, 211, 252, 0.55);
+  color: #dff8ff;
+}
+.hip-js-body { padding: 0 14px; display: flex; flex-direction: column; gap: 10px; }
+.hip-js-block {
+  border: 1px solid var(--gis-glass-border, rgba(180, 210, 230, 0.22));
+  background: var(--gis-glass-deep, rgba(6, 12, 20, 0.55));
+  backdrop-filter: blur(12px);
+  padding: 12px 14px;
+}
+.hip-js-block__title {
+  margin: 0 0 10px; font-size: 13px; font-weight: 800; color: #dff8ff;
+  letter-spacing: 0.02em;
 }
 .hip-js-stream-list {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 8px;
 }
 .hip-js-sbtn {
   appearance: none; text-align: left; cursor: pointer; border-radius: 0;
   border: 1px solid rgba(255,255,255,0.14);
-  background: rgba(12, 20, 32, 0.55);
+  background: rgba(10, 18, 28, 0.55);
   color: #e8f6fb; padding: 10px 12px;
-  display: flex; flex-direction: column; gap: 4px;
+  display: flex; flex-direction: column; gap: 5px;
   transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
 }
-.hip-js-sbtn b { font-size: 13px; font-weight: 800; }
+.hip-js-sbtn b { font-size: 12px; font-weight: 800; line-height: 1.3; }
 .hip-js-sbtn span { font-size: 10px; color: rgba(190, 220, 230, 0.75); line-height: 1.35; }
-.hip-js-sbtn:hover { border-color: rgba(135, 220, 255, 0.45); }
+.hip-js-sbtn:hover { border-color: rgba(135, 220, 255, 0.45); background: rgba(16, 28, 40, 0.72); }
 .hip-js-sbtn.on {
-  background: rgba(20, 40, 58, 0.82);
-  border-color: rgba(125, 211, 252, 0.7);
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25), 0 0 16px rgba(56, 189, 248, 0.12);
+  background: rgba(14, 36, 54, 0.92);
+  border-color: rgba(125, 211, 252, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.28), 0 0 18px rgba(56, 189, 248, 0.14);
+  color: #fff;
 }
+.hip-js-sbtn.on span { color: rgba(210, 235, 245, 0.88); }
 .hip-js-sbtn .hip-js-dot {
-  width: 8px; height: 8px; border-radius: 0; display: inline-block; margin-right: 6px;
+  width: 8px; height: 8px; border-radius: 0; display: inline-block; margin-right: 7px;
+  vertical-align: middle; box-shadow: 0 0 8px currentColor;
+}
+.hip-js-section-row {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px;
+}
+.hip-js-chip {
+  appearance: none; border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(12, 20, 32, 0.65); color: #e8f6fb;
+  padding: 7px 11px; font: 700 10px/1.25 var(--font-ui); cursor: pointer; border-radius: 999px;
+}
+.hip-js-chip.on {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: rgba(125, 211, 252, 0.75);
+  color: #dff8ff;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.2);
+}
+.hip-js-control {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  justify-content: space-between;
+}
+.hip-js-mode-toggle {
+  display: inline-flex; gap: 0; border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(8, 16, 26, 0.7); padding: 3px;
+}
+.hip-js-mode-toggle .hip-js-chip {
+  border: 0; border-radius: 0; background: transparent; padding: 7px 12px;
+}
+.hip-js-mode-toggle .hip-js-chip.on[data-mode="live"] {
+  background: rgba(52, 211, 153, 0.22);
+  color: #bbf7d0;
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.45);
+}
+.hip-js-mode-toggle .hip-js-chip.on[data-mode="historic"] {
+  background: rgba(56, 189, 248, 0.22);
+  color: #dff8ff;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.4);
+}
+.hip-js-live-dot {
+  display: inline-block; width: 7px; height: 7px; margin-right: 6px;
+  border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399;
   vertical-align: middle;
+}
+.hip-js-clock {
+  font-size: 11px; color: rgba(190, 220, 230, 0.82); font-weight: 600;
+}
+.hip-js-clock b { color: #fff; font-weight: 800; }
+.hip-js-hist {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+}
+.hip-js-hist input, .hip-js-hist select, .hip-js-card__head select {
+  appearance: none; border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(12, 20, 32, 0.7); color: #e8f6fb;
+  padding: 6px 8px; font: 600 11px/1.2 var(--font-ui); border-radius: 0;
+}
+.hip-js-hist input[type="date"] {
+  background: #ffffff;
+  color: #0b1420;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  color-scheme: light;
+}
+.hip-js-hist input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.8;
+  cursor: pointer;
+}
+.hip-js-step {
+  display: inline-flex; align-items: center; gap: 0;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(10, 22, 34, 0.85);
+}
+.hip-js-step span {
+  padding: 0 10px; font: 700 10px/1 var(--font-ui); letter-spacing: 0.06em;
+  text-transform: uppercase; color: rgba(190, 220, 230, 0.75);
+}
+.hip-js-step button {
+  appearance: none; width: 30px; height: 30px; border: 0;
+  background: rgba(56, 189, 248, 0.12); color: #e8f6fb;
+  font: 800 14px/1 var(--font-ui); cursor: pointer;
+}
+.hip-js-step button:hover { background: rgba(56, 189, 248, 0.28); color: #7dd3fc; }
+.hip-js-step input {
+  width: 42px; text-align: center; border: 0; border-left: 1px solid rgba(255,255,255,0.12);
+  border-right: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.06); color: #fff;
+  font: 700 12px/1.2 var(--font-ui); padding: 7px 4px;
 }
 .hip-js-kpis {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px;
 }
 .hip-js-kpi {
   border: 1px solid rgba(255,255,255,0.12);
-  background: rgba(12, 20, 32, 0.5);
-  padding: 10px 12px; border-radius: 0;
+  background: rgba(10, 18, 28, 0.62);
+  padding: 12px 12px 11px; border-radius: 0;
 }
 .hip-js-kpi label {
-  display: block; font-size: 9px; font-weight: 700; letter-spacing: 0.08em;
-  text-transform: uppercase; color: rgba(190, 220, 230, 0.7); margin-bottom: 4px;
+  display: block; font-size: 10px; font-weight: 700; letter-spacing: 0.02em;
+  color: rgba(190, 220, 230, 0.72); margin-bottom: 6px;
 }
-.hip-js-kpi b { font-size: 16px; color: #fff; font-variant-numeric: tabular-nums; }
-.hip-js-kpi small { display: block; margin-top: 3px; font-size: 10px; color: rgba(190, 220, 230, 0.65); }
+.hip-js-kpi b {
+  font-size: 20px; color: #fff; font-variant-numeric: tabular-nums; font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.hip-js-kpi small { display: block; margin-top: 5px; font-size: 10px; color: rgba(190, 220, 230, 0.62); }
 .hip-js-meta {
   font-size: 11px; color: rgba(190, 220, 230, 0.78); line-height: 1.45;
 }
 .hip-js-meta .badge {
   display: inline-block; margin-left: 8px; padding: 2px 7px;
   border: 1px solid rgba(125, 211, 252, 0.4); color: #9fe7f6; font-size: 10px; font-weight: 700;
+}
+.hip-js-branch-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px;
+}
+.hip-js-branch {
+  appearance: none; text-align: left; width: 100%;
+  border: 1px solid rgba(255,255,255,0.14);
+  border-left-width: 3px;
+  background: rgba(10, 18, 28, 0.62);
+  padding: 11px 12px; cursor: pointer; border-radius: 0; color: inherit;
+}
+.hip-js-branch.on {
+  background: rgba(14, 32, 48, 0.88);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.22);
+}
+.hip-js-branch h4 {
+  margin: 0 0 4px; font-size: 12px; font-weight: 800; color: #dff8ff;
+}
+.hip-js-branch .hip-js-branch-sub {
+  font-size: 10px; color: rgba(190, 220, 230, 0.7); margin-bottom: 6px; line-height: 1.35;
+}
+.hip-js-branch .row {
+  display: flex; justify-content: space-between; gap: 8px;
+  font-size: 11px; color: rgba(190, 220, 230, 0.85); margin-top: 3px;
+}
+.hip-js-branch .row b { color: #fff; font-variant-numeric: tabular-nums; }
+.hip-js-twin {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+}
+.hip-js-twin p {
+  margin: 0; font-size: 11px; color: rgba(190, 220, 230, 0.78); line-height: 1.45; max-width: 640px;
 }
 .hip-js-charts {
   display: grid; grid-template-columns: 1fr; gap: 12px;
@@ -146,27 +305,33 @@ function ensureStyles() {
   .hip-js-charts { grid-template-columns: 1fr 1fr; }
 }
 .hip-js-card {
-  border: 1px solid rgba(255,255,255,0.12);
-  background: rgba(8, 16, 26, 0.72);
-  padding: 10px 12px 12px; border-radius: 0; min-width: 0;
+  border: 1px solid var(--gis-glass-border, rgba(180, 210, 230, 0.22));
+  background: rgba(8, 16, 26, 0.78);
+  padding: 12px 14px 14px; border-radius: 0; min-width: 0;
 }
 .hip-js-card__head {
   display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-  align-items: baseline; margin-bottom: 8px;
+  align-items: center; margin-bottom: 10px;
 }
 .hip-js-card__head h3 {
-  margin: 0; font-size: 12px; font-weight: 800; color: #dff8ff; letter-spacing: 0.03em;
-}
-.hip-js-card__head select {
-  appearance: none; border: 1px solid rgba(255,255,255,0.16);
-  background: rgba(12, 20, 32, 0.7); color: #e8f6fb;
-  padding: 5px 8px; font: 600 10px/1.2 var(--font-ui); border-radius: 0; max-width: 100%;
+  margin: 0; font-size: 12px; font-weight: 800; color: #dff8ff; letter-spacing: 0.02em;
 }
 .hip-js-svg-wrap { position: relative; width: 100%; overflow: hidden; }
 .hip-js-svg-wrap svg { display: block; width: 100%; height: auto; }
-.hip-js-note { font-size: 10px; color: rgba(190, 220, 230, 0.65); margin-top: 6px; }
+.hip-js-note { font-size: 10px; color: rgba(190, 220, 230, 0.65); margin-top: 8px; }
 .hip-js-err { color: #ff8f8f; font-size: 12px; font-weight: 700; }
 .hip-js-empty { padding: 24px; text-align: center; color: rgba(190, 220, 230, 0.7); }
+.hip-js-minmax {
+  appearance: none; width: 28px; height: 26px; padding: 0;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(12, 20, 32, 0.7); color: #e8f6fb;
+  font: 800 12px/1 var(--font-ui); cursor: pointer; border-radius: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.hip-js-minmax:hover { border-color: rgba(125, 211, 252, 0.55); color: #7dd3fc; }
+.hip-js-card.is-minimized .hip-js-svg-wrap,
+.hip-js-card.is-minimized .hip-js-note { display: none; }
+.hip-js-card.is-minimized { padding-bottom: 10px; }
 .hip-joining-streams .chart-tip {
   background: rgba(8, 16, 26, 0.96) !important;
   border: 1px solid rgba(125, 211, 252, 0.35) !important;
@@ -176,7 +341,6 @@ function ensureStyles() {
 }
 .hip-joining-streams .chart-tip__row .lb { color: rgba(190, 220, 230, 0.75) !important; }
 `;
-  document.head.appendChild(s);
 }
 
 function layout(opts = {}) {
@@ -265,6 +429,7 @@ export function applyJoiningStreamToScene(streamMeta, opts = {}) {
         idx: streamMeta?.idx ?? null,
         name,
         number: n,
+        section: streamMeta?.section ?? null,
         source: opts.source || "hydro-intel-joining-streams",
       },
     }));
@@ -288,6 +453,14 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
   let section = "all";
   let hydWin = "72";
   let lastSelected = null;
+  let mode = "live"; // live | historic
+  let histDate = "";
+  let histHour = "10";
+  let lastSections = [];
+  let lastLive = null;
+  let lastProfile = null;
+  /** @type {{ profile: boolean, hydro: boolean }} */
+  let cardMinimized = { profile: false, hydro: false };
 
   let overlay = host.querySelector("#hip-joining-streams");
   if (!overlay) {
@@ -301,29 +474,96 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
   function rememberSelection() {
     const s = streams[cur];
     if (!s) return;
-    lastSelected = { idx: s.idx ?? cur, name: s.name, number: streamNumberFromName(s.name) ?? (Number(s.idx) + 1) };
+    lastSelected = {
+      idx: s.idx ?? cur,
+      name: s.name,
+      number: streamNumberFromName(s.name) ?? (Number(s.idx) + 1),
+      section,
+    };
+  }
+
+  function historicAtIso() {
+    if (mode !== "historic" || !histDate) return null;
+    const hh = String(histHour || "10").padStart(2, "0");
+    return `${histDate}T${hh}:00:00+05:30`;
+  }
+
+  function applySectionToTwin(focusCamera = false) {
+    const s = streams[cur];
+    const n = streamNumberFromName(s?.name) ?? (Number(s?.idx) + 1);
+    if (!Number.isFinite(n)) return;
+    window.__MM_SCENE__?.selectJoiningStreamSection?.(n, section, {
+      focusCamera,
+      source: "joining-charts-section",
+    });
+    document.dispatchEvent(
+      new CustomEvent("joining-stream-section", {
+        detail: { number: n, section, name: s?.name || "", source: "charts" },
+      }),
+    );
+  }
+
+  function branchWqForStream(streamName, sectionMeta) {
+    const upstreamLabel = `Upstream ${String((streams[cur]?.idx ?? cur) + 1).padStart(2, "0")}`;
+    const base =
+      streamBodCodFor(streamName) ||
+      streamBodCodOriginal(streamName) ||
+      streamBodCodFor(upstreamLabel) ||
+      {};
+    // Per-branch sample from twin geometry tip/mid (Main + Branch 1 + Branch 2).
+    const n = streamNumberFromName(streamName) ?? (Number(streams[cur]?.idx) + 1);
+    const branches = window.__MM_SCENE__?.getJoiningUpstreamBranches?.(n) || [];
+    const j = Number.isFinite(Number(sectionMeta?.j)) ? Number(sectionMeta.j) : 0;
+    const rec = branches[j] || branches[0] || null;
+    const pts = rec?.orderedPts?.length ? rec.orderedPts : rec?.pts || [];
+    const tip = pts[pts.length - 1] || null;
+    const mid = pts[Math.floor(pts.length * 0.55)] || tip;
+    let sample = null;
+    if (rec && mid && Number.isFinite(mid.lon) && Number.isFinite(mid.lat)) {
+      sample =
+        window.RiverEyeJoiningStreams?.getStreamSampleAtPoint?.(rec, mid) ||
+        streamBodCodAtPoint(rec, mid.lon, mid.lat) ||
+        streamBodCodOriginal(rec, mid.lon, mid.lat);
+    } else if (rec) {
+      sample =
+        window.RiverEyeJoiningStreams?.getStreamSampleAtPoint?.(rec, tip) ||
+        streamBodCodOriginal(rec);
+    }
+    return {
+      bod: sample?.bod ?? sample?.bodMean ?? base.bodMean ?? base.bod ?? null,
+      cod: sample?.cod ?? sample?.codMean ?? base.codMean ?? base.cod ?? null,
+      source: sample ? "branch pixel" : "stream BOD/COD",
+    };
   }
 
   async function loadCatalogue() {
     const pack = await fetchNadiTwinStreams();
     const list = pack?.data?.streams || pack?.raw?.streams || [];
     if (!Array.isArray(list) || !list.length) {
-      throw new Error(pack?.data?.error || pack?.raw?.error || "No joining streams returned by NadiTwin");
+      throw new Error(pack?.data?.error || pack?.raw?.error || "No joining streams returned");
     }
     streams = list;
     if (cur >= streams.length) cur = 0;
   }
 
+  function streamLabel(s, i = 0) {
+    const idx = s?.idx ?? i;
+    const no = String(s?.no || String(idx + 1).padStart(2, "0")).padStart(2, "0");
+    const label = s?.label || s?.name || `Stream ${no}`;
+    return { no, label, title: `${no} · ${label}` };
+  }
+
   function streamButtonsHtml() {
     return streams.map((s, i) => {
       const idx = s.idx ?? i;
+      const { title } = streamLabel(s, i);
       const sub = s.n_branches
         ? `${km(s.length_m)} + ${s.n_branches} branch${s.n_branches > 1 ? "es" : ""} = ${km(s.total_length_m)} · ${s.n_chainages} chainages`
         : `${km(s.length_m)} · ${s.n_chainages} chainages`;
       const col = STREAM_COL[idx % STREAM_COL.length];
       return `<button type="button" class="hip-js-sbtn${idx === cur ? " on" : ""}" data-idx="${idx}">
-        <b><span class="hip-js-dot" style="background:${col}"></span>${esc(s.name)}</b>
-        <span>${esc(sub)}${s.joins ? ` · joins ${esc(s.joins)}` : ""}</span>
+        <b><span class="hip-js-dot" style="background:${col};color:${col}"></span>${esc(title)}</b>
+        <span>${esc(sub)}</span>
       </button>`;
     }).join("");
   }
@@ -334,18 +574,92 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
       ? `${fq(M.min.q)} – ${fq(M.max.q)} m³/s`
       : "—";
     const rangeSub = M?.min && M?.max
-      ? `Min ${fq(M.min.q)} at ${esc(M.min.chainage)} · Max ${fq(M.max.q)} at ${esc(M.max.chainage)}`
+      ? `Min at ${esc(M.min.chainage)} · Max at ${esc(M.max.chainage)}`
       : "";
     return `
-      <div class="hip-js-kpi"><label>Discharge now (avg)</label><b>${fq(live?.q_avg_now)} m³/s</b><small>selected stream / section</small></div>
+      <div class="hip-js-kpi"><label>Discharge now (average)</label><b>${fq(live?.q_avg_now)} m³/s</b></div>
       <div class="hip-js-kpi"><label>Discharge range</label><b>${esc(range)}</b><small>${rangeSub}</small></div>
-      <div class="hip-js-kpi"><label>Forecast peak (24 h)</label><b>${fq(live?.q_avg_peak24)} m³/s</b><small>average of selection</small></div>
+      <div class="hip-js-kpi"><label>Forecast discharge (peak, next 24 h)</label><b>${fq(live?.q_avg_peak24)} m³/s</b><small>average of the selection</small></div>
       <div class="hip-js-kpi"><label>Rainfall now</label><b>${fmm(live?.rain_now_mm)} mm</b><small>this hour</small></div>
       <div class="hip-js-kpi"><label>Temperature now</label><b>${live?.temp_now_c == null ? "—" : `${Number(live.temp_now_c).toFixed(1)} °C`}</b><small>air, Mithi area</small></div>
       <div class="hip-js-kpi"><label>Outfall discharge</label><b>${fq(live?.q_outfall_now)} m³/s</b><small>at confluence</small></div>`;
   }
 
+  function sectionChipsHtml(sections) {
+    const s = streams[cur];
+    const nAll = sections?.reduce((a, x) => a + (Number(x.n_chainages) || 0), 0) || s?.n_chainages || 0;
+    const chips = [
+      `<button type="button" class="hip-js-chip${section === "all" ? " on" : ""}" data-section="all">All sections — average (${nAll || "—"} chainages)</button>`,
+    ];
+    for (const sec of sections || []) {
+      const j = String(sec.j);
+      const label = `${sec.name || `Section ${j}`} · ${km(sec.length_m)} · ${sec.n_chainages ?? "—"} ch`;
+      chips.push(
+        `<button type="button" class="hip-js-chip${String(section) === j ? " on" : ""}" data-section="${esc(j)}">${esc(label)}</button>`,
+      );
+    }
+    return chips.join("");
+  }
+
+  function branchCardsHtml(live, streamName) {
+    const sections = live?.sections || [];
+    const streamJoins = streams[cur]?.joins || "Main stream (Mithi River)";
+    if (!sections.length) {
+      const wq = branchWqForStream(streamName, { j: 0 });
+      return `<button type="button" class="hip-js-branch on" data-section="all" style="border-left-color:${BRANCH_ACCENT[0]}">
+        <h4>Main line</h4>
+        <div class="hip-js-branch-sub">outfall to ${esc(streamJoins)}</div>
+        <div class="row"><span>average</span><b>${fq(live?.q_avg_now)} m³/s</b></div>
+        <div class="row"><span>at its end</span><b>${fq(live?.q_outfall_now)} m³/s</b></div>
+        <div class="row"><span>BOD</span><b>${fmtMgL(wq.bod)} mg/L</b></div>
+        <div class="row"><span>COD</span><b>${fmtMgL(wq.cod)} mg/L</b></div>
+      </button>`;
+    }
+    return sections
+      .map((sec, i) => {
+        const wq = branchWqForStream(streamName, sec);
+        const on = String(section) === String(sec.j) || (section === "all" && sec.j === 0);
+        const accent = BRANCH_ACCENT[i % BRANCH_ACCENT.length];
+        const meta = lastSections.find((x) => String(x.j) === String(sec.j)) || sec;
+        const join = meta.joins
+          ? `joins ${meta.joins.section} at ${meta.joins.at_label || meta.joins.at_m}`
+          : sec.j === 0
+            ? `outfall to ${streamJoins}`
+            : "";
+        const sub = `${km(sec.length_m)} · ${sec.n_chainages ?? meta.n_chainages ?? "—"} ch${join ? ` · ${join}` : ""}`;
+        return `<button type="button" class="hip-js-branch${on ? " on" : ""}" data-section="${esc(String(sec.j))}" style="border-left-color:${accent}">
+          <h4>${esc(sec.name || `Section ${sec.j}`)}</h4>
+          <div class="hip-js-branch-sub">${esc(sub)}</div>
+          <div class="row"><span>average</span><b>${fq(sec.q_avg_now)} m³/s</b></div>
+          <div class="row"><span>at its end</span><b>${fq(sec.q_end_now)} m³/s</b></div>
+          <div class="row"><span>BOD</span><b>${fmtMgL(wq.bod)} mg/L</b></div>
+          <div class="row"><span>COD</span><b>${fmtMgL(wq.cod)} mg/L</b></div>
+        </button>`;
+      })
+      .join("");
+  }
+
+  function syncCardChrome() {
+    ["profile", "hydro"].forEach((which) => {
+      const card = overlay.querySelector(`[data-card="${which}"]`);
+      const btn = overlay.querySelector(`#hip-js-minmax-${which}`);
+      if (!card || !btn) return;
+      const minimized = !!cardMinimized[which];
+      card.classList.toggle("is-minimized", minimized);
+      btn.title = minimized ? "Maximize" : "Minimize";
+      btn.setAttribute("aria-label", minimized ? "Maximize chart" : "Minimize chart");
+      btn.setAttribute("aria-expanded", minimized ? "false" : "true");
+      btn.textContent = minimized ? "▴" : "▾";
+    });
+  }
+
+  function toggleCardMinmax(which) {
+    cardMinimized[which] = !cardMinimized[which];
+    syncCardChrome();
+  }
+
   function renderProfileChart(profile) {
+    lastProfile = profile;
     const secs = (profile?.sections || []).filter((x) => section === "all" || String(x.j) === String(section));
     const rows = secs.flatMap((x) => (x.rows || []).map((r) => ({ ...r, sectionName: x.name, j: x.j })));
     const wrap = overlay.querySelector("#hip-js-profile-wrap");
@@ -386,7 +700,7 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
         <text x="12" y="${L.padT + L.plotH / 2}" fill="${C.muted}" font-size="9" text-anchor="middle" transform="rotate(-90,12,${L.padT + L.plotH / 2})">Discharge (m³/s)</text>
       </svg>`;
     if (note) {
-      note.textContent = "solid = discharge now · dashed = forecast peak (next 24 h) · click a point to focus that chainage on the twin";
+      note.textContent = "solid = discharge now · dashed = forecast peak (next 24 h)";
     }
     const svg = wrap.querySelector("svg");
     attachChartHover(svg, {
@@ -412,6 +726,7 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
         if (!r) return;
         rememberSelection();
         applyJoiningStreamToScene(lastSelected, { source: "profile-chainage" });
+        applySectionToTwin(false);
         const s = streams[cur];
         const len = Number(s?.length_m || s?.total_length_m || xs[xs.length - 1] || 1);
         const pct = Math.max(0, Math.min(1, Number(r.ch_m) / Math.max(1e-6, len)));
@@ -429,13 +744,19 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
     const title = overlay.querySelector("#hip-js-hydro-title");
     if (!wrap) return;
     const win = HYD_WINDOWS.find((w) => w.value === hydWin) || HYD_WINDOWS[1];
-    if (title) title.textContent = `Discharge (m³/s) — ${win.label}`;
+    const at = historicAtIso();
+    if (title) {
+      title.textContent = at
+        ? `Discharge (m³/s) — historic @ ${histDate} ${String(histHour).padStart(2, "0")}:00 IST`
+        : `Discharge (m³/s) — ${win.label}`;
+    }
     wrap.innerHTML = `<div class="hip-js-empty">Loading hydrograph…</div>`;
     try {
       const pack = await fetchNadiTwinStreamSeries(cur, {
         section,
         hours: win.hours,
         fh: win.fh,
+        ...(at ? { at } : {}),
       });
       const S = pack?.data || pack?.raw || {};
       const times = S.times || [];
@@ -460,7 +781,8 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
       const scY = scaleLinear([0, yMax], [L.padT + L.plotH, L.padT]);
       const scRain = scaleLinear([0, rainMax], [L.padT, L.padT + L.plotH * 0.35]);
       const ticks = niceTicks(0, yMax, 4);
-      const nowX = times.length ? scX(Math.max(0, times.length - 1)) : null;
+      const nowIdx = Math.max(0, times.length - 1);
+      const nowX = !at && nowIdx < xs.length ? scX(nowIdx) : null;
       const fmtT = (i) => {
         const iso = allT[i];
         if (!iso) return "";
@@ -493,7 +815,9 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
           <text x="${L.padL + L.plotW / 2}" y="${L.H - 4}" fill="${C.muted}" font-size="9" text-anchor="middle">Time (IST)</text>
         </svg>`;
       if (note) {
-        note.textContent = "Live discharge (solid) · Forecast (dashed) · Rainfall bars from top · hover for values";
+        note.textContent = at
+          ? "Historic discharge (solid) · Forecast (dashed)"
+          : "Live discharge (solid) · Forecast (dashed) · Rainfall bars from top";
       }
       const svg = wrap.querySelector("svg");
       attachChartHover(svg, {
@@ -503,7 +827,7 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
         decimals: 3,
         lineColor: "rgba(223, 248, 255, 0.55)",
         series: [
-          { label: "Live Q", color: C.observed, ys: ysObs },
+          { label: at ? "Historic Q" : "Live Q", color: C.observed, ys: ysObs },
           { label: "Forecast Q", color: C.forecast, ys: ysFc },
           { label: "Rain mm", color: C.rain, ys: ysRain, fmt: (v) => (Number.isFinite(v) ? `${v.toFixed(1)} mm` : "—") },
         ],
@@ -513,32 +837,91 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
     }
   }
 
+  function syncModeUi() {
+    overlay.querySelectorAll("[data-mode]").forEach((b) => {
+      b.classList.toggle("on", b.getAttribute("data-mode") === mode);
+    });
+    const hist = overlay.querySelector("#hip-js-hist");
+    if (hist) hist.hidden = mode !== "historic";
+    const step = overlay.querySelector("#hip-js-step");
+    if (step) step.hidden = mode !== "historic";
+    const liveDot = overlay.querySelector("#hip-js-live-label");
+    if (liveDot) {
+      liveDot.innerHTML =
+        mode === "live"
+          ? `<span class="hip-js-live-dot" aria-hidden="true"></span>Live`
+          : `Live`;
+    }
+  }
+
+  function nudgeHistoricHour(delta) {
+    const step = Math.max(1, Number(overlay.querySelector("#hip-js-step-val")?.value) || 1);
+    let h = Number(histHour) || 0;
+    h = ((h + delta * step) % 24 + 24) % 24;
+    histHour = String(h).padStart(2, "0");
+    const sel = overlay.querySelector("#hip-js-hist-hour");
+    if (sel) sel.value = histHour;
+    if (mode === "historic") void loadStreamData();
+  }
+
+  function setSection(next, { reload = true, focusCamera = false } = {}) {
+    section = next == null || next === "" ? "all" : next;
+    rememberSelection();
+    overlay.querySelectorAll("[data-section]").forEach((el) => {
+      const v = el.getAttribute("data-section");
+      const on = String(v) === String(section) || (section === "all" && v === "all");
+      el.classList.toggle("on", on);
+    });
+    // Highlight Main / Branch on the twin (works while dock is minimized).
+    applySectionToTwin(focusCamera);
+    if (reload) void loadStreamData();
+  }
+
   async function loadStreamData() {
     const my = ++token;
     const meta = overlay.querySelector("#hip-js-meta");
     const kpis = overlay.querySelector("#hip-js-kpis");
-    if (meta) meta.innerHTML = "Loading live discharge…";
+    const chips = overlay.querySelector("#hip-js-section-chips");
+    const branches = overlay.querySelector("#hip-js-branches");
+    if (meta) meta.innerHTML = mode === "historic" ? "Loading historic discharge…" : "Loading live discharge…";
     if (kpis) kpis.innerHTML = `<div class="hip-js-empty">Loading…</div>`;
     try {
+      await ensureStreamsBodCod().catch(() => {});
+      const at = historicAtIso();
       const [livePack, profPack] = await Promise.all([
-        fetchNadiTwinStreamLive(cur, section),
-        fetchNadiTwinStreamProfile(cur),
+        fetchNadiTwinStreamLive(cur, section, at ? { at } : {}),
+        fetchNadiTwinStreamProfile(cur, at ? { at } : {}),
       ]);
       if (my !== token) return;
       const live = livePack?.data || livePack?.raw || {};
       const profile = profPack?.data || profPack?.raw || {};
+      lastLive = live;
       const s = streams[cur];
-      const dt = live.data_type || profile.data_type || "";
-      if (meta) {
-        meta.innerHTML = `Live clock: <b>${new Date().toLocaleString()}</b>
-          <span class="badge">${esc(dt || "MODELLED")}</span>
-          · ${esc(s?.name || `Stream ${cur}`)}
-          · ${s?.n_chainages ?? "—"} chainages @ ${s?.step_m ?? 10} m`;
+      const catSecs = s?.sections || live?.stream?.sections || [];
+      const liveSecs = live?.sections || profile?.sections || [];
+      // Merge catalogue joins/meta with live discharge per section.
+      lastSections = (liveSecs.length ? liveSecs : catSecs).map((sec) => {
+        const metaSec = catSecs.find((x) => String(x.j) === String(sec.j)) || {};
+        return { ...metaSec, ...sec, joins: sec.joins || metaSec.joins };
+      });
+      const clockLabel = at
+        ? new Date(at).toLocaleString(undefined, { timeZone: "Asia/Kolkata" })
+        : new Date().toLocaleString();
+      const { title } = streamLabel(s, cur);
+      const clockEl = overlay.querySelector("#hip-js-clock");
+      if (clockEl) {
+        clockEl.innerHTML = `Simulation clock: <b>${esc(clockLabel)}</b> (${mode === "historic" ? "historic" : "live"})`;
       }
+      if (meta) {
+        meta.innerHTML = `${esc(title)} · ${s?.n_chainages ?? "—"} chainages @ ${s?.step_m ?? 10} m`;
+      }
+      if (chips) chips.innerHTML = sectionChipsHtml(lastSections);
+      if (branches) branches.innerHTML = branchCardsHtml(live, s?.name || s?.label);
       if (kpis) kpis.innerHTML = kpiHtml(live);
       renderProfileChart(profile);
       await renderHydroChart();
       rememberSelection();
+      applySectionToTwin(false);
     } catch (err) {
       if (my !== token) return;
       if (meta) meta.innerHTML = `<span class="hip-js-err">${esc(err.message || "Failed to load stream")}</span>`;
@@ -550,8 +933,8 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
     overlay.querySelector("#hip-js-apply")?.addEventListener("click", () => {
       rememberSelection();
       applyJoiningStreamToScene(lastSelected, { source: "charts-apply" });
+      applySectionToTwin(true);
       close({ applyScene: false });
-      // Close whole charts panel so user sees the twin with the selected stream.
       ctx.onApplyToScene?.(lastSelected);
     });
     overlay.querySelector("#hip-js-stream-list")?.addEventListener("click", (e) => {
@@ -565,51 +948,142 @@ export function mountJoiningStreamsBoard(host, ctx = {}) {
       });
       void loadStreamData();
     });
+    overlay.querySelector("#hip-js-mode-row")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-mode]");
+      if (!btn) return;
+      mode = btn.getAttribute("data-mode") === "historic" ? "historic" : "live";
+      if (mode === "historic" && !histDate) {
+        const d = new Date();
+        d.setDate(d.getDate() - 3);
+        histDate = d.toISOString().slice(0, 10);
+      }
+      syncModeUi();
+      void loadStreamData();
+    });
+    overlay.querySelector("#hip-js-hist-date")?.addEventListener("change", (e) => {
+      histDate = e.target.value || "";
+      if (mode === "historic") void loadStreamData();
+    });
+    overlay.querySelector("#hip-js-hist-hour")?.addEventListener("change", (e) => {
+      histHour = e.target.value || "10";
+      if (mode === "historic") void loadStreamData();
+    });
+    overlay.querySelector("#hip-js-section-chips")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-section]");
+      if (!btn) return;
+      setSection(btn.getAttribute("data-section"), { reload: true, focusCamera: false });
+    });
+    overlay.querySelector("#hip-js-branches")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-section]");
+      if (!btn) return;
+      setSection(btn.getAttribute("data-section"), { reload: true, focusCamera: true });
+    });
     overlay.querySelector("#hip-js-hyd-win")?.addEventListener("change", (e) => {
       hydWin = e.target.value || "72";
       void renderHydroChart();
     });
+    overlay.querySelector("#hip-js-minmax-profile")?.addEventListener("click", () => toggleCardMinmax("profile"));
+    overlay.querySelector("#hip-js-minmax-hydro")?.addEventListener("click", () => toggleCardMinmax("hydro"));
+    overlay.querySelector("#hip-js-step-back")?.addEventListener("click", () => nudgeHistoricHour(-1));
+    overlay.querySelector("#hip-js-step-fwd")?.addEventListener("click", () => nudgeHistoricHour(1));
+  }
+
+  function defaultHistDate() {
+    const d = new Date();
+    d.setDate(d.getDate() - 3);
+    return d.toISOString().slice(0, 10);
   }
 
   async function render() {
     open = true;
     overlay.hidden = false;
+    if (!histDate) histDate = defaultHistDate();
+    const hourOpts = Array.from({ length: 24 }, (_, h) => {
+      const v = String(h).padStart(2, "0");
+      return `<option value="${v}"${v === String(histHour).padStart(2, "0") ? " selected" : ""}>${v}:00 IST</option>`;
+    }).join("");
     overlay.innerHTML = `
       <div class="hip-js-panel">
-        <div class="hip-js-bar">
-          <div>
+        <div class="hip-js-topbar">
+          <div class="hip-js-brand">
             <div class="hip-js-title">JOINING STREAMS</div>
-            <div class="hip-js-sub">NadiTwin · discharge every 10 m · click a stream · hover charts · show on 2D/3D twin</div>
+            <div class="hip-js-sub">Mithi River Streams · discharge every 10 m</div>
           </div>
           <div class="hip-js-actions">
-            <button type="button" class="hip-js-btn hip-js-btn--primary" id="hip-js-apply" title="Close charts and focus this stream on the twin">Show on map</button>
+            <button type="button" class="hip-js-btn hip-js-btn--primary" id="hip-js-apply" title="Focus this stream on the 2D/3D twin">Show on twin</button>
             <button type="button" class="hip-js-btn" id="hip-js-close">Close</button>
           </div>
         </div>
-        <div id="hip-js-stream-list" class="hip-js-stream-list"><div class="hip-js-empty">Loading streams…</div></div>
-        <div id="hip-js-meta" class="hip-js-meta"></div>
-        <div id="hip-js-kpis" class="hip-js-kpis"></div>
-        <div class="hip-js-charts">
-          <section class="hip-js-card">
-            <div class="hip-js-card__head">
-              <h3>Discharge along chainage (m³/s)</h3>
-            </div>
-            <div id="hip-js-profile-wrap" class="hip-js-svg-wrap"></div>
-            <div id="hip-js-profile-note" class="hip-js-note"></div>
+        <div class="hip-js-body">
+          <section class="hip-js-block">
+            <h2 class="hip-js-block__title">Select a stream</h2>
+            <div id="hip-js-stream-list" class="hip-js-stream-list"><div class="hip-js-empty">Loading streams…</div></div>
+            <div class="hip-js-section-row" id="hip-js-section-chips" aria-label="Main and branch sections"></div>
           </section>
-          <section class="hip-js-card">
-            <div class="hip-js-card__head">
-              <h3 id="hip-js-hydro-title">Discharge (m³/s)</h3>
-              <select id="hip-js-hyd-win" aria-label="Hydrograph window">
-                ${HYD_WINDOWS.map((w) => `<option value="${w.value}"${w.value === hydWin ? " selected" : ""}>${esc(w.label)}</option>`).join("")}
-              </select>
+
+          <section class="hip-js-block hip-js-control" id="hip-js-mode-row">
+            <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+              <div class="hip-js-mode-toggle" role="group" aria-label="Live or Historic">
+                <button type="button" class="hip-js-chip${mode === "live" ? " on" : ""}" data-mode="live" id="hip-js-live-label"><span class="hip-js-live-dot" aria-hidden="true"></span>Live</button>
+                <button type="button" class="hip-js-chip${mode === "historic" ? " on" : ""}" data-mode="historic">Historic</button>
+              </div>
+              <div class="hip-js-hist" id="hip-js-hist"${mode === "historic" ? "" : " hidden"}>
+                <input type="date" id="hip-js-hist-date" value="${esc(histDate)}" aria-label="Historic date"/>
+                <select id="hip-js-hist-hour" aria-label="Historic hour">${hourOpts}</select>
+              </div>
+              <div class="hip-js-clock" id="hip-js-clock">Simulation clock: —</div>
             </div>
-            <div id="hip-js-hydro-wrap" class="hip-js-svg-wrap"></div>
-            <div id="hip-js-hydro-note" class="hip-js-note"></div>
+            <div class="hip-js-step" id="hip-js-step"${mode === "historic" ? "" : " hidden"} title="Step historic hour">
+              <span>Manual step</span>
+              <button type="button" id="hip-js-step-back" aria-label="Step back">−</button>
+              <input id="hip-js-step-val" type="number" min="1" max="24" value="1" aria-label="Step hours"/>
+              <button type="button" id="hip-js-step-fwd" aria-label="Step forward">+</button>
+            </div>
           </section>
+
+          <div id="hip-js-meta" class="hip-js-meta"></div>
+          <div id="hip-js-kpis" class="hip-js-kpis"></div>
+          <div id="hip-js-branches" class="hip-js-branch-grid" aria-label="Main and branch BOD COD"></div>
+
+          <section class="hip-js-block hip-js-twin">
+            <div>
+              <h2 class="hip-js-block__title" style="margin-bottom:4px">Digital twin — selected stream</h2>
+              <p>Click a stream or branch · Show on twin focuses the 2D/3D view.</p>
+            </div>
+            <button type="button" class="hip-js-btn hip-js-btn--primary" id="hip-js-apply-2">Show on twin</button>
+          </section>
+
+          <div class="hip-js-charts">
+            <section class="hip-js-card" data-card="profile">
+              <div class="hip-js-card__head">
+                <h3>Discharge along the chainage (m³/s) — now and forecast</h3>
+                <button type="button" class="hip-js-minmax" id="hip-js-minmax-profile" title="Minimize" aria-label="Minimize chart" aria-expanded="true">▾</button>
+              </div>
+              <div id="hip-js-profile-wrap" class="hip-js-svg-wrap"></div>
+              <div id="hip-js-profile-note" class="hip-js-note"></div>
+            </section>
+            <section class="hip-js-card" data-card="hydro">
+              <div class="hip-js-card__head">
+                <h3 id="hip-js-hydro-title">Discharge (m³/s) — past 72 h + 24 h forecast</h3>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <select id="hip-js-hyd-win" aria-label="Hydrograph window">
+                    ${HYD_WINDOWS.map((w) => `<option value="${w.value}"${w.value === hydWin ? " selected" : ""}>${esc(w.label)}</option>`).join("")}
+                  </select>
+                  <button type="button" class="hip-js-minmax" id="hip-js-minmax-hydro" title="Minimize" aria-label="Minimize chart" aria-expanded="true">▾</button>
+                </div>
+              </div>
+              <div id="hip-js-hydro-wrap" class="hip-js-svg-wrap"></div>
+              <div id="hip-js-hydro-note" class="hip-js-note"></div>
+            </section>
+          </div>
         </div>
       </div>`;
     bindUi();
+    overlay.querySelector("#hip-js-apply-2")?.addEventListener("click", () => {
+      overlay.querySelector("#hip-js-apply")?.click();
+    });
+    syncModeUi();
+    syncCardChrome();
     try {
       await loadCatalogue();
       const list = overlay.querySelector("#hip-js-stream-list");

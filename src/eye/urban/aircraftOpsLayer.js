@@ -21,8 +21,10 @@ export function createAircraftOpsLayer(dataset, opts = {}) {
   const taxiRoutes = dataset.osm?.taxiRoutes || [];
   if (!stands.length && !taxiRoutes.length) return { group, update() {}, setVisible() {} };
   const lite = !!opts.lite;
-  const standLimit = lite ? Math.min(stands.length, 24) : stands.length;
-  const taxiLimit = lite ? Math.min(taxiRoutes.length, 2) : taxiRoutes.length;
+  const taxiOnly = !!opts.taxiOnly;
+  const standLimit = taxiOnly ? 0 : lite ? Math.min(stands.length, 24) : stands.length;
+  // Keep several movers on E1 / parallel taxiways so the SE tip reads as operational.
+  const taxiLimit = lite ? Math.min(taxiRoutes.length, 3) : Math.min(taxiRoutes.length, 5);
 
   const aircraft = [];
   const gse = [];
@@ -89,14 +91,21 @@ export function createAircraftOpsLayer(dataset, opts = {}) {
     root.userData.kind = "taxi";
     root.userData.path = pts;
     root.userData.t = (i * 0.37) % 1;
-    root.userData.speed = 0.01 + i * 0.003;
+    // Slightly faster so taxi motion is obvious from overview / SE tip.
+    root.userData.speed = 0.018 + i * 0.004;
     enableNavLights(root);
     placeOnPath(root, pts, root.userData.t);
     group.add(root);
     aircraft.push(root);
   }
 
-  console.info("[aircraftOps]", { parked: stands.length, taxi: taxiRoutes.length, gse: gse.length });
+  console.info("[aircraftOps]", {
+    parked: standLimit,
+    taxiMoving: aircraft.filter((a) => a.userData.kind === "taxi").length,
+    taxiRoutes: taxiRoutes.length,
+    gse: gse.length,
+    taxiOnly,
+  });
 
   return {
     group,

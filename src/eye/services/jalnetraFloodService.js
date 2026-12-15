@@ -56,19 +56,23 @@ let aoiPromise = null;
 
 /** Backend flood store (Postgres): repeated dates + overlays survive JalNetra expiry. */
 const STORE_BASE = "/api/flood-store";
-let storeDown = false;
+/** Soft backoff when store is unreachable — recover after Postgres/backend restarts. */
+let storeDownUntil = 0;
 
 async function storeFetch(path, options) {
-  if (storeDown) return null;
+  if (Date.now() < storeDownUntil) return null;
   try {
     const res = await fetch(`${STORE_BASE}${path}`, options);
     const type = res.headers.get("content-type") || "";
     if (res.status === 503 || /text\/html/i.test(type)) {
-      storeDown = true; // no backend here (e.g. static host) — stop retrying this session
+      // Backend/DB briefly down — retry after 20s instead of killing the session.
+      storeDownUntil = Date.now() + 20_000;
       return null;
     }
+    storeDownUntil = 0;
     return res.ok ? res : null;
   } catch {
+    storeDownUntil = Date.now() + 20_000;
     return null;
   }
 }
@@ -110,14 +114,18 @@ let archiving = null;
  * JalNetra deletes generated flood KMLs after a while. While the ids in a fresh catalog are valid,
  * download every scene once and keep it in the database so playback never depends on JalNetra again.
  */
-function archiveCatalogScenes(catalog, aoiHash) {
-  if (storeDown || archiving || !catalog?.scenes?.length) return;
+function archiveCatalogScenes(catalog, aoiOrHash) {
+  const aoiHash =
+    typeof aoiOrHash === "string"
+      ? aoiOrHash
+      : aoiOrHash?.aoiHash || aoiOrHash?.hash || "";
+  if (!aoiHash || Date.now() < storeDownUntil || archiving || !catalog?.scenes?.length) return;
   archiving = (async () => {
     const have = await storeStoredDates(aoiHash);
     const todo = catalog.scenes.filter((sc) => !have.has(sc.date)).reverse(); // newest first
     let next = 0;
     const worker = async () => {
-      while (next < todo.length && !storeDown) {
+      while (next < todo.length && Date.now() >= storeDownUntil) {
         const sc = todo[next++];
         try {
           const kml = await downloadFloodWaterKml(sc.kml_download_url || sc.kml_id);
@@ -710,6 +718,31 @@ function buildCatalog(response, aoiHash, meta) {
 
 export function getFloodSceneForDate(catalog, ymd) {
   return catalog?.scenes?.find((s) => s.date === ymd) || null;
+}
+
+/**
+ * Persist a live POST /api/flood-water body into Postgres flood-store (+ memory/local cache)
+ * so the simulation panel can open instantly and overlays survive JalNetra KML expiry.
+ */
+export async function ingestLiveFloodCatalog(response) {
+  if (!response?.datewise?.length) return null;
+  const aoi = await resolveAoi();
+  const fetchedAt = Date.now();
+  const key = catalogKey(aoi.aoiHash);
+  try {
+    localStorage.setItem(key, JSON.stringify({ response, fetchedAt }));
+  } catch {
+    /* ignore quota */
+  }
+  storeSaveCatalog(aoi.aoiHash, response);
+  catalogMemory = buildCatalog(response, aoi.aoiHash, { fetchedAt, fromCache: false });
+  archiveCatalogScenes(catalogMemory, aoi);
+  warmLatestScene(catalogMemory, aoi);
+  debug("ingest live flood catalog", {
+    scenes: catalogMemory.scenes.length,
+    latest: catalogMemory.latestDate,
+  });
+  return catalogMemory;
 }
 
 /** True when this session already holds the date's flood product (instant load). */

@@ -1400,6 +1400,7 @@ export function mountUI(root, {
   const nav = mountNavigationControls(root, {
     onOverview: () => {
       map2dData?.leave();
+      state.airportViewActive = false;
       setViewModeChrome("3d");
       onCamera("overview");
       nav.syncActive();
@@ -1409,13 +1410,15 @@ export function mountUI(root, {
     onAirport: () => {
       map2dData?.leave();
       setViewModeChrome("3d");
-      // Keep constructed 3D twin (no orthophoto force-on). Aerodrome geometry stays on.
+      // Keep constructed 3D twin (no orthophoto force-on). Fly straight to CSIA.
       window.__MM_SCENE__?.setAerodromeVisible?.(true);
       window.__MM_SCENE__?.focusAirport?.("overview");
+      state.airportViewActive = true;
       nav.syncActive();
     },
     onRiverSide: () => {
       // 2D map — preserve active 3D operation (Geology / WQ / Land Use / Pollution / Flood / Rain / Silt / Hotspots).
+      state.airportViewActive = false;
       setViewModeChrome("2d");
       onCamera("aerial");
       nav.syncActive();
@@ -1423,6 +1426,7 @@ export function mountUI(root, {
     on3D: (opts = {}) => {
       // 3D twin — clear 2D analysis layers; Geology / WQ / Pollution only.
       map2dData?.leave();
+      state.airportViewActive = false;
       setViewModeChrome("3d");
       let mid = 8000;
       const ch = dataset?.chainage;

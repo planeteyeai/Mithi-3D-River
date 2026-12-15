@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide";
+import { ChevronLeft, ChevronRight, Minimize2, Maximize2 } from "lucide";
 import * as THREE from "three";
 import { lucideHtml } from "../icons.js";
 import { state } from "../../state.js";
@@ -58,8 +58,33 @@ export function mountJoiningStreamsNav(root) {
   const wqEl = el.querySelector("#js-nav-wq");
   const dock = document.getElementById("joining-streams-dock");
   if (dock) el.appendChild(dock);
+  let dockMinimized = false;
+  const minmaxBtn = dock?.querySelector("#js-dock-minmax");
+  if (minmaxBtn) {
+    minmaxBtn.innerHTML = lucideHtml(Minimize2, { size: 13, strokeWidth: 2.25 });
+  }
+  function setDockMinimized(on) {
+    dockMinimized = !!on;
+    dock?.classList.toggle("is-minimized", dockMinimized);
+    if (minmaxBtn) {
+      minmaxBtn.setAttribute("aria-expanded", dockMinimized ? "false" : "true");
+      minmaxBtn.setAttribute(
+        "aria-label",
+        dockMinimized ? "Maximize joining streams panel" : "Minimize joining streams panel",
+      );
+      minmaxBtn.title = dockMinimized ? "Maximize" : "Minimize";
+      minmaxBtn.innerHTML = lucideHtml(dockMinimized ? Maximize2 : Minimize2, {
+        size: 13,
+        strokeWidth: 2.25,
+      });
+    }
+  }
   const byNumber = new Map();
   let selectedNumber = 1;
+  /** @type {string|number} "all" | 0 | 1 | 2 … */
+  let selectedSection = "all";
+  /** @type {Map<number, Array<{j:number,name:string,length_m?:number}>>} */
+  const sectionsByNumber = new Map();
   let positionPct = 0;
   let riverValues = { bod: null, cod: null };
   let riverSamples = [];
@@ -353,6 +378,19 @@ export function mountJoiningStreamsNav(root) {
       if (my !== dischargeToken) return null;
       const live = livePack?.data || livePack?.raw || {};
       const profile = profPack?.data || profPack?.raw || {};
+      const sectionMeta =
+        live.sections ||
+        live.stream?.sections ||
+        (profile.sections || []).map((s) => ({
+          j: s.j,
+          name: s.name,
+          length_m: s.length_m,
+          n_chainages: (s.rows || []).length,
+        })) ||
+        [];
+      if (Array.isArray(sectionMeta) && sectionMeta.length) {
+        sectionsByNumber.set(n, sectionMeta);
+      }
       const rows = (profile.sections || []).flatMap((s) => s.rows || []);
       const sortedRows = buildSortedRows(rows);
       const mm = live.minmax_now;
@@ -371,6 +409,7 @@ export function mountJoiningStreamsNav(root) {
         lengthM: Number.isFinite(lengthM) && lengthM > 0 ? lengthM : null,
         rows: sortedRows,
         sortedRows,
+        sections: sectionMeta,
         fetchedAt: Date.now(),
       };
       dischargeByNumber.set(n, pack);
@@ -428,6 +467,74 @@ export function mountJoiningStreamsNav(root) {
     }
   }
 
+  function paintBranchChips() {
+    if (!dock) return;
+    const host = dock.querySelector("#js-dock-branches");
+    if (!host) return;
+    const sections = sectionsByNumber.get(selectedNumber) || dischargeByNumber.get(selectedNumber)?.sections || [];
+    const twinBranches = window.__MM_SCENE__?.getJoiningUpstreamBranches?.(selectedNumber) || [];
+    // Prefer live/API section count; else twin logical Main+Branch count (09=3, 10=2).
+    const logical =
+      window.__MM_SCENE__?.getJoiningUpstreamLogicalSections?.(selectedNumber) || null;
+    const twinLogical = Array.isArray(logical) ? logical.length : 0;
+    const count =
+      sections.length > 1
+        ? sections.length
+        : Math.max(
+            sections.length,
+            twinLogical || Math.min(3, twinBranches.length),
+          );
+    if (count <= 1) {
+      host.hidden = true;
+      host.innerHTML = "";
+      return;
+    }
+    const chips = [];
+    for (let j = 0; j < count; j++) {
+      const meta = sections[j] || {};
+      const label = meta.name || (j === 0 ? "Main line" : `Branch ${j}`);
+      const tip =
+        j === 0
+          ? "Main line — longest stem for this stream (highlights on twin)"
+          : `Branch ${j} — side fork of this stream (highlights on twin)`;
+      const on =
+        String(selectedSection) === String(j) ||
+        (selectedSection === "all" && j === 0);
+      chips.push(
+        `<button type="button" class="js-dock-branch${on ? " on" : ""}" data-section="${j}" title="${tip}">${label}</button>`,
+      );
+    }
+    host.hidden = false;
+    host.innerHTML = chips.join("");
+  }
+
+  function selectSection(sectionJ, opts = {}) {
+    selectedSection = sectionJ == null || sectionJ === "" ? "all" : sectionJ;
+    const focusCamera = opts.focusCamera !== false;
+    window.__MM_SCENE__?.selectJoiningStreamSection?.(selectedNumber, selectedSection, {
+      focusCamera,
+      source: opts.source || "dock-section",
+    });
+    // Sync selectedRecord map to the highlighted branch geometry.
+    const branches = window.__MM_SCENE__?.getJoiningUpstreamBranches?.(selectedNumber) || [];
+    const j =
+      selectedSection === "all"
+        ? 0
+        : Math.max(0, Math.min(branches.length - 1, Math.round(Number(selectedSection)) || 0));
+    if (branches[j]) byNumber.set(selectedNumber, branches[j]);
+    paintBranchChips();
+    paintDock();
+    document.dispatchEvent(
+      new CustomEvent("joining-stream-section", {
+        detail: {
+          number: selectedNumber,
+          section: selectedSection,
+          source: opts.source || "dock-section",
+        },
+      }),
+    );
+  }
+
   function paintDock() {
     if (!dock) return;
     const n = selectedNumber;
@@ -437,7 +544,12 @@ export function mountJoiningStreamsNav(root) {
     dock.querySelector("#js-stream-kind").textContent = official.has(n) ? "Original Name" : "Neighbour Area";
     dock.querySelector("#js-stream-kind").classList.toggle("is-official", official.has(n));
     dock.querySelector("#js-stream-count").textContent = `${n} / 10`;
-    dock.querySelector("#js-stream-name").textContent = name;
+    const sectionLabel =
+      selectedSection === "all" || selectedSection === 0 || selectedSection === "0"
+        ? ""
+        : ` · ${sectionsByNumber.get(n)?.[Number(selectedSection)]?.name || `Branch ${selectedSection}`}`;
+    dock.querySelector("#js-stream-name").textContent = `${name}${sectionLabel}`;
+    paintBranchChips();
     const progress = positionPct / 100;
     const { bod, cod } = interpolatedWq(n, progress);
     const qPack = dischargeAtProgress(n, progress);
@@ -496,7 +608,12 @@ export function mountJoiningStreamsNav(root) {
   }
 
   function selectNumber(n) {
-    selectedNumber = Math.min(10, Math.max(1, Number(n) || 1));
+    // Circular: after 10 → 1, before 1 → 10
+    const count = Math.max(1, byNumber.size || 10);
+    let i = Math.round(Number(n) || 1) - 1;
+    i = ((i % count) + count) % count;
+    selectedNumber = i + 1;
+    selectedSection = "all";
     positionPct = 0;
     const rec = selectedRecord();
     const map2d =
@@ -512,6 +629,11 @@ export function mountJoiningStreamsNav(root) {
     } else {
       window.__MM_SCENE__?.selectJoiningStreamNumber?.(selectedNumber);
     }
+    // Keep Main highlighted by default; branch chips can switch while dock minimized.
+    window.__MM_SCENE__?.selectJoiningStreamSection?.(selectedNumber, "all", {
+      focusCamera: false,
+      source: "dock-number",
+    });
     window.setTimeout(() => {
       // Probe at source — camera already framed full stream in 2D (no tip-only pan).
       setPosition(0, { fly: !map2d, durMs: map2d ? 0 : 520 });
@@ -693,6 +815,8 @@ export function mountJoiningStreamsNav(root) {
     updateLiveData,
     getSelected: selectedRecord,
     getPosition: () => positionPct,
+    getSelectedSection: () => selectedSection,
+    selectSection,
     getRiverWq: (n = selectedNumber) => confluenceWq(n),
     getRiverSampleAtGeo,
     getStreamSampleAtPoint,
@@ -788,12 +912,35 @@ export function mountJoiningStreamsNav(root) {
   const dockClick = (selector, action) => dock?.querySelector(selector)?.addEventListener("click", (e) => {
     e.preventDefault(); e.stopPropagation(); action(e);
   });
-  dockClick("#js-stream-prev", () => selectNumber(selectedNumber - 1));
-  dockClick("#js-stream-next", () => selectNumber(selectedNumber + 1));
+  dockClick("#js-stream-prev", () => selectNumber(selectedNumber - 1)); // wraps to 10
+  dockClick("#js-stream-next", () => selectNumber(selectedNumber + 1)); // wraps to 1
   dockClick("#js-focus-foam", () => window.__MM_SCENE__?.focusJoiningStreamFoam?.());
   dockClick("#js-focus-all", () => window.__MM_SCENE__?.overviewJoiningStreams?.());
+  dockClick("#js-dock-minmax", () => setDockMinimized(!dockMinimized));
   dockClick("#js-step-back", () => setPosition(positionPct - stepSizePct(), { fly: true, durMs: 420 }));
   dockClick("#js-step-forward", () => setPosition(positionPct + stepSizePct(), { fly: true, durMs: 420 }));
+  dock?.querySelector("#js-dock-branches")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-section]");
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    selectSection(btn.getAttribute("data-section"), { focusCamera: true, source: "dock-branch" });
+  });
+  document.addEventListener("joining-stream-section", (e) => {
+    if (e.detail?.source === "dock-section" || e.detail?.source === "dock-branch") return;
+    const n = Number(e.detail?.number);
+    if (Number.isFinite(n) && n >= 1) selectedNumber = n;
+    if (e.detail?.section != null) selectedSection = e.detail.section;
+    paintBranchChips();
+    paintDock();
+  });
+  document.addEventListener("joining-stream-charts-select", (e) => {
+    const n = Number(e.detail?.number);
+    if (!Number.isFinite(n) || n < 1) return;
+    selectedNumber = n;
+    if (e.detail?.section != null) selectedSection = e.detail.section;
+    paintDock();
+  });
   dock?.addEventListener("pointerdown", (e) => e.stopPropagation());
   let scrubFlyTimer = 0;
   dock?.querySelector("#js-stream-scrubber")?.addEventListener("pointerdown", (e) => e.stopPropagation());

@@ -17,12 +17,13 @@
 .layers-panel,
 .lp-panel {
   width: var(--layers-panel-w) !important;
-  background: rgba(18, 35, 40, 0.55) !important;
-  backdrop-filter: blur(18px) !important;
-  -webkit-backdrop-filter: blur(18px) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  /* Denser navy glass so layer labels stay readable over the map */
+  background: rgba(6, 12, 20, 0.88) !important;
+  backdrop-filter: blur(18px) saturate(1.2) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.2) !important;
+  border: 1px solid var(--gis-glass-border, rgba(255, 255, 255, 0.14)) !important;
   border-radius: 14px !important;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25) !important;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.42) !important;
 }
 
 .lp-header,
@@ -152,6 +153,8 @@
   font-weight: 500;
   line-height: 1.2;
   min-width: 0;
+  /* Keep labels readable over bright terrain without retuning HUD palette. */
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
 }
 .lp-hint,
 .lp-row-label em,

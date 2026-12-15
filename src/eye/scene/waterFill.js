@@ -136,7 +136,8 @@ export function createWaterFill(
     transparent: true,
     opacity: 0.78,
     side: THREE.DoubleSide,
-    depthWrite: true,
+    // Don't occlude bank trees that sit in/near shallow blue sheets.
+    depthWrite: false,
     toneMapped: false,
     fog: false,
   });

@@ -50,11 +50,22 @@ export function loadLulcClassGrid(year = LULC_REFERENCE_YEAR) {
   return cache.get(year);
 }
 
+async function fetchJson(url) {
+  const res = await fetch(url, { cache: "force-cache" });
+  const type = res.headers.get("content-type") || "";
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  if (!/json/i.test(type)) {
+    // Vite SPA fallback returns index.html for missing assets — never parse as JSON.
+    throw new Error(`Expected JSON at ${url}, got ${type || "non-JSON"}`);
+  }
+  return res.json();
+}
+
 async function decode(year) {
   const palette = ENCODED_CLASSES[year];
   if (!palette) throw new Error(`No LULC class palette for ${year}`);
   const base = (import.meta.env?.BASE_URL || "/").replace(/\/?$/, "/");
-  const index = await (await fetch(`${base}data/hydrology/lulc/index.json`, { cache: "force-cache" })).json();
+  const index = await fetchJson(`${base}data/hydrology/lulc/index.json`);
   const entry = index.years?.find((y) => Number(y.year) === year);
   if (!entry?.bounds || !entry.overlay) throw new Error(`LULC ${year} not in index.json`);
   const res = await fetch(`${base}${entry.overlay.replace(/^\//, "")}`, { cache: "force-cache" });

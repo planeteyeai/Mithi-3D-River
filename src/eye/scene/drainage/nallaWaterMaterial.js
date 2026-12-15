@@ -138,8 +138,13 @@ export function createNallaWaterMaterial() {
         col += cyan * fres * mix(0.2, 0.12, uJoiningStyle);
         col += mix(vec3(0.55, 0.75, 1.0), cyanB, uJoiningStyle) * spec * mix(0.05, 0.08, uJoiningStyle);
 
-        // Selected: slightly lighter blue rim so the active drain reads
-        col = mix(col, col * vec3(1.14, 1.18, 1.22) + vec3(0.04, 0.08, 0.12), uSelectedBoost * 0.45);
+        // Selected: lighter rim; boost > 1 = temporary section flash (Main / Branch pick)
+        float selAmt = clamp(uSelectedBoost, 0.0, 1.0);
+        float flashAmt = clamp(uSelectedBoost - 1.0, 0.0, 1.6);
+        col = mix(col, col * vec3(1.14, 1.18, 1.22) + vec3(0.04, 0.08, 0.12), selAmt * 0.45);
+        float flashPulse = 0.55 + 0.45 * sin(uTime * 9.5);
+        col += vec3(0.35, 0.88, 1.0) * flashAmt * (0.42 + 0.28 * flashPulse);
+        col += vec3(0.95, 0.98, 1.0) * flashAmt * flashPulse * 0.12;
 
         float wave = sin((across + nSlow) * 12.0 + uTime * spd * 1.8) * 0.5 + 0.5;
         col += cyan * wave * mix(0.06, 0.02, uJoiningStyle) * (1.0 - edge);
@@ -153,7 +158,8 @@ export function createNallaWaterMaterial() {
         alpha *= mix(0.98, mix(0.88, 0.94, edge), uJoiningStyle);
         alpha *= mix(1.0, 0.92, mouth);
         alpha *= mix(0.85, 1.0, fres * 0.4 + 0.6);
-        alpha = mix(alpha, min(0.96, alpha + 0.08), uSelectedBoost);
+        alpha = mix(alpha, min(0.98, alpha + 0.08), selAmt);
+        alpha = mix(alpha, min(0.99, alpha + 0.12), flashAmt * 0.85);
 
         // Subtle white ❯❯❯ banding along joining pipes (flow cue under mesh arrows)
         if (uJoiningStyle > 0.5) {

@@ -17,6 +17,6 @@
   "maskAreaHa": 57.770944375323324,
   "rasterSize": [1497, 1428],
   "minAlpha": 77,
-  "updatedAt": "2026-12-14",
-  "notes": "Always-on permanent water footprint. DTM carve + water-fill column from bed to surface. Centreline band simulates real-life water under canopy/bridge shadows."
+  "updatedAt": "2026-12-15",
+  "notes": "Always-on permanent water footprint matched to satellite / MNDWI. Mangrove flats carved dry; channel width preserved from permanent_water.kml (no thin corridor invent)."
 }

@@ -8,6 +8,7 @@ import { validateLonLat, formatDisplayName } from "./joiningStreamsController.js
 import { terrainHeightAt } from "../terrain.js";
 import { SURFACE_Y } from "../river.js";
 import { lonLatToLocal } from "../../geo/geoReference.js";
+import { computeJoiningStream2dFrame } from "./joiningStreamCamera2d.js";
 
 /** Clearance above terrain so pipes rest on ground without floating or burying (scene metres). */
 const PIPE_CLEARANCE = 0.85;
@@ -123,8 +124,8 @@ export function computeDrainageFocusPose(rec, mode = "drainage-focus") {
   const fov = mode === "overview" ? 55 : 50;
   const distance = radius / Math.sin(THREE.MathUtils.degToRad(fov * 0.5)) * 1.35;
   const position = center.clone().addScaledVector(view, Math.max(mode === "overview" ? 140 : 90, distance));
-  const fitXZ = computeJoiningStreamFitXZ(rec);
-  return { position, target: center, fov, fitXZ };
+  const fitXZ = computeJoiningStream2dFrame(rec) || computeJoiningStreamFitXZ(rec);
+  return { position, target: fitXZ?.center || center, fov, fitXZ };
 }
 
 /**
@@ -312,6 +313,12 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
   let selectedRec = null;
   /** @type {null | object} */
   let hoveredRec = null;
+  /** Temporary Main/Branch flash so the picked tube is obvious on the twin. */
+  let sectionFlashUntil = 0;
+  /** When true, only the selected Main/Branch tube(s) are visible (not the full joining network). */
+  let isolateToSelected = false;
+  /** @type {object[]} Records visible while a Main/Branch chip is active. */
+  let isolatedRecs = [];
 
   group.userData.records = records;
   group.userData.riverOrderedRecords = riverOrderedRecords;
@@ -456,12 +463,15 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
       sys?.camera?.isOrthographicCamera
     );
     if (sys?.startDrainageFlight) {
+      const fit = map2d ? pose.fitXZ : null;
+      // 2D: zoom+pan to locked screenshot framing (per-stream fit), not pan-only.
+      const preserveZoom = map2d ? fit?.preserveZoom === true : false;
       sys.startDrainageFlight(pose.position, pose.target, {
         durMs: mode === "overview" ? 1100 : 900,
         fov: pose.fov,
-        // 2D: recenter on the stream only — keep current ortho zoom.
-        fitXZ: map2d ? pose.fitXZ : null,
-        preserveZoom: map2d,
+        fitXZ: fit,
+        preserveZoom,
+        fitPad: Number.isFinite(fit?.fitPad) ? fit.fitPad : undefined,
       });
     } else if (sys?.focusPose) {
       sys.focusPose({
@@ -624,16 +634,113 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     if (joiningMode) syncJoiningMeshVisibility();
     for (const mesh of meshes) {
       const r = mesh.userData?.record;
-      if (joiningMode && (r?.isJoiningBranch || !mesh.visible)) continue;
       const isSel =
-        selectedRec &&
-        r &&
-        (r === selectedRec ||
-          (r.drainageId && selectedRec.drainageId && r.drainageId === selectedRec.drainageId) ||
-          (r.id != null && selectedRec.id != null && String(r.id) === String(selectedRec.id)) ||
-          (r.navigationIndex != null &&
-            selectedRec.navigationIndex != null &&
-            r.navigationIndex === selectedRec.navigationIndex));
+        isolateToSelected && isolatedRecs.length
+          ? isolatedRecs.some((rec) => recordsMatchSel(rec, r))
+          : recordsMatchSel(selectedRec, r);
+      // Skip hidden non-selected branches; always paint the selected mesh(es).
+      if (joiningMode && !mesh.visible && !isSel) continue;
+      mesh.material = isSel ? selectedMaterial : material;
+      mesh.renderOrder = isSel ? 14 : 12;
+      if (isSel) mesh.visible = true;
+    }
+  };
+
+  /** Geometry parts for Upstream N in KML order (joiningPart), else longest-first. */
+  group.userData.getUpstreamBranchRecords = (upstreamNumber) => {
+    const n = Math.round(Number(upstreamNumber));
+    if (!Number.isFinite(n) || n < 1) return [];
+    const hits = records.filter((r) => {
+      const name = [r?.meta?.name, r?.meta?.nameEn, r?.name, r?.displayName, r?.meta?.description]
+        .filter(Boolean)
+        .join(" ");
+      return Number(/upstream\s*0*(\d+)/i.exec(name)?.[1]) === n;
+    });
+    const hasPart = hits.some((r) => Number.isFinite(Number(r.meta?.joiningPart)));
+    if (hasPart) {
+      return hits.sort(
+        (a, b) => Number(a.meta?.joiningPart ?? 0) - Number(b.meta?.joiningPart ?? 0),
+      );
+    }
+    return hits.sort(
+      (a, b) =>
+        Number(b.fullCurveLength || b.curveLength || b.lengthM || 0) -
+        Number(a.fullCurveLength || a.curveLength || a.lengthM || 0),
+    );
+  };
+
+  /**
+   * Logical Main / Branch groups for Upstream N (matches dock chips).
+   * KML MultiGeometry: ordered stem lines + last N branch lines (from description
+   * "incl. N branch(es)" — Upstream 07/09 = 2, Upstream 10 = 1).
+   */
+  group.userData.getUpstreamLogicalSections = (upstreamNumber) => {
+    const parts = group.userData.getUpstreamBranchRecords(upstreamNumber);
+    if (!parts.length) return [];
+    let nBranch = 0;
+    for (const p of parts) {
+      const bc = Number(p.meta?.branchCount);
+      if (Number.isFinite(bc) && bc > nBranch) nBranch = bc;
+    }
+    if (!nBranch) {
+      // Fallback when description missing: ≤3 parts → one chip each; else assume 2 forks.
+      nBranch = parts.length <= 3 ? Math.max(0, parts.length - 1) : Math.min(2, parts.length - 1);
+    }
+    nBranch = Math.max(0, Math.min(nBranch, parts.length - 1));
+    if (parts.length <= 1 || nBranch <= 0) {
+      return [{ j: 0, recs: parts.slice(), pick: parts[0] }];
+    }
+    // When every LineString is its own chip (3 or fewer total), keep 1:1 mapping.
+    if (parts.length <= 3 && parts.length === nBranch + 1) {
+      return parts.map((rec, j) => ({ j, recs: [rec], pick: rec }));
+    }
+    const mainParts = parts.slice(0, parts.length - nBranch);
+    const branchParts = parts.slice(parts.length - nBranch);
+    const mainPick = [...mainParts].sort(
+      (a, b) =>
+        Number(b.fullCurveLength || b.curveLength || b.lengthM || 0) -
+        Number(a.fullCurveLength || a.curveLength || a.lengthM || 0),
+    )[0];
+    const out = [{ j: 0, recs: mainParts.length ? mainParts : [parts[0]], pick: mainPick || parts[0] }];
+    branchParts.forEach((rec, i) => {
+      out.push({ j: i + 1, recs: [rec], pick: rec });
+    });
+    return out;
+  };
+
+  /**
+   * Highlight Main (j=0) or Branch j for Upstream N — only that section, not the full network.
+   * Pulses the selected tube brightly for a few seconds.
+   * @param {number} upstreamNumber 1–10
+   * @param {number|string} sectionJ 0=main, 1+=branch, "all"=main stem only
+   */
+  group.userData.selectUpstreamSection = (upstreamNumber, sectionJ = 0) => {
+    const logical = group.userData.getUpstreamLogicalSections(upstreamNumber);
+    if (!logical.length) return null;
+    let groupSec = logical[0];
+    if (!(sectionJ === "all" || sectionJ == null || sectionJ === "")) {
+      const j = Math.max(0, Math.round(Number(sectionJ)) || 0);
+      groupSec = logical.find((s) => s.j === j) || logical[Math.min(j, logical.length - 1)] || logical[0];
+    }
+    isolateToSelected = true;
+    isolatedRecs = (groupSec.recs || []).filter(Boolean);
+    const rec = groupSec.pick || isolatedRecs[0];
+    const now = state.elapsed != null ? state.elapsed : performance.now() * 0.001;
+    sectionFlashUntil = now + 2.6;
+    group.userData.setSelected(rec);
+    // setSelected may clear isolatedRecs via re-entry — restore after paint.
+    isolatedRecs = (groupSec.recs || []).filter(Boolean);
+    syncJoiningMeshVisibility();
+    return rec;
+  };
+
+  group.userData.setJoiningIsolateSelected = (on) => {
+    isolateToSelected = !!on;
+    if (!on) isolatedRecs = [];
+    syncJoiningMeshVisibility();
+    for (const mesh of meshes) {
+      const r = mesh.userData?.record;
+      const isSel = recordsMatchSel(selectedRec, r);
       mesh.material = isSel ? selectedMaterial : material;
       mesh.renderOrder = isSel ? 14 : 12;
     }
@@ -644,6 +751,12 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     effects.userData.setHovered?.(hoveredRec, sample || null);
   };
 
+  function recordsMatchSel(a, b) {
+    if (!a || !b) return false;
+    // drainageId is unique per tube — never match on shared Upstream display name / id.
+    return a === b || (a.drainageId && b.drainageId && a.drainageId === b.drainageId);
+  }
+
   function syncJoiningMeshVisibility() {
     for (const mesh of meshes) {
       const r = mesh.userData?.record;
@@ -651,12 +764,23 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
         mesh.visible = true;
         continue;
       }
-      // Joining Streams: one primary tube per Upstream only — never all branches.
-      if (!isRiverConnectedDrainage(r) || r.isJoiningBranch) {
+      if (!isRiverConnectedDrainage(r)) {
         mesh.visible = false;
         continue;
       }
-      mesh.visible = true;
+      // Section / stream pick: only that Main or Branch tube(s) — never the full network.
+      if (isolateToSelected) {
+        if (isolatedRecs.length) {
+          mesh.visible = isolatedRecs.some((rec) => recordsMatchSel(rec, r));
+        } else if (selectedRec) {
+          mesh.visible = recordsMatchSel(selectedRec, r);
+        } else {
+          mesh.visible = false;
+        }
+        continue;
+      }
+      // Overview: primary Upstream stems only (hide side forks).
+      mesh.visible = !r.isJoiningBranch;
     }
   }
 
@@ -676,9 +800,13 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     if (!joiningMode) {
       selectedRec = null;
       hoveredRec = null;
+      sectionFlashUntil = 0;
+      isolateToSelected = false;
+      isolatedRecs = [];
       effects.userData.setSelected(null);
       effects.userData.setHovered?.(null);
       material.uniforms.uSelectedBoost.value = 0;
+      selectedMaterial.uniforms.uSelectedBoost.value = 1;
       for (const mesh of meshes) {
         mesh.visible = true;
         mesh.material = material;
@@ -743,6 +871,21 @@ export function createNallaFlowSystem(dataset, drainageGroup, opts = {}) {
     } else {
       material.uniforms.uReveal.value = 1;
       selectedMaterial.uniforms.uReveal.value = 1;
+    }
+
+    // Main / Branch chip flash: pulse only the selected tube (others stay hidden).
+    if (fxOn && sectionFlashUntil > 0) {
+      const now = t;
+      if (now < sectionFlashUntil) {
+        const remain = sectionFlashUntil - now;
+        const envelope = remain > 0.45 ? 1 : Math.max(0, remain / 0.45);
+        const pulse = 0.55 + 0.45 * Math.sin(now * 9.5);
+        selectedMaterial.uniforms.uSelectedBoost.value = 1 + 1.35 * pulse * envelope;
+        selectedMaterial.uniforms.uOpacity.value = 0.98;
+      } else {
+        sectionFlashUntil = 0;
+        selectedMaterial.uniforms.uSelectedBoost.value = 1;
+      }
     }
 
     // Effects update only while Joining Streams is on — no per-frame mesh visibility loop

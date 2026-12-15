@@ -4,6 +4,7 @@ import { terrainHeightAt } from "./terrain.js";
 import { classifyTreeAsset, preloadTreeAssets, foliageHex } from "./treeRegistry.js";
 import { treeTargetHeight } from "./treeOrient.js";
 import { SURFACE_Y } from "./river.js";
+import { TREE_CANOPY_RENDER_ORDER } from "./drapeDepth.js";
 
 const MAX_INSTANCES = 14000;
 const BUILDING_CLEAR_M = 10;
@@ -92,11 +93,17 @@ export async function createVegetationApiLayer(dataset, vegetationData) {
   } else {
     for (const [assetId, list] of byAsset) {
       const proto = prototypes.get(assetId);
-      const mesh = new THREE.InstancedMesh(proto.geometry, proto.material, list.length);
+      const mat = proto.material.clone();
+      mat.depthWrite = true;
+      mat.transparent = true;
+      mat.opacity = 1;
+      mat.alphaTest = 0.02;
+      const mesh = new THREE.InstancedMesh(proto.geometry, mat, list.length);
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       mesh.frustumCulled = true;
       mesh.name = `vegApi:${assetId}`;
+      mesh.renderOrder = TREE_CANOPY_RENDER_ORDER;
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
         const targetH = treeTargetHeight(assetId, p.scale);
@@ -228,9 +235,13 @@ function createProceduralFallback(trees, stations) {
       roughness: 0.95,
       metalness: 0,
       vertexColors: false,
+      transparent: true,
+      opacity: 1,
+      depthWrite: true,
     }),
     n,
   );
+  trunks.renderOrder = TREE_CANOPY_RENDER_ORDER;
   const canopy = new THREE.InstancedMesh(
     canopyGeo,
     new THREE.MeshStandardMaterial({
@@ -241,9 +252,14 @@ function createProceduralFallback(trees, stations) {
       emissiveIntensity: 0.28,
       vertexColors: false,
       side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 1,
+      depthWrite: true,
+      alphaTest: 0.02,
     }),
     n,
   );
+  canopy.renderOrder = TREE_CANOPY_RENDER_ORDER;
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
   for (let i = 0; i < trees.length; i++) {

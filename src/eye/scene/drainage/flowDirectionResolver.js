@@ -24,7 +24,22 @@ const RIVER_FLOW_PROBE_M = 140;
 export function resolveNallaFlow(path, riverStations) {
   const pts = path.pts;
   const meta = path.meta || {};
-  const id = meta.osmId || meta.name || `nalla_${Math.random().toString(36).slice(2, 8)}`;
+  // Never key id by display name alone — MultiGeometry Upstream lines share one name
+  // and must stay independently selectable (Main vs Branch 1 / Branch 2).
+  const a = pts[0];
+  const b = pts[pts.length - 1];
+  const geomKey = [
+    Number(a?.x).toFixed(1),
+    Number(a?.z).toFixed(1),
+    Number(b?.x).toFixed(1),
+    Number(b?.z).toFixed(1),
+    pts.length,
+    Math.round(Number(path.lengthM) || 0),
+  ].join("_");
+  const id =
+    (meta.osmId && String(meta.osmId)) ||
+    `${meta.name || "nalla"}_${geomKey}` ||
+    `nalla_${Math.random().toString(36).slice(2, 8)}`;
 
   const start = pts[0];
   const end = pts[pts.length - 1];

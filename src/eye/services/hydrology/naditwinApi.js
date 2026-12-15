@@ -259,28 +259,39 @@ export async function fetchNadiTwinStreams(opts = {}) {
 
 /** Live KPIs for one joining stream (discharge / rain / temp). */
 export async function fetchNadiTwinStreamLive(streamIdx = 0, section = "all", opts = {}) {
+  const at = opts.at || opts.params?.at || null;
   return naditwinFetch("/api/streams/live", {
     ...opts,
-    params: { stream: streamIdx, section, ...(opts.params || {}) },
-    ttlMs: LIVE_TTL_MS,
-    cacheKey: `streams_live:${streamIdx}:${section}`,
+    params: {
+      stream: streamIdx,
+      section,
+      ...(at ? { at } : {}),
+      ...(opts.params || {}),
+    },
+    ttlMs: at ? META_TTL_MS : LIVE_TTL_MS,
+    cacheKey: `streams_live:${streamIdx}:${section}:${at || "now"}`,
   });
 }
 
 /** Point-wise discharge along a joining stream (every ~10 m). */
 export async function fetchNadiTwinStreamProfile(streamIdx = 0, opts = {}) {
+  const at = opts.at || opts.params?.at || null;
   return naditwinFetch("/api/streams/profile", {
     ...opts,
-    params: { stream: streamIdx, ...(opts.params || {}) },
-    ttlMs: LIVE_TTL_MS,
-    cacheKey: `streams_profile:${streamIdx}`,
+    params: {
+      stream: streamIdx,
+      ...(at ? { at } : {}),
+      ...(opts.params || {}),
+    },
+    ttlMs: at ? META_TTL_MS : LIVE_TTL_MS,
+    cacheKey: `streams_profile:${streamIdx}:${at || "now"}`,
   });
 }
 
 /**
  * Discharge time series for a joining stream.
  * @param {number} streamIdx
- * @param {{ section?: string|number, hours?: number|string, year?: number, fh?: number, agg?: string, tz?: number }} query
+ * @param {{ section?: string|number, hours?: number|string, year?: number, fh?: number, agg?: string, tz?: number, at?: string }} query
  */
 export async function fetchNadiTwinStreamSeries(streamIdx = 0, query = {}, opts = {}) {
   const {
@@ -289,6 +300,7 @@ export async function fetchNadiTwinStreamSeries(streamIdx = 0, query = {}, opts 
     year = null,
     fh = 24,
     agg = null,
+    at = null,
     tz = -new Date().getTimezoneOffset(),
   } = query;
   const params = {
@@ -298,13 +310,14 @@ export async function fetchNadiTwinStreamSeries(streamIdx = 0, query = {}, opts 
     ...(year != null ? { year } : { hours }),
     ...(agg ? { agg } : {}),
     ...(agg === "daily" ? { tz } : {}),
+    ...(at ? { at } : {}),
     ...(opts.params || {}),
   };
   return naditwinFetch("/api/streams/series", {
     ...opts,
     params,
-    ttlMs: year != null ? META_TTL_MS : LIVE_TTL_MS,
-    cacheKey: `streams_series:${streamIdx}:${section}:${year ?? hours}:${fh}:${agg || "h"}`,
+    ttlMs: year != null || at ? META_TTL_MS : LIVE_TTL_MS,
+    cacheKey: `streams_series:${streamIdx}:${section}:${year ?? hours}:${fh}:${agg || "h"}:${at || "now"}`,
     timeoutMs: 45000,
   });
 }

@@ -4,6 +4,7 @@ import { terrainHeightAt } from "./terrain.js";
 import { preloadTreeAssets, foliageHex } from "./treeRegistry.js";
 import { treeTargetHeight } from "./treeOrient.js";
 import { loadLulcClassGrid } from "../geo/lulcRaster.js";
+import { TREE_CANOPY_RENDER_ORDER } from "./drapeDepth.js";
 
 const MAX_INSTANCES = 9000;
 const DEFAULT_STEP_M = 55;
@@ -259,11 +260,16 @@ export async function createVegetationTypeGrowLayer(dataset, opts = {}) {
       mat.vertexColors = true;
       mat.color?.set?.("#ffffff");
     }
+    mat.depthWrite = true;
+    mat.transparent = true;
+    mat.opacity = 1;
+    mat.alphaTest = 0.02;
     const mesh = new THREE.InstancedMesh(proto.geometry, mat, list.length);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = false;
     mesh.frustumCulled = true;
     mesh.name = `vegType:${assetId}`;
+    mesh.renderOrder = TREE_CANOPY_RENDER_ORDER;
 
     for (let i = 0; i < list.length; i++) {
       const p = list[i];

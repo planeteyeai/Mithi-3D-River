@@ -223,7 +223,10 @@ function statusPill() {
   let lastFailedId = null;
 
   const trackedIds = () => Object.keys(states);
-  const remaining = () => trackedIds().filter((id) => states[id] === "wait" || states[id] === "running").length;
+  // Only count in-flight work — queued "wait" must not inflate "N remaining".
+  const remaining = () => trackedIds().filter((id) => states[id] === "running").length;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let loadedTimer = null;
 
   const showLine = (text, mode) => {
     if (dismissed) return;
@@ -258,8 +261,25 @@ function statusPill() {
     el.hidden = true;
   };
 
+  /** Brief green “Updated” flash (Sonner-style) before advancing the queue. */
+  const flashLoaded = (id) => {
+    if (dismissed) {
+      hideWhenIdle();
+      return;
+    }
+    if (loadedTimer) clearTimeout(loadedTimer);
+    currentId = id;
+    showLine(`Updated | ${formatJalnetraLabel(id)}`, "is-loaded");
+    loadedTimer = setTimeout(() => {
+      loadedTimer = null;
+      hideWhenIdle();
+    }, 900);
+  };
+
   el.querySelector("[data-status-dismiss]")?.addEventListener("click", () => {
     dismissed = true;
+    if (loadedTimer) clearTimeout(loadedTimer);
+    loadedTimer = null;
     el.hidden = true;
   });
 
@@ -275,6 +295,10 @@ function statusPill() {
         return;
       }
       if (evt.state === "running" || evt.state === "pending") {
+        if (loadedTimer) {
+          clearTimeout(loadedTimer);
+          loadedTimer = null;
+        }
         states[id] = "running";
         currentId = id;
         const left = Math.max(0, remaining() - 1);
@@ -285,7 +309,7 @@ function statusPill() {
       }
       if (evt.state === "ok" || evt.ok === true) {
         states[id] = "ok";
-        hideWhenIdle();
+        flashLoaded(id);
         return;
       }
       if (evt.state === "error" || evt.ok === false) {
@@ -467,27 +491,67 @@ async function boot() {
   if (warmBoot) console.info("[perf] warm boot — cache-first after film gate");
   if (softPc) console.info("[perf] soft PC — keep film free of heavy CPU work");
 
-  // Prefetch: network only on soft PCs (no decode). Capable machines may warm decodeers.
+  // Progress starts on first paint — soft climb so Skip/hold never sits at 4%.
+  const bootClock0 = performance.now();
+  let realTarget = 0;
+  let target = 0;
+  let shown = 0;
+  let frame = 0;
+  let bootDone = false;
+  function syncHoldDom(p) {
+    const n = Math.max(1, Math.min(100, Math.round(p)));
+    const holdPct = document.getElementById("early-hold-pct");
+    const holdBar = document.getElementById("early-hold-bar");
+    const holdRing = document.querySelector("#loading .film-hold-ring__value");
+    if (holdPct) holdPct.textContent = `${n}%`;
+    if (holdBar) holdBar.style.width = `${n}%`;
+    if (holdRing) holdRing.style.strokeDashoffset = String(251.2 * (1 - Math.max(0.04, n / 100)));
+  }
+  function paint() {
+    const elapsed = (performance.now() - bootClock0) / 1000;
+    // Soft floor climbs fast up to 99%; landInto3d / markLoaded snaps to 100%.
+    const softFloor = bootDone ? 100 : Math.min(99, 8 + elapsed * 14);
+    target = bootDone ? 100 : Math.max(realTarget, softFloor);
+    shown += (target - shown) * (softPc ? 0.22 : 0.42);
+    if (Math.abs(target - shown) < 0.2) shown = target;
+    if (loadBar) loadBar.style.width = `${shown}%`;
+    if (loadPercent) loadPercent.textContent = `${Math.round(shown)}%`;
+    syncHoldDom(shown);
+    landing.setProgress(shown, loadMsg?.textContent);
+    if (!bootDone || shown < 99.5 || !loading.classList.contains("hidden")) {
+      frame = requestAnimationFrame(paint);
+    } else {
+      frame = 0;
+    }
+  }
+  function progress(p, msg) {
+    realTarget = Math.max(realTarget, Math.max(0, Math.min(100, Number(p) * 100)));
+    if (realTarget >= 99.5) bootDone = true;
+    if (msg && loadMsg) loadMsg.textContent = msg;
+    if (!frame) frame = requestAnimationFrame(paint);
+  }
+  progress(0.06, "Starting river digital twin…");
+
+  // Prefetch heavy assets immediately — same tick as the film starts.
   for (const u of [
     "/data/mithi/osm_mithi_corridor.json",
     "/data/mithi/osm_mithi_trees.json",
     "/data/mithi/osm_mithi_aeroway.json",
     "/data/mithi/water_depth.json",
     "/data/mithi/mithi_osm_bridges.json",
+    "/data/mithi/fabdem_dtm.tif",
     "/data/hydrology/vegetation/vegetation_health_meta.json",
     "/data/hydrology/vegetation/vegetation_health_overlay.png",
   ]) {
     fetch(u, { cache: "force-cache" }).catch(() => {});
   }
+  for (const load of [loadLiveWaterMask, loadOsmWater, loadLulcClassGrid, loadMithiDepthRaster]) {
+    try { Promise.resolve(load()).catch(() => {}); } catch { /* ignore */ }
+  }
   if (!softPc) {
-    for (const load of [loadLiveWaterMask, loadOsmWater, loadLulcClassGrid, loadMithiDepthRaster]) {
-      try { Promise.resolve(load()).catch(() => {}); } catch { /* ignore */ }
-    }
     const cores = Number(navigator.hardwareConcurrency || 0);
     const dtmDim = cores >= 12 ? 384 : 320;
     warmFabdemDtmGrid("/data/mithi/fabdem_dtm.tif", dtmDim).catch(() => {});
-  } else {
-    fetch("/data/mithi/fabdem_dtm.tif", { cache: "force-cache" }).catch(() => {});
   }
   if (loadingFilm && typeof MutationObserver !== "undefined") {
     new MutationObserver(() => {
@@ -505,43 +569,22 @@ async function boot() {
   }
   const pill = statusPill();
 
-  let target = 0;
-  let shown = 0;
-  let frame = 0;
-  function paint() {
-    shown += (target - shown) * 0.12;
-    if (Math.abs(target - shown) < 0.08) shown = target;
-    if (loadBar) loadBar.style.width = `${shown}%`;
-    if (loadPercent) loadPercent.textContent = `${Math.round(shown)}%`;
-    landing.setProgress(shown, loadMsg?.textContent);
-    if (shown !== target || !loading.classList.contains("hidden")) frame = requestAnimationFrame(paint);
-    else frame = 0;
-  }
-  function progress(p, msg) {
-    target = Math.max(0, Math.min(100, Number(p) * 100));
-    if (msg && loadMsg) loadMsg.textContent = msg;
-    if (!frame) frame = requestAnimationFrame(paint);
-  }
-
-  // Start independent scene assets now (memoised loaders) so they download/decode in parallel
-  // with KML + terrain work instead of one after another. Errors surface where they are awaited.
-  for (const warm of [loadLiveWaterMask, loadOsmWater, loadLulcClassGrid, loadMithiDepthRaster]) {
-    try {
-      Promise.resolve(warm()).catch(() => {});
-    } catch {}
-  }
-
   try {
     const urlParams = new URLSearchParams(window.location.search);
     const forceUpload = urlParams.get("upload") === "true";
 
+    progress(0.1, "Opening river session…");
     const saved = await loadSaved();
+    progress(0.14, "Session ready…");
     let choice = null;
 
     // Reuse the persisted project session first. Fetch the bundled AOI only on
     // a first visit, so a reload does not discard its saved endpoint/KML data.
     if (!forceUpload && saved?.kmlText) choice = { saved: true };
-    else if (!forceUpload) choice = await getDefaultMandoviRiver();
+    else if (!forceUpload) {
+      progress(0.16, "Loading river corridor…");
+      choice = await getDefaultMandoviRiver();
+    }
 
     if (!choice) {
       choice = await askForKml(saved);
@@ -620,14 +663,13 @@ async function boot() {
         });
       });
 
-    progress(0.15, warmBoot ? `Restoring ${session.riverName}…` : `Reading ${session.riverName}…`);
-    // Intro film plays; 3D build starts immediately behind it (no film-clock gate).
+    progress(0.12, warmBoot ? `Restoring ${session.riverName}…` : `Reading ${session.riverName}…`);
+    // Twin build starts on first load — no film-clock gate; finish during the reel when possible.
     const bootT0 = performance.now();
     landing.whenNearEnd();
     const gateMs = Math.round(performance.now() - bootT0);
-    console.info(`[perf] build under film · soft=${softPc} · warm=${warmBoot}`);
-    // Soft PCs: yield often so the video stays smooth while the twin builds.
-    await yieldToMain(softPc ? 8 : 0);
+    console.info(`[perf] build from first load · soft=${softPc} · warm=${warmBoot}`);
+    await yieldToMain(0);
     const datasetT0 = performance.now();
     const dataset = await buildDatasetFromKml(prepared, progress);
     const datasetMs = Math.round(performance.now() - datasetT0);
@@ -635,7 +677,7 @@ async function boot() {
     // Soft / low-memory machines use the lite OSM + lighter terrain path.
     if (softPc || isLowMemoryDevice()) dataset.lite = true;
     window.__RIVER_DATASET__ = dataset;
-    await yieldToMain(softPc ? 8 : 0);
+    await yieldToMain(0);
 
     // Default BOD/COD pixels open immediately; live main-bod-cod runs in background
     // without fighting the one-by-one JalNetra toast queue.
@@ -666,14 +708,15 @@ async function boot() {
       });
 
     progress(0.45, "Loading full 3D elevation topography…");
+    // DTM + OSM in parallel from the first load path — don't serialize behind the film.
     const dtmPromise = maybeDtm(dataset, session);
-    if (typeof dataset.loadOsmLater === "function" && !softPc) {
+    if (typeof dataset.loadOsmLater === "function") {
       dataset.loadOsmLater().catch(() => {});
     }
     const __b0 = performance.now();
     await dtmPromise;
     console.info(`[perf] DTM ready (waited ${Math.round(performance.now() - __b0)}ms)`);
-    await yieldToMain(softPc ? 16 : 0);
+    await yieldToMain(0);
 
     progress(0.6, "Preparing the 3D scene…");
     progress(0.85, "Constructing 3D river digital twin…");
@@ -681,28 +724,58 @@ async function boot() {
 
     const tooltip = createTooltip(uiRoot);
     mountCinematicOverlays(uiRoot, dataset);
-    await yieldToMain(softPc ? 8 : 0);
+    await yieldToMain(0);
     let sceneReady = false;
-    const app = await createWorld(canvas, dataset, tooltip, {
+    let entered3d = false;
+    const landInto3d = () => {
+      if (entered3d) return;
+      entered3d = true;
+      bootDone = true;
+      progress(1, "Ready");
+      loading.classList.add("hidden");
+      loadingScene.setVisible(false);
+      setTimeout(() => landing.dispose(), 300);
+      console.info("[landing] entered 3D (core ready + film/skip done)");
+    };
+
+    // Build the full twin under the film so it fits by the time the reel ends.
+    const worldPromise = createWorld(canvas, dataset, tooltip, {
       onCoreReady() {
         if (sceneReady) return;
         sceneReady = true;
-        // Core ready under the film — keep watching; enter when the video ends.
-        progress(0.94, "Scene ready — finishing intro…");
-        landing.markLoaded();
+        progress(0.9, "Scene core ready — finishing layers…");
         document.dispatchEvent(new CustomEvent("mm-core-ready", {
           detail: { warm: isSceneWarm() },
         }));
       },
     });
-    // The river digital twin (terrain, river, bathymetry, silt, chainage …) is ready — land in it now.
-    // OSM buildings / roads / bridges / trees keep streaming in behind it and appear when loaded, so
-    // every river operation is usable immediately and nothing waits on the OSM layer.
+
+    // Enter only after the film completes (or Skip) AND the twin is marked ready.
+    void landing.whenReadyToEnter().then(() => {
+      landInto3d();
+      try {
+        const chain = dataset.chainage || [];
+        const mid = chain.length ? (chain[0].meters + chain[chain.length - 1].meters) / 2 : 0;
+        const FLY_S = warmBoot || softPc ? 0.7 : 1.2;
+        window.__MM_SCENE__?.setCamera?.("overview");
+        document.getElementById("nav-overview")?.click?.();
+        window.__MM_SCENE__?.goToChainageView?.(mid, {
+          dur: FLY_S,
+          ease: "outCubic",
+          pose: window.__MM_NAV__?.view3DPose,
+        });
+        console.info("[landing] settled mid chainage", Math.round(mid));
+      } catch (err) {
+        console.warn("[landing] chainage settle skipped", err?.message || err);
+      }
+    });
+
+    const app = await worldPromise;
+    // Full createWorld finished under the film — unlock enter (film may still be playing).
     const worldMs = Math.round(performance.now() - __w0);
     console.info(`[perf] createWorld total ${worldMs}ms`);
-    progress(1, "Ready");
-    if (!sceneReady) landing.markLoaded();
-    // Persist /data + DTM assets so the next same-system reload is cache-first.
+    progress(0.98, "Digital twin ready — finishing intro…");
+    landing.markLoaded();
     persistSceneForFastReload();
     const readyMs = Math.round(performance.now() - bootT0);
     const report = {
@@ -740,7 +813,6 @@ async function boot() {
       isCinematicPaused: () => app.isCinematicPaused(),
     });
 
-    // Upload / Change KML control removed from the brand bar (Mandovi is fixed).
     watchRiverName(session.riverName);
     if (!session.results["water-depth"]) {
       try {
@@ -778,29 +850,6 @@ async function boot() {
     }
     requestAnimationFrame(loop);
     saveSession(session);
-
-    // Wait for film end (twin usually already ready behind it) → enter without hold.
-    await landing.whenReadyToEnter();
-    loading.classList.add("hidden");
-    loadingScene.setVisible(false);
-    setTimeout(() => landing.dispose(), 300);
-
-    // Land mid-chainage quickly after the film.
-    try {
-      const chain = dataset.chainage || [];
-      const mid = chain.length ? (chain[0].meters + chain[chain.length - 1].meters) / 2 : 0;
-      const FLY_S = warmBoot || softPc ? 0.7 : 1.2;
-      window.__MM_SCENE__?.setCamera?.("overview");
-      document.getElementById("nav-overview")?.click?.();
-      window.__MM_SCENE__?.goToChainageView?.(mid, {
-        dur: FLY_S,
-        ease: "outCubic",
-        pose: window.__MM_NAV__?.view3DPose,
-      });
-      console.info("[landing] settled mid chainage", Math.round(mid));
-    } catch (err) {
-      console.warn("[landing] chainage settle skipped", err?.message || err);
-    }
   } catch (err) {
     console.error(err);
     if (loadMsg) loadMsg.textContent = err?.message || String(err);

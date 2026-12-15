@@ -9,7 +9,16 @@
  */
 import * as THREE from "three";
 import { geoToWorld } from "../geo/geoReference.js";
-import { loadLiveWaterMask, LIVE_WATER_BOUNDS } from "../geo/liveWaterMask.js";
+import {
+  loadLiveWaterMask,
+  LIVE_WATER_BOUNDS,
+  carveMangroveLandFromWaterMask,
+  carveMangroveTreePointsFromWaterMask,
+  carveAerowayLandFromWaterMask,
+  clipWaterMaskToRiverChannel,
+  restorePermanentWaterInChannel,
+  restoreAllPermanentWaterFromKml,
+} from "../geo/liveWaterMask.js";
 import { VISUAL_LOCK } from "../config/visualLock.js";
 import {
   SURFACE_Y,
@@ -284,7 +293,12 @@ function sealUnderBridgeWater(bits, width, height, bounds, dataset) {
   return m;
 }
 
-function fillEnclosedWaterHoles(src, width, height) {
+/**
+ * Fill only tiny enclosed dry pockets (bridge/causeway shadows).
+ * Large dry islands (BKC / Sion–Bandra mangrove flats) must stay land —
+ * painting them wet was covering the tree carpet in cyan.
+ */
+function fillEnclosedWaterHoles(src, width, height, maxHolePx = 900) {
   const exterior = new Uint8Array(src.length);
   const stack = [];
   const push = (x, y) => {
@@ -310,9 +324,51 @@ function fillEnclosedWaterHoles(src, width, height) {
     push(x, y - 1);
     push(x, y + 1);
   }
+
+  // Label enclosed dry components; only fill those smaller than maxHolePx.
+  const label = new Int32Array(src.length);
+  label.fill(-1);
+  const sizes = [];
+  let next = 0;
+  const flood = (sx, sy) => {
+    const q = [sx, sy];
+    label[sy * width + sx] = next;
+    let n = 0;
+    while (q.length) {
+      const y = q.pop();
+      const x = q.pop();
+      n++;
+      const tryN = (nx, ny) => {
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) return;
+        const i = ny * width + nx;
+        if (src[i] || exterior[i] || label[i] >= 0) return;
+        label[i] = next;
+        q.push(nx, ny);
+      };
+      tryN(x - 1, y);
+      tryN(x + 1, y);
+      tryN(x, y - 1);
+      tryN(x, y + 1);
+    }
+    sizes[next] = n;
+    next++;
+  };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (src[i] || exterior[i] || label[i] >= 0) continue;
+      flood(x, y);
+    }
+  }
+
   const out = new Uint8Array(src.length);
   for (let i = 0; i < src.length; i++) {
-    out[i] = src[i] || !exterior[i] ? 1 : 0;
+    if (src[i]) {
+      out[i] = 1;
+      continue;
+    }
+    const id = label[i];
+    out[i] = id >= 0 && sizes[id] <= maxHolePx ? 1 : 0;
   }
   return out;
 }
@@ -392,13 +448,56 @@ function buildStrictKmlWaterMesh(mask, dataset, surfaceY, sharedMaterial = null)
   // Seal bridge shadows inside existing water. Keep kmlMask frozen so sealed
   // cells stay marked as simulated (light tint) vs observed KML water.
   const beforeSeal = Uint8Array.from(rawBits);
-  const bits = sealUnderBridgeWater(
+  let bits = sealUnderBridgeWater(
     rawBits,
     width,
     height,
     bounds || LIVE_WATER_BOUNDS,
     dataset,
   );
+  // Re-apply mangrove land carve after hole-fill (BKC flats must stay dry).
+  if (mask.mask) {
+    mask.mask.set(bits);
+    const landuse =
+      mask.mangroveLanduse ||
+      (dataset?.osm?.green?.length
+        ? dataset.osm.green.map((g) => ({
+            natural: g.natural,
+            wetland: g.wetland,
+            landuse: g.landuse,
+            name: g.name,
+            coordinates: (g.vertices || [])
+              .map((v) =>
+                Number.isFinite(v.lon) && Number.isFinite(v.lat) ? [v.lon, v.lat] : null,
+              )
+              .filter(Boolean),
+          }))
+        : null);
+    if (landuse?.length) {
+      carveMangroveLandFromWaterMask(mask, landuse);
+    }
+    if (mask.mangroveTrees?.length) {
+      carveMangroveTreePointsFromWaterMask(mask, mask.mangroveTrees, { radiusM: 6 });
+    }
+    // Restore channel + mangrove ponds from permanent-water KML (I-Block / Dharavi).
+    restoreAllPermanentWaterFromKml(mask);
+    restorePermanentWaterInChannel(mask, dataset?.corridor?.stations || [], {
+      shrinkM: 1,
+      maxHalfM: 160,
+    });
+    // Soft outer bound — keep mangrove ponds, only drop far-field invent.
+    clipWaterMaskToRiverChannel(mask, dataset?.corridor?.stations || [], {
+      padM: 80,
+      maxHalfM: 220,
+    });
+    // CSIA SE tip / pavement must stay dry after KML restore (satellite corner).
+    carveAerowayLandFromWaterMask(
+      mask,
+      dataset?.osm?.aeroway || [],
+      dataset?.osm?.green || [],
+    );
+    bits = mask.mask;
+  }
   // Keep shared mask in sync (terrain carve / hover use the same footprint).
   if (mask.mask) {
     mask.mask.set(bits);

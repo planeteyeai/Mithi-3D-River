@@ -130,6 +130,8 @@ export const state = {
   showOsmTrees: true,
   showOsmRoads: true,
   showAerodrome: true,
+  /** Right-rail Airport button — camera is on CSIA / BOM twin. */
+  airportViewActive: false,
   showOsmBuildings: true,
   showOsmAlignment: false,
   showLayers: false,

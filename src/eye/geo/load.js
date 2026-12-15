@@ -422,6 +422,9 @@ function loadDrainageNetworkFromRaw(text) {
       intName: f.intName,
       wikidata: f.wikidata,
       layer: f.layer,
+      description: f.description || "",
+      branchCount: f.branchCount,
+      joiningPart: f.joiningPart,
       vertices: f.coordinates.map((c) => {
         const loc = lonLatToLocal(c.lon, c.lat);
         return { lon: c.lon, lat: c.lat, x: loc.x, z: loc.z };

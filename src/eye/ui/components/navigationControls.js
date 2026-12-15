@@ -90,12 +90,14 @@ export function mountNavigationControls(root, {
   overviewBtn.addEventListener("click", () => {
     if (state.cinematicActive) return;
     clearRiverMeasure();
+    state.airportViewActive = false;
     onOverview?.();
     syncActive();
   });
   airportBtn?.addEventListener("click", () => {
     if (state.cinematicActive) return;
     clearRiverMeasure();
+    state.airportViewActive = true;
     if (onAirport) onAirport();
     else window.__MM_SCENE__?.focusAirport?.("overview");
     syncActive();
@@ -156,13 +158,15 @@ export function mountNavigationControls(root, {
   });
 
   function syncActive() {
-    overviewBtn.classList.toggle("active", state.cameraMode === "overview");
+    overviewBtn.classList.toggle("active", state.cameraMode === "overview" && !state.airportViewActive);
+    airportBtn?.classList.toggle("active", !!state.airportViewActive);
+    airportBtn?.setAttribute("aria-pressed", state.airportViewActive ? "true" : "false");
     const map2d =
       state.cameraMode === "aerial" ||
       state.cameraMode === "top" ||
       state.cameraMode === "2d";
     view2dBtn.classList.toggle("active", map2d);
-    view3dBtn.classList.toggle("active", !map2d);
+    view3dBtn.classList.toggle("active", !map2d && !state.airportViewActive);
   }
 
   function setLayersPressed(open) {

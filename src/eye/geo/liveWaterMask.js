@@ -11,7 +11,7 @@
  * After load, world.js merges a centreline band ∩ river border so canopy /
  * bridge shadows that still look dry get simulated wet (real-life water).
  */
-import { localToLonLat } from "./geoReference.js";
+import { localToLonLat, lonLatToLocal } from "./geoReference.js";
 
 /** Always-on permanent water polygons (authoritative footprint). */
 export const PERMANENT_WATER_KML_URL = "/data/mithi/permanent_water.kml";
@@ -159,7 +159,7 @@ async function decode() {
  * used by live water surface / DTM carve / water-fill volume.
  */
 async function decodePermanentWaterPolygons(fallbackBounds) {
-  const res = await fetch(`${PERMANENT_WATER_KML_URL}?v=perm-water-2026-12-14`, {
+  const res = await fetch(`${PERMANENT_WATER_KML_URL}?v=perm-water-2026-12-15-ponds`, {
     cache: "force-cache",
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -468,58 +468,579 @@ export const MAHIM_LAGOON_SIM_BASIN = Object.freeze({
   north: 19.0555,
 });
 
-let _osmGapMerged = false;
+/** I-Block BKC / Dharavi mangrove creeks + ponds (Google Earth dark water under canopy). */
+export const BKC_MANGROVE_POND_BASIN = Object.freeze({
+  west: 72.852,
+  east: 72.868,
+  south: 19.048,
+  north: 19.062,
+});
+
+/** Basins where OSM∖KML water should paint as simulated permanent water. */
+export const OSM_WATER_GAP_BASINS = Object.freeze([
+  MAHIM_LAGOON_SIM_BASIN,
+  BKC_MANGROVE_POND_BASIN,
+]);
+
+const _osmGapMergedKeys = new Set();
 /**
- * Fill dry permanent-mask cells that OSM marks as water inside a mouth basin.
+ * Fill dry permanent-mask cells that OSM marks as water inside mouth / mangrove basins.
  * Keeps kmlMask frozen so the shader tints these as simulated (pale cyan).
  * @param {{mask:Uint8Array|null,width:number,height:number,bounds:object,kmlMask?:Uint8Array|null,available?:boolean}} m
  * @param {{isWaterAtLonLat?:(lon:number,lat:number)=>boolean}|null} osmWater
- * @param {{basin?:{west:number,east:number,south:number,north:number}}} [opts]
+ * @param {{basin?:{west:number,east:number,south:number,north:number}, basins?:{west:number,east:number,south:number,north:number}[]}} [opts]
  * @returns {number} pixels added
  */
 export function mergeOsmWaterGapsAsSimulated(m, osmWater, opts = {}) {
-  if (_osmGapMerged || !m?.available || !m.mask || !osmWater?.isWaterAtLonLat) return 0;
+  if (!m?.available || !m.mask || !osmWater?.isWaterAtLonLat) return 0;
   const { width, height, bounds } = m;
   if (!width || !height || !bounds) return 0;
-  const basin = opts.basin || MAHIM_LAGOON_SIM_BASIN;
-  const west = Math.max(bounds.west, basin.west);
-  const east = Math.min(bounds.east, basin.east);
-  const south = Math.max(bounds.south, basin.south);
-  const north = Math.min(bounds.north, basin.north);
-  if (!(east > west && north > south)) return 0;
+
+  const basins = opts.basins
+    ? opts.basins
+    : opts.basin
+      ? [opts.basin]
+      : OSM_WATER_GAP_BASINS;
 
   if (!m.kmlMask || m.kmlMask.length !== m.mask.length) {
     m.kmlMask = Uint8Array.from(m.mask);
   }
 
-  const x0 = Math.max(0, Math.floor(((west - bounds.west) / Math.max(1e-12, bounds.east - bounds.west)) * width));
-  const x1 = Math.min(width - 1, Math.ceil(((east - bounds.west) / Math.max(1e-12, bounds.east - bounds.west)) * width));
-  const y0 = Math.max(0, Math.floor(((bounds.north - north) / Math.max(1e-12, bounds.north - bounds.south)) * height));
-  const y1 = Math.min(height - 1, Math.ceil(((bounds.north - south) / Math.max(1e-12, bounds.north - bounds.south)) * height));
-
   let added = 0;
-  for (let py = y0; py <= y1; py++) {
-    const lat = bounds.north - ((py + 0.5) / height) * (bounds.north - bounds.south);
-    for (let px = x0; px <= x1; px++) {
-      const i = py * width + px;
-      if (m.mask[i]) continue;
-      const lon = bounds.west + ((px + 0.5) / width) * (bounds.east - bounds.west);
-      if (!osmWater.isWaterAtLonLat(lon, lat)) continue;
-      m.mask[i] = 1;
-      added++;
+  for (const basin of basins) {
+    if (!basin) continue;
+    const key = `${basin.west},${basin.east},${basin.south},${basin.north}`;
+    if (_osmGapMergedKeys.has(key)) continue;
+    _osmGapMergedKeys.add(key);
+
+    const west = Math.max(bounds.west, basin.west);
+    const east = Math.min(bounds.east, basin.east);
+    const south = Math.max(bounds.south, basin.south);
+    const north = Math.min(bounds.north, basin.north);
+    if (!(east > west && north > south)) continue;
+
+    const x0 = Math.max(0, Math.floor(((west - bounds.west) / Math.max(1e-12, bounds.east - bounds.west)) * width));
+    const x1 = Math.min(width - 1, Math.ceil(((east - bounds.west) / Math.max(1e-12, bounds.east - bounds.west)) * width));
+    const y0 = Math.max(0, Math.floor(((bounds.north - north) / Math.max(1e-12, bounds.north - bounds.south)) * height));
+    const y1 = Math.min(height - 1, Math.ceil(((bounds.north - south) / Math.max(1e-12, bounds.north - bounds.south)) * height));
+
+    let basinAdded = 0;
+    for (let py = y0; py <= y1; py++) {
+      const lat = bounds.north - ((py + 0.5) / height) * (bounds.north - bounds.south);
+      for (let px = x0; px <= x1; px++) {
+        const i = py * width + px;
+        if (m.mask[i]) continue;
+        const lon = bounds.west + ((px + 0.5) / width) * (bounds.east - bounds.west);
+        if (!osmWater.isWaterAtLonLat(lon, lat)) continue;
+        m.mask[i] = 1;
+        basinAdded++;
+      }
+    }
+    added += basinAdded;
+    if (basinAdded) {
+      console.info("[liveWaterMask] OSM water gaps → simulated", {
+        added: basinAdded,
+        basin: { west, east, south, north },
+      });
     }
   }
 
-  _osmGapMerged = true;
   if (added) {
     m.waterPixels = (m.waterPixels || 0) + added;
     m.simulatedPixels = (m.simulatedPixels || 0) + added;
-    console.info("[liveWaterMask] Mahim lagoon OSM gaps → simulated water", {
-      added,
-      basin: { west, east, south, north },
-    });
   }
   return added;
+}
+
+/**
+ * Punch OSM wetland / wood / mangrove landuse out of the permanent-water mask
+ * so BKC G-Block and Sion–Bandra flats stay dry land (trees only — no cyan sheet).
+ * Safe to call more than once (idempotent).
+ * @param {{mask:Uint8Array|null,width:number,height:number,bounds:object,available?:boolean,waterPixels?:number}} m
+ * @param {{coordinates?:number[][],natural?:string,wetland?:string,landuse?:string,name?:string}[]} landuse
+ * @returns {number} pixels cleared
+ */
+export function carveMangroveLandFromWaterMask(m, landuse) {
+  if (!m?.available || !m.mask || !Array.isArray(landuse) || !landuse.length) {
+    return 0;
+  }
+  const { width, height, bounds } = m;
+  if (!width || !height || !bounds) return 0;
+
+  const polys = landuse.filter((lu) => {
+    const natural = String(lu.natural || "");
+    const wetland = String(lu.wetland || "");
+    const land = String(lu.landuse || "");
+    const leisure = String(lu.leisure || "");
+    const name = String(lu.name || "");
+    return (
+      wetland === "mangrove" ||
+      /mangrove|nature park/i.test(name) ||
+      natural === "wetland" ||
+      natural === "wood" ||
+      land === "forest" ||
+      land === "orchard" ||
+      leisure === "park" ||
+      leisure === "nature_reserve" ||
+      leisure === "garden"
+    );
+  });
+  if (!polys.length) return 0;
+
+  const canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+  if (!canvas) return 0;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return 0;
+
+  const toPx = (lon, lat) => [
+    ((lon - bounds.west) / Math.max(1e-12, bounds.east - bounds.west)) * width,
+    ((bounds.north - lat) / Math.max(1e-12, bounds.north - bounds.south)) * height,
+  ];
+
+  ctx.fillStyle = "#fff";
+  ctx.strokeStyle = "#fff";
+  // Tight edge only — fat expand was eating real channel water from the permanent-water KML.
+  // Satellite / MNDWI footprint must stay; carve flats, not the river.
+  const edgePx = Math.max(1, Math.min(3, Math.round(width / 900)));
+  ctx.lineWidth = edgePx * 2;
+  ctx.lineJoin = "round";
+  for (const lu of polys) {
+    const coords = lu.coordinates || [];
+    if (coords.length < 3) continue;
+    ctx.beginPath();
+    coords.forEach(([lon, lat], i) => {
+      const [u, v] = toPx(lon, lat);
+      if (i) ctx.lineTo(u, v);
+      else ctx.moveTo(u, v);
+    });
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  const px = ctx.getImageData(0, 0, width, height).data;
+  const kml = m.kmlMask && m.kmlMask.length === m.mask.length ? m.kmlMask : null;
+  let cleared = 0;
+  let keptPonds = 0;
+  for (let i = 0, k = 3; i < m.mask.length; i++, k += 4) {
+    if (px[k] < 128 || !m.mask[i]) continue;
+    // Keep observed permanent-water ponds / creeks inside mangrove (Google Earth).
+    if (kml && kml[i]) {
+      keptPonds++;
+      continue;
+    }
+    m.mask[i] = 0;
+    cleared++;
+  }
+  if (cleared || keptPonds) {
+    m.waterPixels = Math.max(0, (m.waterPixels || 0) - cleared);
+    console.info("[liveWaterMask] carved mangrove/wood land from water sheet", {
+      cleared,
+      keptPermanentPonds: keptPonds,
+      polys: polys.length,
+    });
+  }
+  return cleared;
+}
+
+/**
+ * Punch CSIA airfield pavement + SE peninsula tip dry so the Mithi wraps the
+ * rounded airport corner like satellite (water must not flood the tip).
+ * @param {{mask:Uint8Array|null,width:number,height:number,bounds:object,available?:boolean,waterPixels?:number}} m
+ * @param {{vertices?:{lon?:number,lat?:number}[],aeroway?:string,widthM?:number}[]} aeroway
+ * @param {{vertices?:{lon?:number,lat?:number}[],landuse?:string,natural?:string}[]} [green]
+ * @returns {number} pixels cleared
+ */
+export function carveAerowayLandFromWaterMask(m, aeroway = [], green = []) {
+  if (!m?.available || !m.mask) return 0;
+  const { width, height, bounds } = m;
+  if (!width || !height || !bounds) return 0;
+
+  const canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+  if (!canvas) return 0;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return 0;
+
+  const toPx = (lon, lat) => [
+    ((lon - bounds.west) / Math.max(1e-12, bounds.east - bounds.west)) * width,
+    ((bounds.north - lat) / Math.max(1e-12, bounds.north - bounds.south)) * height,
+  ];
+  const mPerPxX =
+    ((bounds.east - bounds.west) * 111320 * Math.cos((((bounds.north + bounds.south) / 2) * Math.PI) / 180)) /
+    Math.max(1, width);
+  const mPerPxY = ((bounds.north - bounds.south) * 110540) / Math.max(1, height);
+  const mPerPx = Math.max(0.5, (mPerPxX + mPerPxY) * 0.5);
+
+  ctx.fillStyle = "#fff";
+  ctx.strokeStyle = "#fff";
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  for (const f of aeroway || []) {
+    const verts = f.vertices || [];
+    const pts = verts
+      .map((v) => (Number.isFinite(v?.lon) && Number.isFinite(v?.lat) ? toPx(v.lon, v.lat) : null))
+      .filter(Boolean);
+    if (pts.length < 2) continue;
+    const kind = String(f.aeroway || "").toLowerCase();
+    const wM =
+      kind === "runway"
+        ? Math.max(55, Number(f.widthM) || 60)
+        : kind === "apron"
+          ? Math.max(40, Number(f.widthM) || 40)
+          : Math.max(28, Number(f.widthM) || 26);
+    ctx.lineWidth = Math.max(2, (wM * 1.35) / mPerPx);
+    if (kind === "apron" && pts.length >= 3) {
+      ctx.beginPath();
+      pts.forEach(([u, v], i) => (i ? ctx.lineTo(u, v) : ctx.moveTo(u, v)));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      continue;
+    }
+    ctx.beginPath();
+    pts.forEach(([u, v], i) => (i ? ctx.lineTo(u, v) : ctx.moveTo(u, v)));
+    ctx.stroke();
+  }
+
+  const SE = { west: 72.8742, east: 72.8786, south: 19.0794, north: 19.0854 };
+  for (const g of green || []) {
+    const lu = String(g.landuse || g.natural || "").toLowerCase();
+    if (lu && !/grass|meadow|scrub|farmland/.test(lu)) continue;
+    const verts = g.vertices || [];
+    const pts = verts
+      .map((v) => (Number.isFinite(v?.lon) && Number.isFinite(v?.lat) ? [v.lon, v.lat] : null))
+      .filter(Boolean);
+    if (pts.length < 3) continue;
+    const midLon = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+    const midLat = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+    if (midLon < SE.west || midLon > SE.east || midLat < SE.south || midLat > SE.north) continue;
+    ctx.lineWidth = Math.max(2, 12 / mPerPx);
+    ctx.beginPath();
+    pts.forEach(([lon, lat], i) => {
+      const [u, v] = toPx(lon, lat);
+      if (i) ctx.lineTo(u, v);
+      else ctx.moveTo(u, v);
+    });
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  const tipRing = [
+    [72.8752, 19.08195],
+    [72.87585, 19.08115],
+    [72.87642, 19.08079],
+    [72.87661, 19.08074],
+    [72.8769, 19.0808],
+    [72.87712, 19.08114],
+    [72.8771, 19.08135],
+    [72.87699, 19.08158],
+    [72.87667, 19.08217],
+    [72.87621, 19.08294],
+    [72.87555, 19.08315],
+    [72.87495, 19.0827],
+    [72.87485, 19.08215],
+    [72.8752, 19.08195],
+  ];
+  ctx.lineWidth = Math.max(2, 18 / mPerPx);
+  ctx.beginPath();
+  tipRing.forEach(([lon, lat], i) => {
+    const [u, v] = toPx(lon, lat);
+    if (i) ctx.lineTo(u, v);
+    else ctx.moveTo(u, v);
+  });
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  const px = ctx.getImageData(0, 0, width, height).data;
+  let cleared = 0;
+  for (let i = 0, k = 3; i < m.mask.length; i++, k += 4) {
+    if (px[k] < 128 || !m.mask[i]) continue;
+    m.mask[i] = 0;
+    cleared++;
+  }
+  if (cleared) {
+    m.waterPixels = Math.max(0, (m.waterPixels || 0) - cleared);
+    console.info("[liveWaterMask] carved CSIA aeroway / SE tip from water", {
+      cleared,
+      aeroway: (aeroway || []).length,
+    });
+  }
+  return cleared;
+}
+
+/**
+ * Wherever densified mangrove stems sit, punch the water mask dry so the twin
+ * never paints a cyan sheet over the BKC / Dharavi tree carpet.
+ * @param {{mask:Uint8Array|null,width:number,height:number,bounds:object,available?:boolean,waterPixels?:number}} m
+ * @param {{lon:number,lat:number,from_mangrove_polygon?:boolean,wetland?:string,natural?:string}[]} trees
+ * @param {{radiusM?:number}} [opts]
+ */
+export function carveMangroveTreePointsFromWaterMask(m, trees, opts = {}) {
+  if (!m?.available || !m.mask || !Array.isArray(trees) || !trees.length) return 0;
+  const { width, height, bounds } = m;
+  if (!width || !height || !bounds) return 0;
+
+  const midLat = ((bounds.north + bounds.south) * 0.5 * Math.PI) / 180;
+  const mPerPxLon =
+    (Math.abs(bounds.east - bounds.west) * 111320 * Math.cos(midLat)) / Math.max(1, width);
+  const mPerPxLat = (Math.abs(bounds.north - bounds.south) * 110540) / Math.max(1, height);
+  const radiusM = Number(opts.radiusM) > 0 ? Number(opts.radiusM) : 7;
+  const rPx = Math.max(2, Math.ceil(radiusM / Math.max(0.4, Math.min(mPerPxLon, mPerPxLat))));
+  const r2 = rPx * rPx;
+
+  let cleared = 0;
+  for (const t of trees) {
+    const mangrove =
+      !!t.from_mangrove_polygon ||
+      t.wetland === "mangrove" ||
+      t.natural === "wetland";
+    if (!mangrove) continue;
+    const lon = Number(t.lon);
+    const lat = Number(t.lat);
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+    if (lon < bounds.west || lon > bounds.east || lat < bounds.south || lat > bounds.north) {
+      continue;
+    }
+    const cx = Math.floor(((lon - bounds.west) / Math.max(1e-12, bounds.east - bounds.west)) * width);
+    const cy = Math.floor(
+      ((bounds.north - lat) / Math.max(1e-12, bounds.north - bounds.south)) * height,
+    );
+    for (let dy = -rPx; dy <= rPx; dy++) {
+      for (let dx = -rPx; dx <= rPx; dx++) {
+        if (dx * dx + dy * dy > r2) continue;
+        const x = cx + dx;
+        const y = cy + dy;
+        if (x < 0 || y < 0 || x >= width || y >= height) continue;
+        const i = y * width + x;
+        if (!m.mask[i]) continue;
+        // Never punch observed permanent-water ponds under mangrove stems.
+        if (m.kmlMask && m.kmlMask.length === m.mask.length && m.kmlMask[i]) continue;
+        m.mask[i] = 0;
+        cleared++;
+      }
+    }
+  }
+  if (cleared) {
+    m.waterPixels = Math.max(0, (m.waterPixels || 0) - cleared);
+    console.info("[liveWaterMask] carved dry disks at mangrove tree stems", {
+      cleared,
+      radiusM,
+      rPx,
+    });
+  }
+  return cleared;
+}
+
+/**
+ * Put every observed permanent-water KML pixel back (channel + mangrove ponds).
+ * Call after mangrove carve so satellite ponds are not lost.
+ * @returns {number} pixels restored
+ */
+export function restoreAllPermanentWaterFromKml(m) {
+  if (!m?.available || !m.mask || !m.kmlMask || m.kmlMask.length !== m.mask.length) return 0;
+  let restored = 0;
+  for (let i = 0; i < m.mask.length; i++) {
+    if (!m.kmlMask[i] || m.mask[i]) continue;
+    m.mask[i] = 1;
+    restored++;
+  }
+  if (restored) {
+    m.waterPixels = (m.waterPixels || 0) + restored;
+    console.info("[liveWaterMask] restored all permanent-water KML cells", { restored });
+  }
+  return restored;
+}
+
+/**
+ * After mangrove carve, put permanent-water KML back along the river channel so
+ * the sheet matches satellite / MNDWI width (carve must not eat the channel).
+ * @param {{mask:Uint8Array|null,kmlMask?:Uint8Array|null,width:number,height:number,bounds:object,available?:boolean,waterPixels?:number}} m
+ * @param {{x:number,z:number,halfWidth?:number,wetHalfLeft?:number,wetHalfRight?:number,flowX?:number,flowZ?:number}[]} stations
+ * @param {{shrinkM?:number,maxHalfM?:number}} [opts]
+ * @returns {number} pixels restored
+ */
+export function restorePermanentWaterInChannel(m, stations, opts = {}) {
+  if (!m?.available || !m.mask || !m.kmlMask || m.kmlMask.length !== m.mask.length) return 0;
+  if (!Array.isArray(stations) || stations.length < 2) return 0;
+  const { width, height, bounds } = m;
+  if (!width || !height || !bounds) return 0;
+
+  const shrinkM = Number.isFinite(opts.shrinkM) ? opts.shrinkM : 2;
+  const maxHalfM = Number.isFinite(opts.maxHalfM) ? opts.maxHalfM : 160;
+
+  const cell = 80;
+  const bins = new Map();
+  const key = (cx, cz) => `${cx}:${cz}`;
+  stations.forEach((s, idx) => {
+    const cx = Math.floor(s.x / cell);
+    const cz = Math.floor(s.z / cell);
+    const k = key(cx, cz);
+    if (!bins.has(k)) bins.set(k, []);
+    bins.get(k).push(idx);
+  });
+  const nearest = (x, z) => {
+    const cx = Math.floor(x / cell);
+    const cz = Math.floor(z / cell);
+    let best = stations[0];
+    let bestD = Infinity;
+    for (let r = 0; r <= 4; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (r > 0 && Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const bucket = bins.get(key(cx + dx, cz + dz));
+          if (!bucket) continue;
+          for (const idx of bucket) {
+            const s = stations[idx];
+            const d = (s.x - x) ** 2 + (s.z - z) ** 2;
+            if (d < bestD) {
+              bestD = d;
+              best = s;
+            }
+          }
+        }
+      }
+      if (bestD < (cell * (r + 0.5)) ** 2) break;
+    }
+    return best;
+  };
+
+  let restored = 0;
+  for (let py = 0; py < height; py++) {
+    const lat = bounds.north - ((py + 0.5) / height) * (bounds.north - bounds.south);
+    for (let px = 0; px < width; px++) {
+      const i = py * width + px;
+      if (!m.kmlMask[i] || m.mask[i]) continue;
+      const lon = bounds.west + ((px + 0.5) / width) * (bounds.east - bounds.west);
+      let local;
+      try {
+        local = lonLatToLocal(lon, lat);
+      } catch {
+        continue;
+      }
+      if (!local) continue;
+      const st = nearest(local.x, local.z);
+      const fx = st.flowX || 1;
+      const fz = st.flowZ || 0;
+      const side = (local.x - st.x) * -fz + (local.z - st.z) * fx;
+      const halfL = Math.max(8, Number(st.wetHalfLeft ?? st.halfWidth) || 20);
+      const halfR = Math.max(8, Number(st.wetHalfRight ?? st.halfWidth) || 20);
+      const half = Math.min(maxHalfM, Math.max(0, (side >= 0 ? halfR : halfL) - shrinkM));
+      if (Math.abs(side) > half) continue;
+      m.mask[i] = 1;
+      restored++;
+    }
+  }
+  if (restored) {
+    m.waterPixels = (m.waterPixels || 0) + restored;
+    console.info("[liveWaterMask] restored permanent-water KML inside channel", {
+      restored,
+      shrinkM,
+      maxHalfM,
+    });
+  }
+  return restored;
+}
+
+/**
+ * Soft outer bound only — clear water far outside fitted wet banks.
+ * Do NOT use a tight maxHalf: that thins permanent-water KML away from satellite.
+ * Mangrove flats are cleared by carveMangrove* (not by this clip).
+ * @param {{mask:Uint8Array|null,width:number,height:number,bounds:object,available?:boolean,waterPixels?:number,kmlMask?:Uint8Array|null}} m
+ * @param {{x:number,z:number,halfWidth?:number,wetHalfLeft?:number,wetHalfRight?:number,flowX?:number,flowZ?:number}[]} stations
+ * @param {{padM?:number,maxHalfM?:number}} [opts]
+ * @returns {number} pixels cleared
+ */
+export function clipWaterMaskToRiverChannel(m, stations, opts = {}) {
+  if (!m?.available || !m.mask || !Array.isArray(stations) || stations.length < 2) return 0;
+  const { width, height, bounds } = m;
+  if (!width || !height || !bounds) return 0;
+
+  // Defaults preserve permanent-water / satellite channel width (wide BKC–Mahim basin).
+  const padM = Number.isFinite(opts.padM) ? opts.padM : 18;
+  const maxHalfM = Number.isFinite(opts.maxHalfM) ? opts.maxHalfM : 140;
+
+  // Coarse spatial hash — only wet pixels are tested.
+  const cell = 80;
+  const bins = new Map();
+  const key = (cx, cz) => `${cx}:${cz}`;
+  stations.forEach((s, idx) => {
+    const cx = Math.floor(s.x / cell);
+    const cz = Math.floor(s.z / cell);
+    const k = key(cx, cz);
+    if (!bins.has(k)) bins.set(k, []);
+    bins.get(k).push(idx);
+  });
+  const nearest = (x, z) => {
+    const cx = Math.floor(x / cell);
+    const cz = Math.floor(z / cell);
+    let best = stations[0];
+    let bestD = Infinity;
+    for (let r = 0; r <= 4; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (r > 0 && Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const bucket = bins.get(key(cx + dx, cz + dz));
+          if (!bucket) continue;
+          for (const idx of bucket) {
+            const s = stations[idx];
+            const d = (s.x - x) ** 2 + (s.z - z) ** 2;
+            if (d < bestD) {
+              bestD = d;
+              best = s;
+            }
+          }
+        }
+      }
+      if (bestD < (cell * (r + 0.5)) ** 2) break;
+    }
+    return best;
+  };
+
+  let cleared = 0;
+  for (let py = 0; py < height; py++) {
+    const lat = bounds.north - ((py + 0.5) / height) * (bounds.north - bounds.south);
+    for (let px = 0; px < width; px++) {
+      const i = py * width + px;
+      if (!m.mask[i]) continue;
+      const lon = bounds.west + ((px + 0.5) / width) * (bounds.east - bounds.west);
+      let local;
+      try {
+        local = lonLatToLocal(lon, lat);
+      } catch {
+        continue;
+      }
+      if (!local) continue;
+      const st = nearest(local.x, local.z);
+      const fx = st.flowX || 1;
+      const fz = st.flowZ || 0;
+      const side = (local.x - st.x) * -fz + (local.z - st.z) * fx;
+      const halfL = Math.max(8, Number(st.wetHalfLeft ?? st.halfWidth) || 20);
+      const halfR = Math.max(8, Number(st.wetHalfRight ?? st.halfWidth) || 20);
+      const half = Math.min(maxHalfM, (side >= 0 ? halfR : halfL) + padM);
+      if (Math.abs(side) <= half) continue;
+      // Keep observed permanent-water ponds/creeks even when far from centreline
+      // (I-Block / Dharavi mangrove water in Google Earth).
+      if (m.kmlMask && m.kmlMask.length === m.mask.length && m.kmlMask[i]) continue;
+      m.mask[i] = 0;
+      cleared++;
+    }
+  }
+  if (cleared) {
+    m.waterPixels = Math.max(0, (m.waterPixels || 0) - cleared);
+    console.info("[liveWaterMask] clipped water far outside channel banks", {
+      cleared,
+      padM,
+      maxHalfM,
+    });
+  }
+  return cleared;
 }
 
 let _ringMerged = false;

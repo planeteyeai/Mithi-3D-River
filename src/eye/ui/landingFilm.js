@@ -1,30 +1,28 @@
 /**
  * Landing film:
- *  1. Intro video always plays (unless user hits Skip).
- *  2. 3D twin builds in the background under the film (starts immediately).
- *  3. If twin finishes early → keep watching quietly until the film ends, then enter.
- *  4. Hold card only if the film ends before the twin is ready.
+ *  1. Intro video always plays through to the end (unless the user hits Skip).
+ *  2. 3D twin builds in the background during the reel so it is ready when the film finishes.
+ *  3. When the film ends (or Skip): enter 3D if ready; otherwise River.Eye hold until markLoaded.
  */
 import "./landing-film.css";
 
 /** Build starts immediately under the film (tick 0). */
 const NEAR_END_T = 0;
-const RIVERS = ["Ganga", "Yamuna", "Brahmaputra", "Godavari", "Narmada", "Krishna", "Mithi"];
+const RIVERS = ["Mutha", "Ganga", "Yamuna", "Brahmaputra", "Godavari", "Narmada", "Krishna", "Mithi"];
 
 const MODULES = [
   "Climate", "AQI", "Land Cover", "Vegetation", "Bathymetry", "Streams BOD / COD", "Nitrogen", "Chlorophyll",
   "Rain Simulation", "Silt", "Bank Erosion", "Eutrophication", "Fish Locations", "Digital Twin", "Garbage Locations",
   "Pollution Hotspot", "Lithology", "Flood Simulation", "Salinity", "TSS", "Coliform", "Foaming",
 ];
-/** Film cues on the stored video's own timeline (seconds). */
-const CUES = [
-  [0, "Climate"], [1.5, "AQI"], [3, "Land Cover"], [4.5, "Vegetation"], [6, "Bathymetry"],
-  [7.6, "Streams BOD / COD"], [9.2, "Nitrogen"], [10.8, "Chlorophyll"], [12.5, "Rain Simulation"],
-  [13.7, "Silt"], [14.7, "Bank Erosion"], [15.6, "Eutrophication"], [17.2, "Fish Locations"],
-  [19, "Digital Twin"], [20, "Garbage Locations"], [21, "Pollution Hotspot"], [22, "Lithology"],
-  [23.35, "Flood Simulation"], [24.3, "Salinity"], [25.1, "TSS"],
-];
-const LOADING_SEQUENCE = ["Coliform", "Foaming", ...MODULES];
+/** Film length used to spread all 22 module cues evenly across the reel. */
+const FILM_END_S = 26.03;
+/** One cue per module so every topic reflects on the left ticker during the film. */
+const CUES = MODULES.map((name, i) => [
+  Number(((i / MODULES.length) * (FILM_END_S - 0.35)).toFixed(2)),
+  name,
+]);
+const LOADING_SEQUENCE = [...MODULES];
 const SLOT_MS = 1700;
 
 function esc(s) {
@@ -48,19 +46,29 @@ function moduleMetaHtml(idx) {
 
 function story(msg) {
   const m = String(msg || "");
-  if (/bridge|building|vegetation|urban|tree/i.test(m)) {
-    return { title: "Urban GIS data loading", line: "Preparing mapped river-corridor features", kind: "scene" };
+  if (/bridge/i.test(m)) {
+    return { title: "Bridges rising", line: "Piers and decks assembling over the river", kind: "bridges" };
   }
-  if (/terrain|elevation|dtm/i.test(m)) {
+  if (/building|urban/i.test(m)) {
+    return { title: "Buildings locking in", line: "Corridor footprints settling into place", kind: "buildings" };
+  }
+  if (/vegetation|tree|seed|rain|grow/i.test(m)) {
+    return { title: "Vegetation waking", line: "Canopy bands seeding along the banks", kind: "grow" };
+  }
+  if (/terrain|elevation|dtm|topograph/i.test(m)) {
     return { title: "Terrain shaping", line: "FABDEM relief lifting under the corridor", kind: "terrain" };
   }
-  if (/river|digital twin|constructing|reading/i.test(m)) {
+  if (/scene ready|finishing intro|ready/i.test(m)) {
+    return { title: "Digital twin open", line: "River intelligence modules coming online", kind: "water" };
+  }
+  if (/constructing|digital twin|preparing the 3d|river/i.test(m)) {
     return { title: "River awakening", line: "Depth and chainage locking to the channel", kind: "water" };
+  }
+  if (/restoring|reading/i.test(m)) {
+    return { title: "Corridor syncing", line: "Mapped river geometry coming into focus", kind: "scene" };
   }
   return { title: "Digital twin assembling", line: m || "Geographic scene coming into focus", kind: "scene" };
 }
-
-/** Play the intro at a constant speed. Changing playbackRate mid-film makes the picture freeze. */
 
 /**
  * @param {HTMLElement} loadingEl  #loading
@@ -79,54 +87,113 @@ export function initLandingFilm(loadingEl) {
     };
   }
   loadingEl.classList.add("film-video-mode");
+  try {
+    window.__MM_EARLY_FILM__?.markAdopted?.();
+  } catch {
+    /* ignore */
+  }
 
-  // ── DOM ────────────────────────────────────────────────────────────────────
-  const ui = document.createElement("div");
-  ui.className = "landing-film-ui";
-  ui.innerHTML = `
-    <canvas class="flood-spill-overlay" aria-hidden="true"></canvas>
-    <div class="module-ticker" aria-live="polite">
-      <i class="module-ticker__scan" aria-hidden="true"></i>
-      <span class="module-ticker__kicker">River.Eye · Intelligence modules</span>
-      <div class="module-ticker__body"></div>
-    </div>
-    <div class="film-live-title" hidden>
-      <span>Geospatial river intelligence</span>
-      <strong>RIVER.EYE</strong>
-      <em>See the river. Understand the flow. Protect the future.</em>
-    </div>
-    <div class="film-quick-controls">
-      <button type="button" data-act="replay" aria-label="Replay cinematic">↺ Replay</button>
-      <button type="button" data-act="skip" aria-label="Skip intro">Skip ▸</button>
-    </div>
-    <div class="film-hold-overlay" role="status" aria-live="polite" hidden>
-      <div class="film-build-status">
-        <div class="film-hold-ring" aria-hidden="true">
-          <svg viewBox="0 0 96 96">
-            <circle class="film-hold-ring__track" cx="48" cy="48" r="40"></circle>
-            <circle class="film-hold-ring__value" cx="48" cy="48" r="40"></circle>
-          </svg>
-          <strong>4%</strong>
+  // ── DOM: reuse HTML chrome if present, else create ─────────────────────────
+  let ui = loadingEl.querySelector(".landing-film-ui");
+  if (!ui) {
+    ui = document.createElement("div");
+    ui.className = "landing-film-ui";
+    loadingEl.appendChild(ui);
+  }
+  if (!ui.querySelector(".flood-spill-overlay")) {
+    ui.insertAdjacentHTML("afterbegin", `<canvas class="flood-spill-overlay" aria-hidden="true"></canvas>`);
+  }
+  if (!ui.querySelector(".module-ticker")) {
+    ui.insertAdjacentHTML(
+      "beforeend",
+      `<div class="module-ticker" aria-live="polite">
+        <i class="module-ticker__scan" aria-hidden="true"></i>
+        <span class="module-ticker__kicker">River.Eye · Intelligence modules</span>
+        <div class="module-ticker__body"></div>
+      </div>`,
+    );
+  } else if (!ui.querySelector(".module-ticker__body")) {
+    ui.querySelector(".module-ticker")?.insertAdjacentHTML("beforeend", `<div class="module-ticker__body"></div>`);
+  } else if (!ui.querySelector(".module-ticker__scan")) {
+    ui.querySelector(".module-ticker")?.insertAdjacentHTML(
+      "afterbegin",
+      `<i class="module-ticker__scan" aria-hidden="true"></i>`,
+    );
+  }
+  if (!ui.querySelector(".film-live-title")) {
+    ui.insertAdjacentHTML(
+      "beforeend",
+      `<div class="film-live-title" hidden>
+        <span class="film-live-kicker">Geospatial river intelligence</span>
+        <strong>RIVER.<span class="film-eye">EYE</span></strong>
+        <em>See the river. Understand the flow. Protect the future.</em>
+      </div>`,
+    );
+  } else {
+    const liveTitleEl = ui.querySelector(".film-live-title");
+    const liveStrong = liveTitleEl?.querySelector("strong");
+    const kicker = liveTitleEl?.querySelector(":scope > span, :scope > .film-live-kicker");
+    if (kicker && !kicker.classList.contains("film-live-kicker")) {
+      kicker.classList.add("film-live-kicker");
+    }
+    if (liveStrong) {
+      liveStrong.innerHTML = `RIVER.<span class="film-eye">EYE</span>`;
+    }
+  }
+  if (!ui.querySelector(".film-quick-controls")) {
+    ui.insertAdjacentHTML(
+      "beforeend",
+      `<div class="film-quick-controls">
+        <button type="button" data-act="replay" aria-label="Replay cinematic">↺ Replay</button>
+        <button type="button" data-act="skip" aria-label="Skip intro">Skip ▸</button>
+      </div>`,
+    );
+  }
+  if (!ui.querySelector(".film-hold-overlay")) {
+    ui.insertAdjacentHTML(
+      "beforeend",
+      `<div class="film-hold-overlay" role="status" aria-live="polite" hidden>
+        <div class="film-build-status">
+          <div class="film-hold-ring" aria-hidden="true">
+            <svg viewBox="0 0 96 96">
+              <circle class="film-hold-ring__track" cx="48" cy="48" r="40"></circle>
+              <circle class="film-hold-ring__value" cx="48" cy="48" r="40"></circle>
+            </svg>
+            <strong>4%</strong>
+          </div>
+          <div class="film-build-copy">
+            <span class="film-build-kicker">Opening the digital twin</span>
+            <span class="film-build-message"></span>
+            <span class="film-hold-live"><i aria-hidden="true"></i><span class="film-hold-live-text"></span></span>
+          </div>
+          <div class="film-river-marquee" aria-hidden="true">
+            ${["left", "right"]
+              .map(
+                (d) =>
+                  `<div class="film-river-track film-river-track--${d}">${[...RIVERS, ...RIVERS]
+                    .map((n) => `<span class="film-river-name">${esc(n)}<i aria-hidden="true">◆</i></span>`)
+                    .join("")}</div>`,
+              )
+              .join("")}
+          </div>
+          <div class="film-build-progress" aria-hidden="true"><i></i></div>
         </div>
-        <div class="film-build-copy">
-          <span class="film-build-kicker">Opening the digital twin</span>
-          <span class="film-build-message"></span>
-          <span class="film-hold-live"><i aria-hidden="true"></i><span class="film-hold-live-text"></span></span>
-        </div>
-        <div class="film-river-marquee" aria-hidden="true">
-          ${["left", "right"]
-            .map(
-              (d) =>
-                `<div class="film-river-track film-river-track--${d}">${[...RIVERS, ...RIVERS]
-                  .map((n) => `<span class="film-river-name">${esc(n)}<i aria-hidden="true">◆</i></span>`)
-                  .join("")}</div>`,
-            )
-            .join("")}
-        </div>
-        <div class="film-build-progress" aria-hidden="true"><i></i></div>
-      </div>
-    </div>`;
-  loadingEl.appendChild(ui);
+      </div>`,
+    );
+  } else if (!ui.querySelector(".film-river-track") && ui.querySelector(".film-river-marquee")) {
+    ui.querySelector(".film-river-marquee").innerHTML = ["left", "right"]
+      .map(
+        (d) =>
+          `<div class="film-river-track film-river-track--${d}">${[...RIVERS, ...RIVERS]
+            .map((n) => `<span class="film-river-name">${esc(n)}<i aria-hidden="true">◆</i></span>`)
+            .join("")}</div>`,
+      )
+      .join("");
+  }
+  ui.style.zIndex = "100001";
+  ui.style.position = "absolute";
+  ui.style.inset = "0";
+  ui.style.pointerEvents = "none";
 
   const $ = (s) => ui.querySelector(s);
   const ticker = $(".module-ticker");
@@ -140,14 +207,18 @@ export function initLandingFilm(loadingEl) {
   const skipBtn = $('[data-act="skip"]');
   const liveTitle = $(".film-live-title");
   const canvas = $(".flood-spill-overlay");
+  const replayBtnEl = $('[data-act="replay"]');
 
   let ended = false;
   let loaded = false;
-  let pct = 4;
+  let pct = 6;
   let lastMsg = "";
   let enterResolve = null;
   let raf = 0;
   let disposed = false;
+  let holdClock0 = 0;
+  let holdTicker = 0;
+  let externalPct = 0;
 
   const entered = new Promise((r) => (enterResolve = r));
   let nearEndResolve = null;
@@ -159,23 +230,27 @@ export function initLandingFilm(loadingEl) {
     filmEndedResolve?.();
   };
 
-  // ── Ticker (film phase): CSS timeline built from the cue list ───────────────
+  // ── Ticker (film phase): all 22 modules, timed to the reel ─────────────────
   function buildFilmTicker() {
     ticker.classList.remove("is-cycle");
+    ticker.hidden = false;
+    ticker.style.visibility = "visible";
+    ticker.style.opacity = "1";
     activeStart = -1;
-    const filmEnd = 26.03;
     tickerBody.innerHTML = `<div class="module-ticker__film"><i class="module-ticker__bar"></i>${CUES.map(([start, name], i) => {
-      const end = i + 1 < CUES.length ? CUES[i + 1][0] : filmEnd;
       const idx = MODULES.indexOf(name);
-      return `<div class="mt-film-slide" data-start="${start}"><span class="module-ticker__cname">${esc(name)}</span>${moduleMetaHtml(idx)}</div>`;
+      return `<div class="mt-film-slide${i === 0 ? " is-active" : ""}" data-start="${start}"><span class="module-ticker__cname">${esc(name)}</span>${moduleMetaHtml(idx)}</div>`;
     }).join("")}</div>`;
+    activeStart = CUES[0][0];
   }
 
-  /** Loading phase: pure-CSS cycle through all 22 modules (keeps moving while the main thread is busy). */
+  /** Hold / loading phase: pure-CSS cycle through all 22 modules. */
   function startCycle() {
     ticker.classList.add("is-cycle");
-    ticker.style.setProperty("--dur", `${24 * SLOT_MS}ms`);
+    const n = Math.max(1, LOADING_SEQUENCE.length);
+    ticker.style.setProperty("--dur", `${n * SLOT_MS}ms`);
     ticker.style.setProperty("--slot", `${SLOT_MS}ms`);
+    ticker.hidden = false;
     tickerBody.innerHTML = `<div class="module-ticker__cycle"><i class="module-ticker__bar"></i>${LOADING_SEQUENCE.map((name, k) => {
       const idx = MODULES.indexOf(name);
       return `<div class="module-ticker__slide" style="--k:${k}"><span class="module-ticker__cname">${esc(name)}</span>${moduleMetaHtml(idx)}</div>`;
@@ -202,22 +277,127 @@ export function initLandingFilm(loadingEl) {
     raf = requestAnimationFrame(tick);
   }
 
-  // ── Hold card (only if the film ends before the twin is ready) ─────────────
+  // ── River.Eye branded hold (Skip / film-end before twin is ready) ──────────
   function paintHold() {
     const s = story(lastMsg);
-    const p = Math.max(4, Math.min(100, Math.round(pct)));
-    ringValue.style.strokeDashoffset = String(251.2 * (1 - Math.max(0.04, p / 100)));
-    ringText.textContent = `${p}%`;
-    msgEl.textContent = s.title;
-    liveEl.textContent = s.line;
-    barFill.style.width = `${p}%`;
-    hold.className = `film-hold-overlay is-${s.kind}`;
+    const p = Math.max(1, Math.min(100, Math.round(pct)));
+    if (ringValue) ringValue.style.strokeDashoffset = String(251.2 * (1 - Math.max(0.04, p / 100)));
+    if (ringText) ringText.textContent = `${p}%`;
+    // Also hit early-hold ids directly (survives className / query misses).
+    const earlyPct = document.getElementById("early-hold-pct");
+    const earlyBar = document.getElementById("early-hold-bar");
+    if (earlyPct) earlyPct.textContent = `${p}%`;
+    if (earlyBar) earlyBar.style.width = `${p}%`;
+    if (msgEl) msgEl.textContent = s.title;
+    if (liveEl) liveEl.textContent = s.line;
+    if (barFill) barFill.style.width = `${p}%`;
+    if (hold) {
+      // Keep base class; only toggle kind.
+      hold.classList.add("film-hold-overlay");
+      for (const c of [...hold.classList]) {
+        if (c.startsWith("is-")) hold.classList.remove(c);
+      }
+      hold.classList.add(`is-${s.kind}`);
+    }
+  }
+
+  function stopHoldTicker() {
+    if (holdTicker) {
+      clearInterval(holdTicker);
+      holdTicker = 0;
+    }
+  }
+
+  function startHoldTicker() {
+    stopHoldTicker();
+    holdClock0 = performance.now();
+    // Independent of rAF — still runs between long tasks when the thread breathes.
+    holdTicker = window.setInterval(() => {
+      if (disposed || loaded || !ended) {
+        stopHoldTicker();
+        return;
+      }
+      const elapsed = (performance.now() - holdClock0) / 1000;
+      // Climb fast toward 99%; markLoaded snaps to 100% and enters 3D.
+      const soft = Math.min(99, 10 + elapsed * 18);
+      pct = Math.max(pct, soft, externalPct);
+      paintHold();
+      // Safety only after Skip / film-end hold — film itself always runs full length.
+      if (elapsed >= 20) {
+        console.warn("[landing] hold timeout — forcing enter");
+        loaded = true;
+        pct = 100;
+        paintHold();
+        enterNow();
+        stopHoldTicker();
+      }
+    }, 80);
+  }
+
+  function ensureRiverMarquee() {
+    const marquee = hold?.querySelector?.(".film-river-marquee");
+    if (!marquee) return;
+    marquee.hidden = false;
+    marquee.removeAttribute("hidden");
+    marquee.style.display = "grid";
+    marquee.style.visibility = "visible";
+    marquee.style.opacity = "1";
+    if (!marquee.querySelector(".film-river-track")) {
+      marquee.innerHTML = ["left", "right"]
+        .map(
+          (d) =>
+            `<div class="film-river-track film-river-track--${d}">${[...RIVERS, ...RIVERS]
+              .map((n) => `<span class="film-river-name">${esc(n)}<i aria-hidden="true">◆</i></span>`)
+              .join("")}</div>`,
+        )
+        .join("");
+    }
+  }
+
+  function showHoldLoader() {
+    loadingEl.classList.add("film-skipped");
+    if (liveTitle) {
+      liveTitle.hidden = false;
+      liveTitle.removeAttribute("hidden");
+    }
+    if (hold) {
+      hold.hidden = false;
+      hold.removeAttribute("hidden");
+    }
+    ensureRiverMarquee();
+    if (skipBtn) {
+      skipBtn.hidden = true;
+      skipBtn.setAttribute("hidden", "");
+    }
+    if (replayBtnEl) {
+      replayBtnEl.hidden = false;
+      replayBtnEl.removeAttribute("hidden");
+    }
+    const controls = $(".film-quick-controls");
+    if (controls) {
+      controls.hidden = false;
+      controls.removeAttribute("hidden");
+    }
+    startCycle();
+    startHoldTicker();
+    paintHold();
+  }
+
+  function hideHoldLoader() {
+    stopHoldTicker();
+    if (hold) hold.hidden = true;
+    if (liveTitle) liveTitle.hidden = true;
+    if (skipBtn) {
+      skipBtn.hidden = false;
+      skipBtn.removeAttribute("hidden");
+    }
   }
 
   function enterNow() {
     if (!ended || !loaded) return;
-    hold.hidden = true;
-    liveTitle.hidden = true;
+    stopHoldTicker();
+    if (hold) hold.hidden = true;
+    if (liveTitle) liveTitle.hidden = true;
     enterResolve?.();
   }
 
@@ -226,54 +406,55 @@ export function initLandingFilm(loadingEl) {
       video.pause();
       video.removeAttribute("autoplay");
       const dur = Number(video.duration);
-      if (Number.isFinite(dur) && dur > 0) video.currentTime = dur;
+      if (Number.isFinite(dur) && dur > 0) video.currentTime = Math.max(0, dur - 0.05);
     } catch {
       /* ignore seek errors on unloaded media */
     }
   }
 
-  /** Natural end of the video — land if ready, otherwise wait on the hold card. */
-  function onFilmEnded() {
-    if (ended) return;
+  /** Cut film + mark ended so enterNow can fire. */
+  function endFilmGate() {
+    if (ended) return false;
     ended = true;
     signalFilmEnded();
+    stopVideoHard();
+    loadingEl.classList.add("film-skipped");
+    // Hide film chrome immediately so it never sits over the 3D scene.
+    if (ticker) ticker.hidden = true;
+    const controlsEl = $(".film-quick-controls");
+    if (controlsEl) controlsEl.hidden = true;
+    if (skipBtn) skipBtn.hidden = true;
+    if (replayBtnEl) replayBtnEl.hidden = true;
+    return true;
+  }
+
+  /** Natural end of the video — land if ready, otherwise brief hold. */
+  function onFilmEnded() {
+    endFilmGate();
     if (loaded) {
       enterNow();
       return;
     }
-    loadingEl.classList.add("film-skipped");
-    liveTitle.hidden = false;
-    stopVideoHard();
-    startCycle();
-    hold.hidden = false;
-    paintHold();
+    showHoldLoader();
   }
 
-  /** Skip / error / autoplay-blocked — end the film early. */
+  /** Skip / error / autoplay-blocked — enter now if ready, else brief hold. */
   function finishFilmEarly() {
-    if (ended) return;
-    ended = true;
-    signalFilmEnded();
-    loadingEl.classList.add("film-skipped");
-    skipBtn.hidden = false;
-    skipBtn.removeAttribute("hidden");
-    liveTitle.hidden = false;
-    stopVideoHard();
-    startCycle();
-    if (!loaded) {
-      hold.hidden = false;
-      paintHold();
+    endFilmGate();
+    if (loaded) {
+      enterNow();
       return;
     }
-    enterNow();
+    showHoldLoader();
   }
 
   function restart() {
     ended = false;
     loadingEl.classList.remove("film-skipped");
+    hideHoldLoader();
     buildFilmTicker();
-    hold.hidden = true;
-    liveTitle.hidden = true;
+    if (hold) hold.hidden = true;
+    if (liveTitle) liveTitle.hidden = true;
     skipBtn.hidden = false;
     skipBtn.removeAttribute("hidden");
     video.currentTime = 0;
@@ -292,29 +473,52 @@ export function initLandingFilm(loadingEl) {
       enterNow();
       return;
     }
-    hold.hidden = false;
-    paintHold();
+    showHoldLoader();
   }
 
   video.addEventListener("ended", onFilmEnded);
   video.addEventListener("error", finishFilmEarly);
-  // pointerdown + click: some browsers drop click after the film layer steals focus.
   const bindSkip = (el) => {
     if (!el) return;
     el.addEventListener("pointerdown", onSkipClick);
     el.addEventListener("click", onSkipClick);
   };
   bindSkip(skipBtn);
-  $('[data-act="replay"]').addEventListener("click", (e) => {
+  const replayBtn = replayBtnEl || $('[data-act="replay"]');
+  replayBtn?.addEventListener("click", (e) => {
     e?.preventDefault?.();
     e?.stopPropagation?.();
     restart();
   });
-  // Autoplay blocked / film never started: never trap the user behind it.
+  // Force Skip / Replay visible for the whole film.
+  for (const btn of [skipBtn, replayBtn]) {
+    if (!btn) continue;
+    btn.hidden = false;
+    btn.removeAttribute("hidden");
+    btn.style.visibility = "visible";
+    btn.style.opacity = "1";
+    btn.style.pointerEvents = "auto";
+    btn.style.display = "inline-flex";
+  }
+  const controls = $(".film-quick-controls");
+  if (controls) {
+    controls.style.visibility = "visible";
+    controls.style.opacity = "1";
+    controls.style.pointerEvents = "auto";
+    controls.style.display = "flex";
+    controls.style.zIndex = "100002";
+  }
   const startGuard = setTimeout(() => {
     if (video.paused && video.currentTime === 0) finishFilmEarly();
   }, 5000);
   video.addEventListener("playing", () => clearTimeout(startGuard), { once: true });
+  const onEarlySkip = () => finishFilmEarly();
+  const onEarlyReplay = () => restart();
+  document.addEventListener("landing-film-early-skip", onEarlySkip);
+  document.addEventListener("landing-film-early-replay", onEarlyReplay);
+  if (loadingEl.classList.contains("film-skipped") && video.paused) {
+    finishFilmEarly();
+  }
 
   // ── Illustrative flood spill over the film's flood chapter ────────────────
   const clamp01 = (n) => Math.max(0, Math.min(1, n));
@@ -393,7 +597,6 @@ export function initLandingFilm(loadingEl) {
   video.addEventListener("timeupdate", scheduleSpill);
   video.addEventListener("seeked", scheduleSpill);
 
-  // Slides follow video.currentTime — build once up front.
   buildFilmTicker();
   video.playbackRate = 1;
   raf = requestAnimationFrame(tick);
@@ -402,44 +605,53 @@ export function initLandingFilm(loadingEl) {
   return {
     /** @param {number} p 0..100  @param {string} [msg] */
     setProgress(p, msg) {
-      pct = Number(p) || 0;
+      const next = Number(p);
+      if (Number.isFinite(next)) {
+        externalPct = next;
+        pct = Math.max(pct, next);
+      }
       if (msg) lastMsg = msg;
-      if (ended && !loaded) paintHold();
+      // Always refresh the hold ring while Skip/end wait is showing.
+      if ((ended && !loaded) || loadingEl.classList.contains("film-skipped")) paintHold();
     },
     /**
      * Twin ready under the film.
-     * Do NOT skip the video — keep playing; enter when the film ends (or Skip).
+     * Do NOT cut the video — keep playing to the end; enter when the film ends (or Skip).
      */
     markLoaded() {
       loaded = true;
       pct = 100;
-      // Film still playing → stay quiet (no hold). Film already ended → enter now.
-      if (ended) enterNow();
-      else {
-        hold.hidden = true;
-        liveTitle.hidden = true;
+      externalPct = 100;
+      // Film still playing → stay quiet (no hold). Film already ended / skipped → enter now.
+      if (ended) {
+        stopHoldTicker();
+        paintHold();
+        enterNow();
+      } else {
+        if (hold) hold.hidden = true;
+        if (liveTitle) liveTitle.hidden = true;
       }
     },
     whenReadyToEnter() {
       return entered;
     },
-    /** Resolves immediately so 3D build starts under the film with no delay. */
     whenNearEnd() {
       nearEndResolve?.();
       return nearEnd;
     },
-    /** Resolves when the film finishes / is skipped. */
     whenFilmEnded() {
       return filmEnded;
     },
-    /** User Skip / emergency only — do not call on warm boot. */
     skipNow() {
       finishFilmEarly();
     },
     dispose() {
       disposed = true;
+      stopHoldTicker();
       cancelAnimationFrame(raf);
       cancelAnimationFrame(spillFrame);
+      document.removeEventListener("landing-film-early-skip", onEarlySkip);
+      document.removeEventListener("landing-film-early-replay", onEarlyReplay);
       ui.remove();
     },
   };

@@ -176,6 +176,11 @@ export function parseDrainageKml(text) {
     const content = block[0];
     const nameM = content.match(/<name>\s*([^<]*)\s*<\/name>/i);
     const name = nameM?.[1]?.trim() || "";
+    const descM = content.match(/<description>\s*([^<]*)\s*<\/description>/i);
+    const description = descM?.[1]?.trim() || "";
+    // e.g. "incl. 2 branch(es)" / "incl. 1 branch(es)" on Mithi Upstream MultiGeometry
+    const branchM = description.match(/incl\.\s*(\d+)\s*branch/i);
+    const branchCount = branchM ? Math.max(0, Number(branchM[1]) || 0) : null;
     const props = {};
     for (const m of content.matchAll(/<SimpleData name="([^"]+)">\s*([^<]*)\s*<\/SimpleData>/gi)) {
       const key = m[1].trim();
@@ -184,11 +189,15 @@ export function parseDrainageKml(text) {
     }
     const waterway = (props.waterway || "stream").toLowerCase();
     const coordBlocks = [...content.matchAll(/<coordinates>([\s\S]*?)<\/coordinates>/gi)];
+    let joiningPart = 0;
     for (const c of coordBlocks) {
       const coordinates = parseCoords(c[1]);
       if (coordinates.length >= 2) {
         features.push({
           name,
+          description,
+          branchCount,
+          joiningPart: joiningPart++,
           waterway,
           osmId: props.osm_id || props.full_id || "",
           osmType: props.osm_type || "",

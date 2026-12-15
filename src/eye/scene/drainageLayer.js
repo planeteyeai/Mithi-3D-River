@@ -79,6 +79,9 @@ export function createDrainageLayer(dataset) {
           intName: f.intName || "",
           wikidata: f.wikidata || "",
           layer: f.layer || "",
+          description: f.description || "",
+          branchCount: Number.isFinite(Number(f.branchCount)) ? Number(f.branchCount) : null,
+          joiningPart: Number.isFinite(Number(f.joiningPart)) ? Number(f.joiningPart) : null,
         },
         pts: (f.vertices || [])
           .filter((v) => Number.isFinite(v?.x) && Number.isFinite(v?.z))
@@ -99,6 +102,30 @@ export function createDrainageLayer(dataset) {
   /** @type {{ pts: {x:number,z:number,lon?:number,lat?:number}[], meta: object }[]} */
   const chains2d = [];
   for (const list of named.values()) {
+    const isGivenUpstream = /upstream\s*0*\d+/i.test(String(list[0]?.displayName || ""));
+    if (isGivenUpstream) {
+      // Keep each KML LineString as its own tube so Main / Branch chips isolate correctly.
+      // Prefer KML joiningPart order; fall back to list index.
+      const ordered = [...list].sort((a, b) => {
+        const ap = Number(a.meta?.joiningPart);
+        const bp = Number(b.meta?.joiningPart);
+        if (Number.isFinite(ap) && Number.isFinite(bp) && ap !== bp) return ap - bp;
+        return 0;
+      });
+      ordered.forEach((p, i) => {
+        const part = Number.isFinite(Number(p.meta?.joiningPart)) ? Number(p.meta.joiningPart) : i;
+        chains2d.push({
+          pts: p.pts,
+          meta: {
+            ...p.meta,
+            osmId: p.meta?.osmId || `${p.nameKey || "upstream"}::${part}`,
+            joiningPart: part,
+            branchCount: p.meta?.branchCount,
+          },
+        });
+      });
+      continue;
+    }
     // Only stitch ways that actually touch — preserve KML planimetry otherwise
     const merged = mergePaths(list.map((p) => p.pts), JOIN_DIST_M);
     // Prefer meta from longest segment (richest geometry)

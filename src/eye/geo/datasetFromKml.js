@@ -98,6 +98,9 @@ async function loadMandoviReferenceKmls() {
         name: String(feature.name || `Upstream ${String(index + 1).padStart(2, "0")}`).trim(),
         waterway: "stream",
         osmId: feature.osmId || `${idPrefix}-${index + 1}`,
+        description: feature.description || "",
+        branchCount: feature.branchCount,
+        joiningPart: feature.joiningPart,
         vertices: feature.coordinates.map(({ lon, lat }) => ({ lon, lat })),
       }));
 
@@ -1153,7 +1156,7 @@ function projectCuratedBridge(def, frame, corridor) {
 /** Optional offline trees bundle from scripts/fetch_mithi_osm_corridor.mjs */
 async function loadMandoviBundledTrees(frame) {
   try {
-    const res = await fetch("/data/mithi/osm_mithi_trees.json");
+    const res = await fetch(`/data/mithi/osm_mithi_trees.json?v=csia-open-airfield-2026-12-15`);
     if (!res.ok) return [];
     const data = await res.json();
     const out = [];
@@ -1174,14 +1177,17 @@ async function loadMandoviBundledTrees(frame) {
         lat: t.lat,
         tree_height: resolved.height,
         height_source: resolved.height_source,
+        heightM: t.heightM || null,
         genus: t.genus || null,
         species: t.species || null,
         leaf_type: t.leaf_type || null,
         natural: t.natural || "tree",
         wetland: t.wetland || null,
         landuse: t.landuse || null,
+        canopyTier: t.canopyTier || null,
         from_tree_row: !!t.from_tree_row,
         from_mangrove_polygon: !!t.from_mangrove_polygon,
+        from_airport_landscaping: !!t.from_airport_landscaping,
         source: t.source || "OPENSTREETMAP",
       });
     }

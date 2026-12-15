@@ -20,6 +20,15 @@ export const OSM_ROADS_RENDER_ORDER = 60;
 export const KML_COLOR_RENDER_ORDER = 6;
 
 /**
+ * 3D tree / canopy instances — draw after translucent river + flood sheets
+ * (live water 4, api flood 18, illustrative flood 26) so bank trees stay
+ * crisp in shallow blue inundation instead of washing out under the sheet.
+ * Materials use transparent:true + opacity:1 so Three sorts them in the
+ * transparent pass where renderOrder beats water/flood.
+ */
+export const TREE_CANOPY_RENDER_ORDER = 32;
+
+/**
  * @param {import("three").Material} material
  * @param {number} [pullM]
  * @returns {import("three").Material}

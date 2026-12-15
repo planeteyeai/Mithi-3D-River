@@ -17,8 +17,30 @@ import { auditBuildingSample } from "./buildingAudit.js";
 import { pointInRing } from "../features/fishing/FishingZoneSystem.js";
 import { RIVER_SIDE_M } from "../geo/osmContext.js";
 import { loadLiveWaterMask } from "../geo/liveWaterMask.js";
+import { localToLonLat } from "../geo/geoReference.js";
+import { BOM_ORIGIN } from "./csiaBomDigitalTwin.js";
 
 const WATER_CLEAR_M = 3;
+
+/** CSIA airfield bbox (WGS84) — used to drop OSM boxes under the BOM twin. */
+function isCsiALonLat(lon, lat) {
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return false;
+  return (
+    lon >= BOM_ORIGIN.lon - 0.028 &&
+    lon <= BOM_ORIGIN.lon + 0.028 &&
+    lat >= BOM_ORIGIN.lat - 0.022 &&
+    lat <= BOM_ORIGIN.lat + 0.022
+  );
+}
+
+function isCsiALocal(x, z) {
+  try {
+    const ll = localToLonLat(x, z);
+    return isCsiALonLat(ll.lon, ll.lat);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Four-tier city built from mapped open building footprints (Pune geography).
@@ -71,6 +93,15 @@ export async function createBuildingSystem(dataset, opts = {}) {
       /hangar|terminal|transportation|airport/i.test(String(b.building || "")) ||
       /hangar|terminal/i.test(String(b.aeroway || "")) ||
       /hangar|terminal|aviation|airport/i.test(String(b.name || ""));
+    // Detailed CSIA BOM twin replaces OSM airport volumes (T1/T2/hangars + pad).
+    if (opts.skipAirportBuildings) {
+      if (isAirportBldg) continue;
+      const lon = Number(b.lon ?? b.centroidLon);
+      const lat = Number(b.lat ?? b.centroidLat);
+      if (isCsiALonLat(lon, lat) || isCsiALocal(metrics.centroidX, metrics.centroidZ)) {
+        continue;
+      }
+    }
     const bankReach = isMithi
       ? Math.max(isAirportBldg ? 2800 : 900, (Number(info.half) || 40) + (isAirportBldg ? 2400 : 750))
       : dataset.isMandovi

@@ -41,9 +41,12 @@ const connectionString = (() => {
   return LOCAL_FALLBACK;
 })();
 
-/** Render / managed Postgres usually require TLS. */
+/** Render / managed Postgres usually require TLS. Never SSL to local Docker. */
+const isLocalDb =
+  !!connectionString && /127\.0\.0\.1|localhost/i.test(connectionString);
 const needsSsl =
   !!connectionString &&
+  !isLocalDb &&
   (/sslmode=require/i.test(connectionString) ||
     /\.render\.com/i.test(connectionString) ||
     process.env.PGSSLMODE === "require");

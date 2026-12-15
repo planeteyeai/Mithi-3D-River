@@ -4,6 +4,7 @@ import { metersToStation } from "../chainageMarkers.js";
 import { interpolateChainage } from "../../geo/chainage.js";
 import { SURFACE_Y } from "../river.js";
 import { isRiverConnectedDrainage } from "./flowDirectionResolver.js";
+import { computeJoiningStream2dFrame } from "./joiningStreamCamera2d.js";
 
 /**
  * Authoritative confluence meters along Mula–Mutha (never drainage-local 0).
@@ -200,6 +201,7 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
     const view = new THREE.Vector3(0.45, 0.72, -0.52).normalize();
     const position = target.clone().addScaledVector(view, distance);
     navigationMode = "overview";
+    flow.userData?.setJoiningIsolateSelected?.(false);
     const map2d =
       state.cameraMode === "aerial" ||
       state.cameraMode === "top" ||
@@ -247,8 +249,8 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
     if (!list.length) return null;
     let idx = findIndex(getSelected());
     if (idx < 0) idx = -1;
-    const next = idx + 1;
-    if (next >= list.length) return list[list.length - 1];
+    // Circular: after last → first
+    const next = (idx + 1 + list.length) % list.length;
     return list[next];
   }
 
@@ -257,8 +259,8 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
     if (!list.length) return null;
     let idx = findIndex(getSelected());
     if (idx < 0) idx = 0;
-    const prev = idx - 1;
-    if (prev < 0) return list[0];
+    // Circular: before first → last
+    const prev = (idx - 1 + list.length) % list.length;
     return list[prev];
   }
 
@@ -379,11 +381,13 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
         state.cameraMode === "top" ||
         state.cameraMode === "2d";
       if (typeof cam.startDrainageFlight === "function") {
+        const fit = map2d ? (pose.fitXZ || computeJoiningStream2dFrame(rec)) : null;
         cam.startDrainageFlight(pose.position, pose.target, {
           durMs: mode === "overview" ? 1100 : 900,
           fov: pose.fov,
-          fitXZ: map2d ? pose.fitXZ : null,
-          preserveZoom: map2d,
+          fitXZ: fit,
+          preserveZoom: map2d ? fit?.preserveZoom === true : false,
+          fitPad: Number.isFinite(fit?.fitPad) ? fit.fitPad : undefined,
         });
       } else {
         cam.focusPose({
@@ -445,13 +449,14 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
             minZ = Math.min(minZ, river.z);
             maxZ = Math.max(maxZ, river.z);
           }
+          const framed = computeJoiningStream2dFrame(rec);
           const pad = Math.max(28, Math.max(maxX - minX, maxZ - minZ) * 0.08);
           return {
             position,
-            target: look,
-            fitXZ: Number.isFinite(minX)
+            target: framed?.center || look,
+            fitXZ: framed || (Number.isFinite(minX)
               ? { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad }
-              : null,
+              : null),
           };
         } catch {
           return null;
@@ -580,15 +585,11 @@ export function createJoiningStreamsController({ dataset, nallaFlow, cam, system
     if (idx < 0) idx = selectedIndex;
     if (idx < 0 || idx >= list.length) idx = 0;
 
-    // Clamp — do not wrap; do not use D-ID order
+    // Circular wrap: 10→1 and 1→10 (do not use D-ID order)
     const next =
       Number(delta) > 0
-        ? Math.min(idx + 1, list.length - 1)
-        : Math.max(idx - 1, 0);
-
-    if (next === idx && list.length > 1) {
-      /* at end of sequence — no wrap */
-    }
+        ? (idx + 1) % list.length
+        : (idx - 1 + list.length) % list.length;
 
     const record =
       flow.userData.selectNavigationIndex?.(next) || list[next];

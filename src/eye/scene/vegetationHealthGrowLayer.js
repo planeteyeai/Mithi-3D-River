@@ -12,6 +12,7 @@ import { terrainHeightAt, getTerrainBounds } from "./terrain.js";
 import { preloadTreeAssets, foliageHex } from "./treeRegistry.js";
 import { treeTargetHeight } from "./treeOrient.js";
 import { VISUAL_LOCK } from "../config/visualLock.js";
+import { TREE_CANOPY_RENDER_ORDER } from "./drapeDepth.js";
 
 /** Locked vegetation look — do not retune unless user explicitly asks. */
 const V = VISUAL_LOCK.vegetation;
@@ -443,16 +444,21 @@ export async function createVegetationHealthGrowLayer(dataset, opts = {}) {
   if (stations.length > 2) {
     const gapM = stationGap(stations);
     const alongStep = Math.max(1, Math.round(V.alongStepM / Math.max(5, gapM)));
+    // Dense near-bank mangroves first — restores original Mahim / Dharavi / Sion–Bandra canopy.
     const bands = [
-      { out: 8, kind: "mangrove", n: 2 },
-      { out: 18, kind: "mangrove", n: 2 },
-      { out: 32, kind: "trees", n: 2 },
+      { out: 4, kind: "mangrove", n: 3 },
+      { out: 10, kind: "mangrove", n: 3 },
+      { out: 18, kind: "mangrove", n: 3 },
+      { out: 28, kind: "mangrove", n: 2 },
+      { out: 40, kind: "trees", n: 3 },
       { out: 55, kind: "trees", n: 2 },
-      { out: 85, kind: "mixed", n: 2 },
-      { out: 120, kind: "trees", n: 1 },
-      { out: 160, kind: "mixed", n: 1 },
-      { out: 210, kind: "trees", n: 1 },
-      { out: 260, kind: "trees", n: 1 },
+      { out: 75, kind: "mixed", n: 2 },
+      { out: 100, kind: "trees", n: 2 },
+      { out: 130, kind: "mixed", n: 2 },
+      { out: 170, kind: "trees", n: 2 },
+      { out: 220, kind: "trees", n: 1 },
+      { out: 280, kind: "trees", n: 1 },
+      { out: 340, kind: "mixed", n: 1 },
     ];
     for (let i = 0; i < stations.length && placements.length < maxN; i += alongStep) {
       const st = stations[i];
@@ -498,9 +504,9 @@ export async function createVegetationHealthGrowLayer(dataset, opts = {}) {
       }
     }
 
-    // Vacant corridor flats (Sion–Bandra / BKC) — denser inland fill so pale empty basins grow canopy.
-    const flatStep = Math.max(1, Math.round(8 / Math.max(5, gapM)));
-    const flatOuts = [55, 85, 120, 160, 205, 255, 310, 360];
+    // Vacant corridor flats (Mahim / Dharavi / Sion–Bandra / BKC) — fill pale empty basins.
+    const flatStep = Math.max(1, Math.round(6 / Math.max(5, gapM)));
+    const flatOuts = [22, 40, 55, 75, 100, 130, 170, 210, 260, 320, 380];
     for (let i = 0; i < stations.length && placements.length < maxN; i += flatStep) {
       const st = stations[i];
       const half = Math.max(18, Number(st.halfWidth) || 30);
@@ -512,11 +518,11 @@ export async function createVegetationHealthGrowLayer(dataset, opts = {}) {
       for (const side of [-1, 1]) {
         for (const out of flatOuts) {
           if (placements.length >= maxN) break;
-          for (let k = 0; k < 3; k++) {
+          for (let k = 0; k < 4; k++) {
             if (rng() > V.flatFillKeepChance) continue;
-            const x = st.x + nx * side * (half + out) + (rng() - 0.5) * 18;
-            const z = st.z + nz * side * (half + out) + (rng() - 0.5) * 18;
-            const kind = out < 90 ? "mangrove" : out < 180 ? "mixed" : "trees";
+            const x = st.x + nx * side * (half + out) + (rng() - 0.5) * 14;
+            const z = st.z + nz * side * (half + out) + (rng() - 0.5) * 14;
+            const kind = out < 55 ? "mangrove" : out < 140 ? "mixed" : "trees";
             const hit = {
               id: "healthy",
               label: "Healthy",
@@ -529,6 +535,9 @@ export async function createVegetationHealthGrowLayer(dataset, opts = {}) {
         }
       }
     }
+
+    // Mapped canopy only for Mithi extras — densified OSM wetland/wood/Nature Park
+    // already covers the Google Earth green outlines. No invented BKC scatter.
   }
 
   // 2) Vegetation-health overlay — corridor-bounded grid with yields (never freeze tab).
@@ -647,6 +656,10 @@ export async function createVegetationHealthGrowLayer(dataset, opts = {}) {
     // Bright canopy greens — vertex foliage + light lift so trees are not near-black.
     mat.vertexColors = true;
     mat.color?.set?.("#ffffff");
+    mat.depthWrite = true;
+    mat.transparent = true;
+    mat.opacity = 1;
+    mat.alphaTest = 0.02;
     if (mat.emissive) {
       mat.emissive.set(foliageHex(assetId));
       mat.emissiveIntensity = 0.16;
@@ -658,7 +671,7 @@ export async function createVegetationHealthGrowLayer(dataset, opts = {}) {
     // Prototype bounds sit at origin — culling would hide every bank tree.
     mesh.frustumCulled = false;
     mesh.name = `vegHealth:${assetId}`;
-    mesh.renderOrder = 2;
+    mesh.renderOrder = TREE_CANOPY_RENDER_ORDER;
 
     box3.makeEmpty();
     for (let i = 0; i < list.length; i++) {
@@ -740,10 +753,10 @@ function isOpenWater(x, z, liveWater, stations, riverRing) {
   // ponds used to wipe mangrove parks (Sion–Bandra / BKC flats).
   if (liveWater?.available && liveWater.isWaterAtLocal?.(x, z)) return true;
   if (liveWater?.available) {
-    // Tiny shore buffer so trunks don't sit in the blue sheet edge.
+    // Tight shore buffer — keep mangrove fringe on the bank, not mid-channel.
     if (stations?.length) {
       const near = nearest(x, z, stations);
-      if (near.lat < Math.min(10, near.half * 0.35)) return true;
+      if (near.lat < Math.min(5, near.half * 0.22)) return true;
     }
     return false;
   }

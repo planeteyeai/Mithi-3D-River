@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { state } from "../state.js";
 import { createTerrain, terrainHeightAt, carveTerrainUnderRiver, setTerrainSatellite, getTerrainBounds } from "./terrain.js";
 import { lonLatToLocal, worldToGeo } from "../geo/geoReference.js";
+import { BOM_ORIGIN } from "../urban/csiaBomDigitalTwin.js";
 import { buildChannelBanks, syncChannelBanks } from "./channelBanks.js";
 import { createKmlSkeleton } from "./kmlSkeleton.js";
 import { createRiver, applyExaggeration, applyRiverLook, clipRiverToHydrology, SURFACE_Y } from "./river.js";
@@ -60,6 +61,12 @@ import {
   loadLiveWaterMask,
   mergeChannelRingIntoMask,
   mergeOsmWaterGapsAsSimulated,
+  carveMangroveLandFromWaterMask,
+  carveMangroveTreePointsFromWaterMask,
+  carveAerowayLandFromWaterMask,
+  clipWaterMaskToRiverChannel,
+  restorePermanentWaterInChannel,
+  restoreAllPermanentWaterFromKml,
 } from "../geo/liveWaterMask.js";
 import { addLiveWaterSurfaceLayer } from "../layers/liveWaterSurfaceLayer.js";
 import {
@@ -244,14 +251,24 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     }
   }
 
-  // Keep the loader / film responsive between heavy sync stages.
-  const yieldToUi = () => new Promise((resolve) => {
-    requestAnimationFrame(() => setTimeout(resolve, 0));
-  });
+  // Always yield between heavy stages so the hold % ring can paint (rAF freezes on sync).
+  const yieldToUi = () =>
+    new Promise((resolve) => {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    });
 
   const terrain = await createTerrain(dataset);
   __mark("terrain built");
   await yieldToUi();
+  // Unlock enter once terrain + river are carved — river/water keep building under the fade.
+  let coreSignaled = false;
+  const signalCoreReady = () => {
+    if (coreSignaled) return;
+    coreSignaled = true;
+    onCoreReady?.();
+    document.dispatchEvent(new CustomEvent("mm-core-ready"));
+    __mark("core ready");
+  };
   // 3D digital twin: natural DTM materials only — no Google Earth / orthophoto drape.
   // Layers → "Satellite Terrain Texture" remains an optional opt-in.
   setTerrainSatellite(false);
@@ -294,12 +311,89 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         source: liveWaterMask.source,
       });
     }
+    // Load mangrove land first — lagoon fill must not paint water over tree flats.
+    let mangroveLanduse = [];
+    let mangroveTrees = [];
+    try {
+      const landRes = await fetch(`/data/mithi/osm_mithi_trees.json?v=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (landRes.ok) {
+        const landJson = await landRes.json();
+        mangroveLanduse = landJson.landuse || [];
+        mangroveTrees = landJson.trees || [];
+        liveWaterMask.mangroveLanduse = mangroveLanduse;
+        liveWaterMask.mangroveTrees = mangroveTrees;
+      }
+    } catch (err) {
+      console.warn("[river] mangrove land load skipped", err?.message || err);
+    }
+
+    // Clear mangrove land BEFORE any simulated water fill.
+    carveMangroveLandFromWaterMask(liveWaterMask, mangroveLanduse);
+    carveMangroveTreePointsFromWaterMask(liveWaterMask, mangroveTrees, { radiusM: 8 });
+
     // Mahim island lagoon (Google Earth): OSM water east of Mahim Causeway / west of
     // Western Railway where permanent KML is still dry — light simulated tint.
+    // Never over mangrove stems / wetland polygons.
     const lagoonAdded = mergeOsmWaterGapsAsSimulated(liveWaterMask, osmWater);
     if (lagoonAdded) {
       console.info("[river] simulated Mahim lagoon water from OSM∖KML", {
         addedPixels: lagoonAdded,
+      });
+    }
+    // Final carve — strip invent over tree flats, but keep permanent-water ponds/creeks
+    // inside I-Block / Dharavi mangrove (Google Earth dark water under canopy).
+    const carvedPolys = carveMangroveLandFromWaterMask(liveWaterMask, mangroveLanduse);
+    const carvedStems = carveMangroveTreePointsFromWaterMask(liveWaterMask, mangroveTrees, {
+      radiusM: 6,
+    });
+    if (!liveWaterMask.kmlMask || liveWaterMask.kmlMask.length !== liveWaterMask.mask.length) {
+      liveWaterMask.kmlMask = Uint8Array.from(liveWaterMask.mask);
+    }
+    // Restore every observed KML wet cell (channel + mangrove ponds), then soft channel pad.
+    const restoredAll = restoreAllPermanentWaterFromKml(liveWaterMask);
+    const restored = restorePermanentWaterInChannel(
+      liveWaterMask,
+      dataset.corridor?.stations || [],
+      { shrinkM: 1, maxHalfM: 160 },
+    );
+    // Soft outer bound only — do not wipe mangrove ponds far from centreline.
+    const clipped = clipWaterMaskToRiverChannel(
+      liveWaterMask,
+      dataset.corridor?.stations || [],
+      { padM: 80, maxHalfM: 220 },
+    );
+    // Keep CSIA SE tip / pavement dry so the river wraps the rounded corner.
+    let carvedAeroway = 0;
+    try {
+      const aeroRes = await fetch("/data/mithi/osm_mithi_aeroway.json", { cache: "force-cache" });
+      if (aeroRes.ok) {
+        const aeroJson = await aeroRes.json();
+        const aeroFeatures = (aeroJson.aeroway || []).map((a) => ({
+          aeroway: a.aeroway,
+          widthM: a.widthM,
+          vertices: (a.coordinates || []).map(([lon, lat]) => ({ lon, lat })),
+        }));
+        carvedAeroway = carveAerowayLandFromWaterMask(liveWaterMask, aeroFeatures, []);
+      } else {
+        carvedAeroway = carveAerowayLandFromWaterMask(liveWaterMask, [], []);
+      }
+    } catch (err) {
+      console.warn("[river] aeroway dry-carve skipped", err?.message || err);
+      carvedAeroway = carveAerowayLandFromWaterMask(liveWaterMask, [], []);
+    }
+    if (carvedPolys || carvedStems || restoredAll || restored || clipped || carvedAeroway) {
+      console.info("[river] permanent-water + mangrove ponds (satellite)", {
+        clearedPolys: carvedPolys,
+        clearedStems: carvedStems,
+        restoredAllKml: restoredAll,
+        restoredKmlInChannel: restored,
+        clippedFarOutside: clipped,
+        carvedAerowaySeTip: carvedAeroway,
+        trees: mangroveTrees.length,
+        areaHa: liveWaterMask.areaHa,
+        waterPixels: liveWaterMask.waterPixels,
       });
     }
   }
@@ -313,21 +407,22 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     const stations = dataset.corridor?.stations || [];
     const fitted = fitCorridorBanksToWaterMask(stations, liveWaterMask.isWaterAtLocal, {
       step: 2,
-      maxScan: 90,
+      maxScan: 160,
       minHalf: 10,
-      maxHalf: 48,
+      maxHalf: 140,
       pad: 2,
       // Thin bridge shadows only — do not bridge across park ponds.
       maxDryGap: 14,
-      maxNudge: 36,
+      maxNudge: 48,
       smoothWindow: 14,
       collapseRatio: 0.55,
     });
+    // Allow wide permanent-water reaches (BKC basin / Mahim) — match satellite, not a thin ribbon.
     clampCorridorChannelWidth(stations, {
       minHalf: 10,
-      maxHalf: 48,
-      mouthMaxHalf: 70,
-      mouthMeters: 900,
+      maxHalf: 120,
+      mouthMaxHalf: 160,
+      mouthMeters: 1200,
     });
     for (const s of stations) {
       if (!s) continue;
@@ -335,6 +430,11 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       s.wetHalfRight = s.rightWidth;
       s.wetHalfWidth = s.halfWidth;
     }
+    // Second restore with fitted wet halves — permanent-water KML width = satellite.
+    const restoredFit = restorePermanentWaterInChannel(liveWaterMask, stations, {
+      shrinkM: 0,
+      maxHalfM: 160,
+    });
     syncRibbonPositionsFromStations(dataset.corridor);
     const solidTris = rebuildSolidRibbonIndices(dataset.corridor);
     if (dataset.bathymetry?.positions && dataset.corridor?.positions) {
@@ -346,7 +446,10 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     console.info("[river] clamped wet-channel ribbon", {
       stations: fitted,
       solidTris,
+      restoredPermanentInChannel: restoredFit,
       source: liveWaterMask.source,
+      waterPixels: liveWaterMask.waterPixels,
+      areaHa: liveWaterMask.areaHa,
     });
   } else if (dataset.isMandovi) {
     clampCorridorChannelWidth(dataset.corridor?.stations || [], {
@@ -381,6 +484,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   console.info("[terrain] carved under river water", { vertices: carved, liveWater: !!liveWaterMask?.available });
   __mark("first carve done");
   await yieldToUi();
+  signalCoreReady();
   logCorridorLandCover(dataset, landCover);
   river.dtmHeightAt = (x, z) => terrainHeightAt(x, z, dataset.corridor.stations);
   // Mild bed exaggerate so curved DTM carve reads under the original water sheet.
@@ -415,6 +519,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   // Always-on: fuse mithi_river_depth.kml into normal water aDepth (accurate scale).
   __mark("live water surface + re-carve done");
   await yieldToUi();
+  signalCoreReady();
   let mithiDepthSampler = null;
   if (dataset.isMandovi) {
     try {
@@ -1076,11 +1181,9 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     siltAreaTool,
   });
 
-  // Progressive load: core scene visible first (river + terrain + water)
+  // Core already signaled after river + water; urban/OSM keep streaming.
   await yieldToUi();
-  onCoreReady?.();
-  document.dispatchEvent(new CustomEvent("mm-core-ready"));
-  __mark("core ready");
+  signalCoreReady();
 
   const urbanGroup = new THREE.Group();
   urbanGroup.name = "urbanPending";
@@ -1260,6 +1363,13 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
           });
         }
         dataset.activeSceneBounds = computeActiveSceneBounds(dataset);
+        if (liveWaterMask?.available && dataset.osm?.aeroway?.length) {
+          carveAerowayLandFromWaterMask(
+            liveWaterMask,
+            dataset.osm.aeroway,
+            dataset.osm.green || [],
+          );
+        }
       }
       const gUrban = await createUrban(dataset, { quality: quality.get() });
       urbanResult = gUrban;
@@ -1271,9 +1381,12 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       const qNow = quality.get();
       // Keep compact phones responsive: the corridor-wide visual boost is for
       // desktop only; low-tier profiles already cap instances for mobile GPUs.
+      // Mithi mangrove flats (BKC G-Block) need ~full densified OSM carpet.
       const mandoviBoost = dataset.isMandovi && !lowTier ? 2.4 : 1;
-      const maxTrees = Math.round(
-        (qNow.maxTrees || (lowTier ? 5500 : 14000)) * mandoviBoost,
+      const mithiCarpet = dataset.isMandovi && !lowTier ? 135000 : 0;
+      const maxTrees = Math.max(
+        mithiCarpet,
+        Math.round((qNow.maxTrees || (lowTier ? 5500 : 14000)) * mandoviBoost),
       );
       const pending = [];
       pending.push(yieldToUi().then(() => createVegetation(dataset, {
@@ -3033,45 +3146,79 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         dur: 1.6,
       });
     },
-    /** Elevated oblique CSIA overview (WGS84 mid-field → local). Preserves chainage nav. */
+    /**
+     * Fly straight to CSIA / BOM twin (not river chainage framing).
+     * Uses free orbit pose so Airport button lands on the airfield immediately.
+     */
     focusAirport(mode = "overview") {
       if (cinematic.isActive()) cinematic.stop();
       state.cinematicActive = false;
+      state.playing = false;
       state.showAerodrome = true;
+      // Don't let Joining Streams / 2D steal this fly-to.
+      state.joiningStreamsNavigation = false;
+      cam.ensurePerspective?.({ preserveUp: false });
       if (urbanResult?.userData?.aeroway) urbanResult.userData.aeroway.visible = true;
       urbanResult?.userData?.aircraftOps?.setVisible?.(true);
-      const mid = lonLatToLocal(72.8679, 19.0887, 0);
+
+      const midLl =
+        mode === "terminal"
+          ? { lon: 72.8742, lat: 19.0968 }
+          : mode === "runway"
+            ? { lon: BOM_ORIGIN.lon, lat: BOM_ORIGIN.lat }
+            : mode === "apron"
+              ? { lon: 72.8705, lat: 19.0945 }
+              : { lon: BOM_ORIGIN.lon, lat: BOM_ORIGIN.lat };
+      const mid = lonLatToLocal(midLl.lon, midLl.lat, 0);
       if (!Number.isFinite(mid?.x) || !Number.isFinite(mid?.z)) return;
-      // Reference twin: elevated oblique looking across both intersecting runways.
-      const poses = {
-        overview: { cameraHeight: 920, cameraDistance: 1680, lookAheadDistance: 120, dur: 1.55 },
-        runway: { cameraHeight: 110, cameraDistance: 480, lookAheadDistance: 220, dur: 1.35 },
-        terminal: { cameraHeight: 160, cameraDistance: 420, lookAheadDistance: 60, dur: 1.35 },
-        apron: { cameraHeight: 180, cameraDistance: 520, lookAheadDistance: 80, dur: 1.4 },
+
+      const stations = dataset.corridor?.stations || [];
+      const groundY = Number.isFinite(terrainHeightAt(mid.x, mid.z, stations))
+        ? terrainHeightAt(mid.x, mid.z, stations)
+        : SURFACE_Y;
+      const lookY = groundY + 12;
+
+      // Twin frame: +X west, +Z north. SW elevated oblique reads both runways + T2.
+      const frames = {
+        overview: {
+          toL: { x: mid.x, y: lookY, z: mid.z },
+          toP: { x: mid.x + 720, y: groundY + 520, z: mid.z - 980 },
+          dur: 1.35,
+          fov: 44,
+        },
+        runway: {
+          toL: { x: mid.x, y: lookY, z: mid.z },
+          toP: { x: mid.x + 180, y: groundY + 140, z: mid.z - 420 },
+          dur: 1.2,
+          fov: 48,
+        },
+        terminal: {
+          toL: { x: mid.x, y: lookY + 8, z: mid.z },
+          toP: { x: mid.x + 220, y: groundY + 160, z: mid.z - 280 },
+          dur: 1.2,
+          fov: 46,
+        },
+        apron: {
+          toL: { x: mid.x, y: lookY, z: mid.z },
+          toP: { x: mid.x + 260, y: groundY + 180, z: mid.z - 360 },
+          dur: 1.2,
+          fov: 46,
+        },
       };
-      const pose = poses[mode] || poses.overview;
-      let x = mid.x;
-      let z = mid.z;
-      if (mode === "terminal") {
-        const t2 = lonLatToLocal(72.8739, 19.097, 0);
-        if (Number.isFinite(t2?.x)) {
-          x = t2.x;
-          z = t2.z;
-        }
-      } else if (mode === "runway") {
-        const rwy = lonLatToLocal(72.8645, 19.08865, 0);
-        if (Number.isFinite(rwy?.x)) {
-          x = rwy.x;
-          z = rwy.z;
-        }
-      } else if (mode === "apron") {
-        const apron = lonLatToLocal(72.8705, 19.0945, 0);
-        if (Number.isFinite(apron?.x)) {
-          x = apron.x;
-          z = apron.z;
-        }
+      const frame = frames[mode] || frames.overview;
+      // Prefer free pose (no chainage re-aim). Fallback to focusOnXZ if needed.
+      if (typeof cam.focusPose === "function") {
+        cam.focusPose(frame);
+      } else {
+        cam.focusOnXZ?.(mid.x, mid.z, {
+          cameraHeight: frame.toP.y - groundY,
+          cameraDistance: Math.hypot(frame.toP.x - mid.x, frame.toP.z - mid.z),
+          lookAheadDistance: 40,
+          dur: frame.dur,
+        });
       }
-      cam.focusOnXZ?.(x, z, pose);
+      state.cameraMode = "orbit";
+      state.airportViewActive = true;
     },
     applyWaterPreset,
     getWaterDebugInfo: () => getWaterDebugInfo(river.material, dataset),
@@ -3280,6 +3427,38 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       // Dock number jump may frame; canvas clicks stay free
       if (rec) return window.__MM_SCENE__?.selectJoiningStream?.(rec, { focusCamera: true, source: "dock-number" });
       return null;
+    },
+    /**
+     * Highlight Main (0) or Branch j for Upstream N on the twin.
+     * Used when Charts / dock picks a section so the minimized dock still shows which branch it is.
+     */
+    selectJoiningStreamSection(upstreamNumber, sectionJ = 0, opts = {}) {
+      const n = Math.round(Number(upstreamNumber));
+      if (!Number.isFinite(n) || n < 1) return null;
+      window.__MM_SCENE__?.setJoiningStreams?.(true);
+      const rec =
+        nallaFlow.userData?.selectUpstreamSection?.(n, sectionJ) ||
+        null;
+      if (rec && opts.focusCamera) {
+        return joiningCtrl.focusRecord?.(rec, {
+          source: opts.source || "section-select",
+          mode: "drainage-focus",
+        });
+      }
+      if (rec) {
+        joiningCtrl.select?.(rec, {
+          syncChainage: true,
+          focusCamera: false,
+          source: opts.source || "section-select",
+        });
+      }
+      return rec;
+    },
+    getJoiningUpstreamBranches(upstreamNumber) {
+      return nallaFlow.userData?.getUpstreamBranchRecords?.(upstreamNumber) || [];
+    },
+    getJoiningUpstreamLogicalSections(upstreamNumber) {
+      return nallaFlow.userData?.getUpstreamLogicalSections?.(upstreamNumber) || [];
     },
     setJoiningProbePosition(percent, followCamera = true, opts = {}) {
       const rec = joiningCtrl.getSelected();

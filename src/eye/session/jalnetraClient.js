@@ -185,14 +185,17 @@ const SILT_PRIORITY_IDS = ["silt-classification", "silt-volume"];
  * https://jalnetra-software-production.up.railway.app/docs#/
  *
  * Boot hit order (one-by-one):
- *   1. lithology → 2. bank-erosion → 3. water quality suite →
- *   silt → then remaining layers; LULC is local data and excluded from boot
+ *   1. flood-water (simulation catalog → flood-store DB) →
+ *   2. pollution suite → bank-erosion → water quality → silt → remaining;
+ *   LULC is local data and excluded from boot
  *
  * Not in this batch (dedicated boot paths):
  *   - main-bod-cod  → mainBodCodService.js (every page load)
  *   - /api/all      → optional mega-batch (too heavy for UI boot)
  */
 const ENDPOINTS = [
+  // Flood simulation first — catalog + scenes land in Postgres flood-store for instant replay.
+  { id: "flood-water", path: "/api/flood-water" },
   // Pollution layers are a contiguous, strictly serialized batch. For each
   // layer we finish the API response, resolve any KML documents and persist
   // the complete result before starting the next pollutant request.
@@ -218,7 +221,6 @@ const ENDPOINTS = [
   // Remaining layers
   { id: "vegetation-type", path: "/api/vegetation-type" },
   { id: "vegetation-health", path: "/api/vegetation-health" },
-  { id: "flood-water", path: "/api/flood-water" },
   { id: "streams-bod-cod", path: "/api/streams-bod-cod" },
   { id: "drainage", path: "/api/drainage" },
   { id: "fabdem-dtm", path: "/api/fabdem-dtm" },
@@ -655,6 +657,11 @@ async function runOneEndpoint(spec, session, onProgress) {
       }
     }
     await persistLiveToHistory(spec.id, body, session);
+    if (spec.id === "flood-water" && body?.datewise?.length) {
+      void import("../services/jalnetraFloodService.js")
+        .then((m) => m.ingestLiveFloodCatalog(body))
+        .catch((err) => console.warn("[flood-store] ingest", err?.message || err));
+    }
     onProgress?.({ id: spec.id, state: "ok", liveReplace: true });
     window.dispatchEvent(
       new CustomEvent("planeteye-endpoint", {
@@ -683,6 +690,35 @@ async function runOneEndpoint(spec, session, onProgress) {
         }),
       );
       return;
+    }
+    // Silt: prefer local Postgres silt-store when JalNetra EE rate-limits (HTTP 500).
+    if (SILT_PRIORITY_IDS.includes(spec.id)) {
+      try {
+        const kind = spec.id === "silt-volume" ? "volume" : "classification";
+        const store = await fetch(`/api/silt-store/${kind}/months`).then((r) => (r.ok ? r.json() : null));
+        if (store?.ok && Array.isArray(store.items) && store.items.length) {
+          const body = {
+            ok: true,
+            source: "silt-store",
+            months: Object.fromEntries(
+              store.items.map((m) => [m.period, { ...(m.summary || {}), period: m.period }]),
+            ),
+            _fromSiltStore: true,
+          };
+          session.results[spec.id] = body;
+          delete session.errors[spec.id];
+          rememberSiltDates(spec.id, body);
+          onProgress?.({ id: spec.id, state: "ok", fromCache: true });
+          window.dispatchEvent(
+            new CustomEvent("planeteye-endpoint", {
+              detail: { id: spec.id, ok: true, fromCache: true, siltStore: true },
+            }),
+          );
+          return;
+        }
+      } catch {
+        /* fall through to error */
+      }
     }
     const message = err?.name === "AbortError" ? "Timed out" : err?.message || String(err);
     session.errors[spec.id] = message;

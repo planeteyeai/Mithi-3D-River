@@ -15,7 +15,18 @@ const COLOR = {
   mark: "#f4f7fa",
   hold: "#e0b020",
   grass: "#4f7a42",
+  /** Barren CSIA RSA / SE tip soil — matches satellite tan, not lush park green. */
+  soil: "#8a7a58",
+  soilDark: "#6e6248",
   fence: "#6a7078",
+};
+
+/** SE peninsula tip near RWY 32 / taxi E1 — river wraps this corner in satellite. */
+const CSIA_SE_TIP = {
+  west: 72.8742,
+  east: 72.8786,
+  south: 19.0794,
+  north: 19.0854,
 };
 
 /** CSIA ATC tower (WGS84) — Sahar mid-field. */
@@ -175,6 +186,11 @@ export function createAerowaySystem(dataset, opts = {}) {
     if (mesh) group.add(mesh);
   }
 
+  // SE tip land plate (OSM grass ∩ peninsula) — fills the rounded corner so the
+  // river wraps land like satellite instead of cutting a bare ribbon tip.
+  const seLand = buildSeTipLandFills(dataset, stations);
+  if (seLand) group.add(seLand);
+
   if (markSegs.length) {
     group.add(buildMarkInstances(markSegs));
   }
@@ -187,9 +203,8 @@ export function createAerowaySystem(dataset, opts = {}) {
   }
 
   if (enableExtras) {
-    const fence = buildPerimeterFence(features, stations);
-    if (fence) group.add(fence);
-
+    // AABB fence cuts across the curved SE peninsula — skip it so the tip
+    // silhouette matches satellite (perimeter wall is already OSM roads).
     const tower = buildControlTower(stations);
     if (tower) group.add(tower);
 
@@ -216,11 +231,85 @@ export function createAerowaySystem(dataset, opts = {}) {
     runways: runwayRibbons.length,
     taxiways: taxiRibbons.length,
     aprons: apronPolys.length,
+    seTipLand: !!seLand,
     marks: markSegs.length,
     lights: lightPts.length,
     digits: digitPlanes.length,
   });
   return group;
+}
+
+/** Curated SE tip outline (WGS84) — rounded peninsula where Mithi wraps RWY 32 / E1. */
+const CSIA_SE_TIP_RING = [
+  [72.8752, 19.08195],
+  [72.87585, 19.08115],
+  [72.87642, 19.08079],
+  [72.87661, 19.08074],
+  [72.8769, 19.0808],
+  [72.87712, 19.08114],
+  [72.8771, 19.08135],
+  [72.87699, 19.08158],
+  [72.87667, 19.08217],
+  [72.87621, 19.08294],
+  [72.87555, 19.08315],
+  [72.87495, 19.0827],
+  [72.87485, 19.08215],
+  [72.8752, 19.08195],
+];
+
+/**
+ * Fill the SE airfield peninsula (RWY 32 / taxi E1 tip) with barren soil/grass
+ * from OSM landuse + curated tip ring so the twin corner matches satellite.
+ */
+function buildSeTipLandFills(dataset, stations) {
+  const green = dataset?.osm?.green || dataset?.osm?.vegetation || [];
+  const root = new THREE.Group();
+  root.name = "aerowaySeTipLand";
+  let n = 0;
+  for (const g of green) {
+    const lu = String(g.landuse || g.natural || "").toLowerCase();
+    if (lu && lu !== "grass" && lu !== "meadow" && lu !== "scrub" && lu !== "farmland") continue;
+    const verts = g.vertices || [];
+    if (verts.length < 4) continue;
+    const lons = verts.map((v) => v.lon).filter(Number.isFinite);
+    const lats = verts.map((v) => v.lat).filter(Number.isFinite);
+    if (!lons.length || !lats.length) continue;
+    const midLon = lons.reduce((s, v) => s + v, 0) / lons.length;
+    const midLat = lats.reduce((s, v) => s + v, 0) / lats.length;
+    const inTip =
+      midLon >= CSIA_SE_TIP.west &&
+      midLon <= CSIA_SE_TIP.east &&
+      midLat >= CSIA_SE_TIP.south &&
+      midLat <= CSIA_SE_TIP.north;
+    if (!inTip) continue;
+    const soil = buildApronMesh(verts, stations, n % 2 === 0 ? COLOR.soil : COLOR.soilDark);
+    if (!soil) continue;
+    soil.name = `aerowaySeTipSoil-${g.id || n}`;
+    soil.renderOrder = AERO_ORDER - 4;
+    soil.material.roughness = 0.97;
+    soil.material.metalness = 0;
+    soil.geometry.translate(0, -0.05, 0);
+    root.add(soil);
+    n += 1;
+  }
+  // Always add curated tip ring so the rounded corner reads even if OSM grass is sparse.
+  const tipVerts = CSIA_SE_TIP_RING.map(([lon, lat]) => {
+    const local = lonLatToLocal(lon, lat, 0);
+    return { x: local.x, z: local.z, lon, lat };
+  }).filter((v) => Number.isFinite(v.x) && Number.isFinite(v.z));
+  const tipSoil = buildApronMesh(tipVerts, stations, COLOR.soil);
+  if (tipSoil) {
+    tipSoil.name = "aerowaySeTipSoil-curated";
+    tipSoil.renderOrder = AERO_ORDER - 4;
+    tipSoil.material.roughness = 0.97;
+    tipSoil.material.metalness = 0;
+    tipSoil.geometry.translate(0, -0.04, 0);
+    root.add(tipSoil);
+    n += 1;
+  }
+  if (!n) return null;
+  console.info("[aeroway] SE tip land fills", { polys: n });
+  return root;
 }
 
 function makeRibbonMesh(geo, name, order, opts = {}) {

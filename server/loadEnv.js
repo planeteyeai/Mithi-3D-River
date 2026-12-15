@@ -10,13 +10,16 @@ import dotenv from "dotenv";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 
+// Root .env may point at Render + PGSSLMODE=require. Prefer server/.env for local
+// Docker so localhost Postgres is not forced onto TLS.
 const candidates = [
-  path.join(__dirname, ".env"),
   path.join(root, ".env"),
+  path.join(__dirname, ".env"),
 ];
 
 for (const file of candidates) {
   if (!fs.existsSync(file)) continue;
-  dotenv.config({ path: file, override: false });
+  // Later files win — server/.env overrides root for local DATABASE_URL / PGSSLMODE.
+  dotenv.config({ path: file, override: true });
   console.info(`[env] loaded ${path.relative(root, file)}`);
 }

@@ -175,11 +175,11 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
   function recordsMatch(a, b) {
     if (!a || !b) return false;
     if (a === b) return true;
-    if (a.id != null && b.id != null && String(a.id) === String(b.id)) return true;
-    if (a.meta && b.meta && a.meta === b.meta) return true;
-    if (a.meta?.osmId && b.meta?.osmId && String(a.meta.osmId) === String(b.meta.osmId)) return true;
+    // Unique per tube — Upstream MultiGeometry lines share name/osmId and must not alias.
     if (a.drainageId && b.drainageId && a.drainageId === b.drainageId) return true;
-    if (a.navIndex != null && b.navIndex != null && a.navIndex === b.navIndex) return true;
+    if (a.id != null && b.id != null && String(a.id) === String(b.id) && String(a.id).includes("_")) {
+      return true;
+    }
     return false;
   }
 
@@ -387,8 +387,8 @@ export function createJoiningStreamsEffects(nallaFlowGroup, opts = {}) {
       }
     }
 
-    // 2D: faint companion arrows on other joining streams (sparse on short drains).
-    if (map2d && arrowSlots.length > 1) {
+    // 2D companions only in overview (no selected tube) — never on a Main/Branch isolate.
+    if (map2d && arrowSlots.length > 1 && !selected) {
       const phase = (t * FLOW_SPEED * 0.7) % 1;
       for (const other of arrowSlots) {
         if (slot && recordsMatch(other.rec, slot.rec)) continue;

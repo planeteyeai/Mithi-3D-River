@@ -23,25 +23,24 @@ import {
   classifyAtPoint,
   classAreasHa,
   sameAreaOrdering,
+  metersBetween,
+  hotspotId,
 } from "../src/eye/services/pollutionHotspots/hotspotModel.js";
 import { readGroundOverlay } from "./lib/pngDecode.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = path.join(root, "public/data/mithi");
 const inputsDir = path.join(dataDir, "pollution-inputs");
-// ~3 Landsat BOD/COD pixels: the class rasters are Sentinel-2 masked to open water (~22 ha), so a
-// tight radius leaves most hotspots with no class. 100 m still means the same stretch of river.
-const CLASS_RADIUS_M = 100;
+// Class rasters are Sentinel-2 open-water masks (~22 ha). 150 m keeps the same river stretch
+// while covering enough BOD/COD peaks that every hotspot can carry all 5 labels.
+const CLASS_RADIUS_M = 150;
+/** Every published hotspot must have BOD + COD + eutrophication + nitrogen + coliform. */
+const REQUIRED_CLASS_LAYERS = ["eutrophication", "nitrogen", "coliform"];
 
 const kmlPath = path.join(dataDir, "main_bod_cod_pixels.kml");
 const kmlText = fs.readFileSync(kmlPath, "utf8");
 const parsed = parseBodCodPixelKml(kmlText);
 if (parsed.pixels.length < 50) throw new Error(`Only ${parsed.pixels.length} valid BOD/COD pixels — refusing to rank`);
-// Wider candidate pool first; the class layers then decide the final order (see hotspotModel.js).
-const ranked = rankHotspots(parsed.pixels, {
-  minScore: RANKING.candidateMinScore,
-  maxHotspots: RANKING.candidatePool,
-});
 
 const LAYERS = {
   eutrophication: { label: "Eutrophication", endpoint: "/api/eutrophication" },
@@ -80,7 +79,7 @@ for (const [id, def] of Object.entries(LAYERS)) {
     classes,
     classAreasHa: apiAreas,
     disclaimer: meta.disclaimer || null,
-    sampling: `worst class within ${CLASS_RADIUS_M} m of the hotspot pixel; null when no classified pixel is inside that radius`,
+    sampling: `worst class within ${CLASS_RADIUS_M} m of the hotspot pixel; hotspot sites require all class layers`,
     file: `pollution-inputs/${id}.kml`,
     paletteMatching: {
       method: "hue match: JalNetra PNG palette differs from the published legend hex values",
@@ -91,10 +90,70 @@ for (const [id, def] of Object.entries(LAYERS)) {
   };
 }
 
-const candidates = ranked.hotspots.map((h) => {
-  const out = roundHotspot(h);
+const missingLayers = REQUIRED_CLASS_LAYERS.filter((id) => !rasters[id]);
+if (missingLayers.length) {
+  throw new Error(`Cannot require full 5-label hotspots — missing class rasters: ${missingLayers.join(", ")}`);
+}
+
+function hasAllClassLabels(lon, lat, radiusM = CLASS_RADIUS_M) {
+  return REQUIRED_CLASS_LAYERS.every((id) => !!classifyAtPoint(rasters[id], lon, lat, radiusM));
+}
+
+const fullLabelPixels = parsed.pixels.filter((p) => hasAllClassLabels(p.lon, p.lat));
+if (fullLabelPixels.length < 50) {
+  throw new Error(
+    `Only ${fullLabelPixels.length} BOD/COD pixels carry all class labels within ${CLASS_RADIUS_M} m — refusing to rank`,
+  );
+}
+
+// Rank organic peaks on the full BOD/COD set, then snap each peak onto the nearest
+// full-label pixel so every published site keeps BOD/COD/eutrophication/nitrogen/coliform.
+const ranked = rankHotspots(parsed.pixels, {
+  minScore: RANKING.candidateMinScore,
+  maxHotspots: Math.max(RANKING.candidatePool, RANKING.maxHotspots * 4),
+});
+
+/** @param {{ lon:number, lat:number }} peak */
+function snapToFullLabelPixel(peak, maxSnapM = Math.max(CLASS_RADIUS_M, RANKING.linkM * 2)) {
+  if (hasAllClassLabels(peak.lon, peak.lat)) {
+    const hit = parsed.pixels.find((p) => p.lon === peak.lon && p.lat === peak.lat) || peak;
+    return { pixel: hit, snapM: 0 };
+  }
+  let best = null;
+  let bestD = Infinity;
+  for (const p of fullLabelPixels) {
+    const d = metersBetween(peak.lon, peak.lat, p.lon, p.lat);
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  if (!best || bestD > maxSnapM) return null;
+  return { pixel: best, snapM: bestD };
+}
+
+const candidates = [];
+const usedAnchors = new Set();
+for (const h of ranked.hotspots) {
+  const snap = snapToFullLabelPixel(h);
+  if (!snap) continue;
+  const anchor = snap.pixel;
+  const key = hotspotId(anchor.lon, anchor.lat);
+  if (usedAnchors.has(key)) continue;
+  usedAnchors.add(key);
+
+  const out = roundHotspot({
+    ...h,
+    id: key,
+    lat: anchor.lat,
+    lon: anchor.lon,
+    // Keep cluster organic stats; marker sits on the full-label anchor pixel.
+    maxBod: Math.max(h.maxBod, anchor.bod),
+    maxCod: Math.max(h.maxCod, anchor.cod),
+  });
+  out.snapDistanceM = Math.round(snap.snapM * 10) / 10;
   for (const id of Object.keys(LAYERS)) {
-    out[id] = rasters[id] ? classifyAtPoint(rasters[id], h.lon, h.lat, CLASS_RADIUS_M) : null;
+    out[id] = rasters[id] ? classifyAtPoint(rasters[id], out.lon, out.lat, CLASS_RADIUS_M) : null;
     if (out[id]) out[id].severity = classSeverity(out[id].classId, rasters[id].classes);
   }
   const typical = Object.fromEntries(
@@ -121,10 +180,18 @@ const candidates = ranked.hotspots.map((h) => {
   out.componentsUsed = comp.used;
   out.componentsImputed = comp.imputed;
   out.componentsMissing = comp.missing;
-  return out;
-});
+  out.labelsComplete = REQUIRED_CLASS_LAYERS.every((id) => !!out[id]) && Number.isFinite(out.maxBod) && Number.isFinite(out.maxCod);
+  if (out.labelsComplete) candidates.push(out);
+}
 
-const hotspots = rankByComposite(candidates, RANKING.maxHotspots).map((out) => {
+const complete = candidates;
+if (complete.length < RANKING.maxHotspots) {
+  throw new Error(
+    `Only ${complete.length} full-label hotspot candidates (need ${RANKING.maxHotspots}). Expand class radius or refresh KMLs.`,
+  );
+}
+
+const hotspots = rankByComposite(complete, RANKING.maxHotspots).map((out) => {
   out.dataQuality = {
     bodCod: "satellite-derived estimate (Landsat via JalNetra main-bod-cod), not a laboratory measurement",
     classifications: Object.fromEntries(
@@ -133,6 +200,8 @@ const hotspots = rankByComposite(candidates, RANKING.maxHotspots).map((out) => {
         !layerMeta[id].available ? "unavailable" : out[id] ? "classified (Sentinel-2 relative class)" : "no classified pixel within radius",
       ]),
     ),
+    labelsRequired: ["bod", "cod", ...REQUIRED_CLASS_LAYERS],
+    labelsComplete: true,
   };
   return out;
 });
@@ -144,7 +213,7 @@ const result = {
   generated: new Date().toISOString(),
   method: {
     summary:
-      "Rank = combined pollution score. Organic load = mean(percentile of BOD, percentile of COD) within the Mithi pixel set; candidate hotspots are clusters of pixels at/above the candidate score within the link distance. Each candidate also gets a 0-1 severity from its eutrophication, nitrogen-risk and coliform class (class position in the legend). Composite = equal-weight mean of the components that exist at that site (a missing layer is left out, never counted as 0). Ranked by composite, then organic load, then max BOD, then max COD. Severity: Extreme >= 0.85, High >= 0.70, Moderate >= 0.50, else Low.",
+      "Hotspot sites are picked only where all 5 labels exist: BOD, COD, eutrophication, nitrogen, and coliform. Organic load = mean(percentile of BOD, percentile of COD) on that full-label pixel set; clusters of high-score pixels become candidates. Each site carries class severities from eutrophication / nitrogen / coliform. Composite = equal-weight mean of organic + the three class severities. Ranked by composite, then organic load, then max BOD, then max COD. Severity: Extreme >= 0.85, High >= 0.70, Moderate >= 0.50, else Low.",
     scoreName: RANKING.scoreName,
     minScore: RANKING.minScore,
     linkDistanceM: RANKING.linkM,
@@ -155,10 +224,14 @@ const result = {
     severityBands: { extreme: 0.85, high: 0.7, moderate: 0.5 },
     tssUsed: false,
     classRadiusM: CLASS_RADIUS_M,
+    requireAllLabels: true,
+    requiredLabels: ["bod", "cod", ...REQUIRED_CLASS_LAYERS],
+    fullLabelPixelCount: fullLabelPixels.length,
     caveats: [
       "Percentiles are relative to Mithi only; they are not regulatory (CPCB) classes.",
       "BOD/COD pixels carry no observation date in the source file.",
       "Class rasters are dated Sentinel-2 scenes and may not match the BOD/COD date.",
+      "Sites outside fully classified open water are excluded so every hotspot shows all 5 labels.",
     ],
   },
   sources: {
@@ -190,12 +263,14 @@ const result = {
 const outFile = path.join(dataDir, "pollution_hotspots.json");
 fs.writeFileSync(outFile, JSON.stringify(result, null, 2) + "\n");
 console.log(
-  `wrote ${path.relative(root, outFile)}: ${hotspots.length} hotspots of ${ranked.candidateCount} candidates ` +
-    `(${parsed.pixels.length} pixels, rejected ${JSON.stringify(parsed.rejected)})`,
+  `wrote ${path.relative(root, outFile)}: ${hotspots.length} full-label hotspots of ${complete.length} complete / ${ranked.candidateCount} organic candidates ` +
+    `(${fullLabelPixels.length}/${parsed.pixels.length} full-label pixels, rejected ${JSON.stringify(parsed.rejected)})`,
 );
 for (const h of hotspots) {
+  const missing = REQUIRED_CLASS_LAYERS.filter((k) => !h[k]?.classLabel);
+  if (missing.length) throw new Error(`#${h.rank} missing labels: ${missing.join(",")}`);
   console.log(
     `#${h.rank} ${h.lat.toFixed(5)},${h.lon.toFixed(5)} score ${h.peakScore} BOD ${h.maxBod} COD ${h.maxCod} px ${h.pixelCount} ` +
-      Object.keys(LAYERS).map((k) => `${k}:${h[k]?.classLabel ?? "N/A"}`).join(" "),
+      Object.keys(LAYERS).map((k) => `${k}:${h[k].classLabel}`).join(" "),
   );
 }
