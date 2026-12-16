@@ -182,6 +182,8 @@ const frag = /* glsl */ `
   uniform float uFloodProgressDist;
   uniform float uFrontLine;
   uniform vec3  uFrontColor;
+  /** Layers → Water Animation: show light-blue simulated (gap-fill) water. */
+  uniform float uShowSimulated;
 
   uniform float uSiltMode;
   uniform vec2  uSiltP0;
@@ -393,12 +395,28 @@ const frag = /* glsl */ `
       alpha *= wet;
     }
 
-    // Simulated water (assumed where KML is dry): very light pale cyan so it reads as fill, not observed water.
+    // Split by permanent_water.kml:
+    //   aSimulated=0 → observed permanent water (darker teal)
+    //   aSimulated=1 → wet outside that KML → light-blue simulation (Layers toggle)
     float sim = clamp(vSimulated, 0.0, 1.0);
-    if (sim > 0.01 && uIsFlood < 0.5) {
-      vec3 simCol = vec3(0.82, 0.94, 0.98);
-      col = mix(col, simCol, sim * 0.88);
-      alpha = mix(alpha, mix(0.42, 0.58, depthT), sim * 0.75);
+    if (uIsFlood < 0.5) {
+      if (sim < 0.25) {
+        // Observed permanent-water KML — solid darker blue (not pale cyan).
+        vec3 permShallow = vec3(0.10, 0.48, 0.72);
+        vec3 permMid = vec3(0.06, 0.38, 0.62);
+        vec3 permDeep = vec3(0.04, 0.28, 0.52);
+        vec3 permCol = mix(permShallow, permMid, smoothstep(0.0, 0.45, depthT));
+        permCol = mix(permCol, permDeep, smoothstep(0.4, 1.0, depthT));
+        col = mix(col, permCol, 0.88);
+      } else if (uShowSimulated < 0.5) {
+        // Hide predicted water that is NOT in permanent_water.kml.
+        discard;
+      } else {
+        // Simulation only: light blue where permanent KML has no water.
+        vec3 simCol = vec3(0.55, 0.90, 0.98);
+        col = mix(col, simCol, 0.96);
+        alpha = mix(alpha, mix(0.50, 0.70, depthT), 0.85);
+      }
     }
 
     // SILT ANALYSIS MODE OVERRIDE — only when looking down onto the sheet.
@@ -478,7 +496,8 @@ export function createWaterMaterial(dataset) {
     polygonOffsetUnits: -1,
     uniforms: {
       uTime: { value: 0 },
-      uAnimEnabled: { value: preset.waterAnimEnabled !== false ? 1 : 0 },
+      uAnimEnabled: { value: state.waterAnimEnabled ? 1 : 0 },
+      uShowSimulated: { value: state.waterAnimEnabled ? 1 : 0 },
       uOverallSpeed: { value: preset.waterOverallSpeed ?? 0.55 },
       uPrimaryWaveSpeed: { value: preset.primaryWaveSpeed ?? 0.035 },
       uPrimaryWaveAmplitude: { value: preset.primaryWaveAmplitude ?? 0.06 },
@@ -535,7 +554,9 @@ export function syncWaterMaterial(material) {
     return v != null ? v : fallback;
   };
 
-  u.uAnimEnabled.value = state.waterAnimEnabled !== false ? 1 : 0;
+  const animOn = !!state.waterAnimEnabled;
+  u.uAnimEnabled.value = animOn ? 1 : 0;
+  if (u.uShowSimulated) u.uShowSimulated.value = animOn ? 1 : 0;
   u.uOverallSpeed.value = num("waterOverallSpeed", preset?.waterOverallSpeed ?? 0.55);
 
   u.uPrimaryWaveSpeed.value = num("primaryWaveSpeed", preset?.primaryWaveSpeed ?? 0.035);
@@ -615,7 +636,7 @@ export function applyWaterPreset(name) {
   const p = WATER_PRESETS[name];
   if (!p) return;
   state.waterPreset = name;
-  state.waterAnimEnabled = p.waterAnimEnabled !== false;
+  // Layers → Water Animation owns simulated light-blue fill visibility — do not force from preset.
   state.waterOverallSpeed = p.waterOverallSpeed;
   state.primaryWaveAmplitude = p.primaryWaveAmplitude;
   state.primaryWaveSpeed = p.primaryWaveSpeed;

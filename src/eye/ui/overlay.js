@@ -1762,14 +1762,15 @@ export function mountUI(root, {
     state.showBridges = e.target.checked;
   });
   root.querySelector("#br-names")?.addEventListener("change", (e) => {
-    state.showBridgeNames = e.target.checked;
+    state.showBridgeNames = !!e.target.checked;
   });
   root.querySelector("#bath")?.addEventListener("change", (e) => {
     state.showBathymetry = e.target.checked;
   });
   root.querySelector("#water")?.addEventListener("change", (e) => {
-    state.showWater = e.target.checked;
-    window.__MM_SCENE__?.setRiverVisible?.(e.target.checked);
+    const on = !!e.target.checked;
+    state.showWater = on;
+    window.__MM_SCENE__?.setRiverVisible?.(on);
     syncCamButtons();
   });
   function setMapReferenceGrid(on) {
@@ -1778,7 +1779,7 @@ export function mountUI(root, {
     state.showCoordinateGrid = !!on;
   }
   root.querySelector("#map-ref-grid")?.addEventListener("change", (e) => {
-    setMapReferenceGrid(e.target.checked);
+    setMapReferenceGrid(!!e.target.checked);
   });
   // Legacy separate toggles (if present) stay in sync with combined control
   root.querySelector("#kml-skel")?.addEventListener("change", (e) => {
@@ -1790,12 +1791,16 @@ export function mountUI(root, {
     state.showMapReferenceGrid = state.showKmlSkeleton && state.showCoordinateGrid;
   });
   root.querySelector("#depth-zones")?.addEventListener("change", (e) => {
-    const on = e.target.checked;
+    const on = !!e.target.checked;
     state.showDepthZones = on;
     state.showBathymetry = on;
+    state.bathymetryMode = on;
     state.showRelativeWaterDepth = on;
     window.__MM_SCENE__?.setBathymetryVisible?.(on);
     window.__MM_SCENE__?.depthZonesLayer?.userData?.setVisible?.(on);
+    if (window.__MM_SCENE__?.depthZonesLayer) {
+      window.__MM_SCENE__.depthZonesLayer.visible = on;
+    }
     const toolkit = root.querySelector("#glassy-toolkit");
     if (toolkit) toolkit.hidden = !on;
     const statsEl = root.querySelector("#depth-zones-stats");
@@ -1806,7 +1811,8 @@ export function mountUI(root, {
       } else {
         state.glassyRevealActive = true;
         window.__MM_SCENE__?.depthZonesLayer?.userData?.playReveal?.();
-        statsEl.textContent = "";
+        const s = window.__MM_SCENE__?.depthZonesLayer?.userData?.stats;
+        statsEl.textContent = s?.ready ? "Bathymetry overlay on" : "Bathymetry overlay";
       }
     }
     const ticks = document.querySelector("#depth-legend .depth-ticks");
@@ -1819,40 +1825,63 @@ export function mountUI(root, {
     if (title) title.innerHTML = on ? "BATHY<br>DEPTH<br>(m)" : "WATER<br>DEPTH<br>(m)";
     document.getElementById("ui-root")?.classList.toggle("bathymetry-mode", on);
   });
-  root.querySelector("#water-surface-toggle")?.addEventListener("change", (e) => {
-    state.showWater = e.target.checked;
-    window.__MM_SCENE__?.setWaterSurfaceVisible?.(e.target.checked);
-  });
   root.querySelector("#sat-drape")?.addEventListener("change", (e) => {
-    window.__MM_SCENE__?.setTerrainSatellite?.(e.target.checked);
+    const on = !!e.target.checked;
+    state.terrainSatellite = on;
+    window.__MM_SCENE__?.setTerrainSatellite?.(on);
   });
   root.querySelector("#aerodrome-layer")?.addEventListener("change", (e) => {
-    window.__MM_SCENE__?.setAerodromeVisible?.(e.target.checked);
-  });
-  // Aerodrome 3D geometry on; satellite orthophoto stays OFF (natural DTM twin).
-  state.showAerodrome = true;
-  window.__MM_SCENE__?.setAerodromeVisible?.(true);
-  state.terrainSatellite = false;
-  const satEl = root.querySelector("#sat-drape");
-  if (satEl) satEl.checked = false;
-  window.__MM_SCENE__?.setTerrainSatellite?.(false);
-  root.querySelector("#riverbed-toggle")?.addEventListener("change", (e) => {
-    state.showRiverbed = e.target.checked;
-    window.__MM_SCENE__?.setRiverbedVisible?.(e.target.checked);
-  });
-  root.querySelector("#survey-stations-toggle")?.addEventListener("change", (e) => {
-    state.showSurveyStations = e.target.checked;
-    window.__MM_SCENE__?.setSurveyStationsVisible?.(e.target.checked);
+    const on = !!e.target.checked;
+    state.showAerodrome = on;
+    window.__MM_SCENE__?.setAerodromeVisible?.(on);
   });
   root.querySelector("#project-landmarks")?.addEventListener("change", (e) => {
-    window.__MM_SCENE__?.setProjectLandmarksVisible?.(e.target.checked);
+    const on = !!e.target.checked;
+    state.showProjectLandmarks = on;
+    window.__MM_SCENE__?.setProjectLandmarksVisible?.(on);
   });
   root.querySelector("#osm-roads")?.addEventListener("change", (e) => {
-    window.__MM_SCENE__?.setOsmRoadsVisible?.(e.target.checked);
+    const on = !!e.target.checked;
+    state.showOsmRoads = on;
+    window.__MM_SCENE__?.setOsmRoadsVisible?.(on);
   });
   root.querySelector("#bridges-layer")?.addEventListener("change", (e) => {
-    window.__MM_SCENE__?.setBridgesVisible?.(e.target.checked);
+    const on = !!e.target.checked;
+    state.showBridges = on;
+    window.__MM_SCENE__?.setBridgesVisible?.(on);
   });
+  // Base Layers + Project Landmarks — on by default (except optional sat / simulated / grid).
+  state.showOsmRoads = true;
+  state.showAerodrome = true;
+  state.showWater = true;
+  state.showBridges = true;
+  state.showBridgeNames = true;
+  state.showProjectLandmarks = true;
+  state.terrainSatellite = false;
+  state.showMapReferenceGrid = false;
+  state.showKmlSkeleton = false;
+  state.showCoordinateGrid = false;
+  const setLayerChecked = (id, on) => {
+    const el = root.querySelector(`#${id}`);
+    if (!el) return;
+    el.checked = !!on;
+    el.closest(".lp-row")?.classList.toggle("is-on", !!on);
+  };
+  setLayerChecked("osm-roads", true);
+  setLayerChecked("aerodrome-layer", true);
+  setLayerChecked("water", true);
+  setLayerChecked("bridges-layer", true);
+  setLayerChecked("br-names", true);
+  setLayerChecked("project-landmarks", true);
+  setLayerChecked("sat-drape", false);
+  setLayerChecked("map-ref-grid", false);
+  setLayerChecked("water-anim-toggle", !!state.waterAnimEnabled);
+  window.__MM_SCENE__?.setOsmRoadsVisible?.(true);
+  window.__MM_SCENE__?.setAerodromeVisible?.(true);
+  window.__MM_SCENE__?.setRiverVisible?.(true);
+  window.__MM_SCENE__?.setBridgesVisible?.(true);
+  window.__MM_SCENE__?.setProjectLandmarksVisible?.(true);
+  window.__MM_SCENE__?.setTerrainSatellite?.(false);
   // Buildings + vegetation stay always on (no Layers toggles).
   state.showOsmBuildings = true;
   state.showVegetation = true;
@@ -1860,7 +1889,29 @@ export function mountUI(root, {
   window.__MM_SCENE__?.setOsmBuildingsVisible?.(true);
   window.__MM_SCENE__?.setVegetationVisible?.(true);
   root.querySelector("#water-anim-toggle")?.addEventListener("change", (e) => {
-    window.__MM_SCENE__?.setWaterAnimationEnabled?.(e.target.checked);
+    const on = !!e.target.checked;
+    state.waterAnimEnabled = on;
+    state.animateWater = on;
+    window.__MM_SCENE__?.setWaterAnimationEnabled?.(on);
+  });
+  root.querySelector("#flood-lines")?.addEventListener("change", (e) => {
+    const on = !!e.target.checked;
+    state.showFloodLines = on;
+    window.__MM_SCENE__?.setFloodLinesVisible?.(on);
+    const statsEl = root.querySelector("#flood-lines-stats");
+    if (statsEl) {
+      const s = window.__MM_SCENE__?.floodLinesLayer?.userData?.stats;
+      if (!on) {
+        statsEl.textContent = "";
+      } else if (s?.loaded) {
+        const t = s.tiers || {};
+        statsEl.textContent = `${s.paths || 0} bank lines · Alert ${t.alert || 0} · Warning ${t.warning || 0} · Danger ${t.danger || 0}`;
+      } else if (s?.error) {
+        statsEl.textContent = `Load failed: ${s.error}`;
+      } else {
+        statsEl.textContent = "Loading flood lines…";
+      }
+    }
   });
 
   function populateProjectLandmarksList(landmarks = []) {
@@ -1933,9 +1984,10 @@ export function mountUI(root, {
   root.querySelector("#flowvis")?.addEventListener("input", (e) => {
     state.flowVisibility = Number(e.target.value) / 100;
   });
-  // Water animation is always on — no Layers toggle / style / flow controls.
-  state.waterAnimEnabled = true;
-  state.animateWater = true;
+  // Water Animation (simulated light-blue fill) defaults off — Layers toggle owns it.
+  state.waterAnimEnabled = !!state.waterAnimEnabled;
+  state.animateWater = !!state.waterAnimEnabled;
+  window.__MM_SCENE__?.setWaterAnimationEnabled?.(!!state.waterAnimEnabled);
   root.querySelector("#water-overall")?.addEventListener("input", (e) => {
     state.waterOverallSpeed = Number(e.target.value) / 100;
   });
@@ -2036,6 +2088,7 @@ export function mountUI(root, {
       state.showMapReferenceGrid || (state.showKmlSkeleton && state.showCoordinateGrid),
     );
     setChecked("depth-zones", state.showDepthZones);
+    setChecked("flood-lines", !!state.showFloodLines);
     setChecked("project-landmarks", state.showProjectLandmarks !== false);
     setChecked("osm-roads", state.showOsmRoads !== false);
     setChecked("bridges-layer", state.showBridges !== false);
@@ -2047,13 +2100,8 @@ export function mountUI(root, {
     state.showOsmTrees = true;
     window.__MM_SCENE__?.setOsmBuildingsVisible?.(true);
     window.__MM_SCENE__?.setVegetationVisible?.(true);
-    setChecked("water-anim-toggle", state.waterAnimEnabled !== false);
-    setChecked("water-surface-toggle", state.showWater !== false);
-    setChecked("riverbed-toggle", state.showRiverbed !== false);
-    setChecked("survey-stations-toggle", state.showSurveyStations !== false);
+    setChecked("water-anim-toggle", !!state.waterAnimEnabled);
     setChecked("glassy-flow", state.glassyAnimatedFlow);
-    state.waterAnimEnabled = true;
-    state.animateWater = true;
     setChecked("sky-enabled", state.skyEnabled !== false);
     setChecked("sky-shadows", state.skyCloudShadows !== false);
     const skyPreset = root.querySelector("#sky-preset");
@@ -2130,6 +2178,7 @@ export function mountUI(root, {
       "drainage",
       "map-ref-grid",
       "depth-zones",
+      "flood-lines",
       "br-names",
       "chain",
       "chain-labels",
@@ -2142,9 +2191,6 @@ export function mountUI(root, {
       "water-anim-toggle",
       "sat-drape",
       "aerodrome-layer",
-      "water-surface-toggle",
-      "riverbed-toggle",
-      "survey-stations-toggle",
     ].forEach((id) => bindLayerIndicator(root, id));
   }
 

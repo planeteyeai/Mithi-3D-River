@@ -53,6 +53,7 @@ import { createHydrologyLayer } from "./hydrologyLayer.js";
 import { createBodCodLayer } from "./bodCodLayer.js";
 import { createAqiRiverLayer } from "./aqiRiverLayer.js";
 import { createMainStemLayer } from "./mainStemLayer.js";
+import { createFloodLinesLayer } from "./floodLinesLayer.js";
 import { createBathymetrySurveyLayer } from "./bathymetrySurveyLayer.js";
 import { createProjectLandmarksLayer } from "./projectLandmarksLayer.js";
 import { createUpdatesOverlayLayers } from "./updatesOverlayLayers.js";
@@ -594,10 +595,12 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       } else {
         fresh.material.dispose();
       }
+      waterFill.userData = { ...waterFill.userData, ...fresh.userData };
     } else {
       waterFill = fresh;
       scene.add(waterFill);
     }
+    waterFill.userData?.setSimulatedVisible?.(!!state.waterAnimEnabled);
   }
 
   // JalNetra SAR permanent water + relative depth — tight mask, bridge-gap fuse only.
@@ -721,6 +724,18 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     connected: nallaFlow.userData.stats?.connected,
   });
   const mainStemLayer = createMainStemLayer(dataset, dataset.mainStemKml || "");
+  const floodLinesLayer = createFloodLinesLayer(dataset);
+  floodLinesLayer.userData.load?.().then((stats) => {
+    if (state.showFloodLines) {
+      floodLinesLayer.userData.setVisible?.(true);
+      floodLinesLayer.visible = true;
+    }
+    const statsEl = document.querySelector("#flood-lines-stats");
+    if (statsEl && state.showFloodLines && stats?.loaded) {
+      const t = stats.tiers || {};
+      statsEl.textContent = `${stats.paths || 0} bank lines · Alert ${t.alert || 0} · Warning ${t.warning || 0} · Danger ${t.danger || 0}`;
+    }
+  });
   const depthZonesLayer = createDepthZonesLayer(dataset);
   const rawSurveyPoints = createRawSurveyPointLayer(dataset);
 
@@ -778,8 +793,13 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   const floodSimLayer = apiFloodLayer;
   fillPierUniforms(river.material, dataset);
   applyWaterPreset(state.waterPreset || VISUAL_LOCK.river?.waterPreset || "calmRealistic");
+  // Keep Layers → Simulated Water default (off) after preset load.
+  state.waterAnimEnabled = false;
+  state.animateWater = false;
   syncWaterDepthRange(river.material, dataset);
   syncWaterMaterial(river.material);
+  if (liveWaterSurface?.material) syncWaterMaterial(liveWaterSurface.material);
+  waterFill?.userData?.setSimulatedVisible?.(false);
   console.info(
     "[water] Untitled 2.abc = animated Plane sim (mesh cache 0–400@24fps). " +
       "Calm GPU waves applied to KML river mesh — ABC plane not used as corridor geometry.",
@@ -875,6 +895,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
   // scene.add(riverBanks);
   scene.add(drainageLayer);
   scene.add(mainStemLayer);
+  scene.add(floodLinesLayer);
   scene.add(depthZonesLayer);
   scene.add(rawSurveyPoints);
   scene.add(projectLandmarksLayer);
@@ -1433,18 +1454,22 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       }
       await Promise.allSettled(pending);
       // After reload: turn buildings + vegetation on unless Joining Streams is open.
+      // Aerodrome / roads stay under Layers panel control (do not force on).
       const joiningHide = !!state.joiningStreamsMode;
       if (!joiningHide) {
         state.showUrban = true;
         state.showOsmBuildings = true;
         state.showVegetation = true;
         state.showOsmTrees = true;
-        state.showAerodrome = true;
       }
       if (urbanResult) urbanResult.visible = !joiningHide || state.showOsmRoads !== false;
       if (urbanResult?.userData?.buildings) urbanResult.userData.buildings.visible = !joiningHide;
-      if (urbanResult?.userData?.aeroway) urbanResult.userData.aeroway.visible = !joiningHide;
-      urbanResult?.userData?.aircraftOps?.setVisible?.(!joiningHide);
+      if (urbanResult?.userData?.aeroway) {
+        urbanResult.userData.aeroway.visible = !joiningHide && state.showAerodrome !== false;
+      }
+      urbanResult?.userData?.aircraftOps?.setVisible?.(
+        !joiningHide && state.showAerodrome !== false,
+      );
       if (treesResult) treesResult.visible = !joiningHide;
       if (treesGroup) treesGroup.visible = !joiningHide;
       if (riparianLayer) riparianLayer.visible = !joiningHide;
@@ -2127,6 +2152,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     canvas.style.height = "100%";
     kmlSkeleton.userData?.setResolution?.(w, h);
     mainStemLayer.userData?.setResolution?.(w, h);
+    floodLinesLayer.userData?.setResolution?.(w, h);
     // Keep Overview framed to KML after aspect changes
     if (state.cameraMode === "overview" && !cinematic.isActive()) {
       cam.applyMode("overview");
@@ -2319,6 +2345,21 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
     drainageLayer,
     nallaFlow,
     depthZonesLayer,
+    floodLinesLayer,
+    setFloodLinesVisible(on) {
+      const active = !!on;
+      state.showFloodLines = active;
+      floodLinesLayer.userData?.setVisible?.(active);
+      floodLinesLayer.visible = active;
+      const el = document.querySelector("#flood-lines");
+      if (el) el.checked = active;
+      return {
+        ok: true,
+        active,
+        loaded: !!floodLinesLayer.userData?.stats?.loaded,
+        stats: floodLinesLayer.userData?.stats || null,
+      };
+    },
     get projectLandmarksLayer() {
       return projectLandmarksLayer;
     },
@@ -3017,8 +3058,16 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       }
     },
     setWaterAnimationEnabled(on) {
-      state.waterAnimEnabled = !!on;
-      state.animateWater = !!on;
+      const active = !!on;
+      state.waterAnimEnabled = active;
+      state.animateWater = active;
+      // Simulated light-blue water + surface motion (live sheet + corridor + volume fill).
+      if (river?.material) syncWaterMaterial(river.material);
+      if (liveWaterSurface?.material) syncWaterMaterial(liveWaterSurface.material);
+      waterFill?.userData?.setSimulatedVisible?.(active);
+      const el = document.querySelector("#water-anim-toggle");
+      if (el) el.checked = active;
+      return { ok: true, active };
     },
     setDepthExaggeration(val) {
       const v = Math.max(1, Math.min(10, Number(val) || 1));
@@ -3864,7 +3913,9 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
           showSurface && liveFillOn && riverLook !== "cutaway";
         // Hide invented corridor ribbon when the observed MNDWI sheet is available.
         river.mesh.visible = showSurface && riverLook !== "cutaway" && !(mndwiPrimary && liveFillOn);
-        river.bed.visible = showSurface && riverLook === "depth";
+        // Bed mesh follows bathymetry/depth look; honour explicit riverbed toggle when present.
+        river.bed.visible =
+          showSurface && riverLook === "depth" && state.showRiverbed !== false;
         // No artificial vertical bank walls — DTM carve + soft bed edge only.
         river.walls.visible = false;
         if (river.wire) river.wire.visible = !!state.showWaterDebug && showSurface;
@@ -3934,6 +3985,7 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
       riverBanks.visible = state.showValidation || state.showOsmAlignment;
       drainageLayer.visible = state.showDrainage;
       mainStemLayer.visible = !!state.mainStemMode;
+      floodLinesLayer.visible = !!state.showFloodLines;
       nallaFlow.userData?.update?.(dt, cam.camera);
       depthZonesLayer.visible = state.showDepthZones;
       depthZonesLayer.userData?.update?.(dt);
@@ -3961,13 +4013,13 @@ export async function createWorld(canvas, dataset, tooltip, { onCoreReady } = {}
         }
       }
       const joiningHide = !!state.joiningStreamsMode;
-      // Outside Joining Streams (incl. reload), buildings + vegetation stay on.
+      // Outside Joining Streams, keep buildings + vegetation on (no Layers toggles for those).
+      // Do NOT force aerodrome/roads — Layers panel owns those.
       if (!joiningHide) {
         state.showUrban = true;
         state.showOsmBuildings = true;
         state.showVegetation = true;
         state.showOsmTrees = true;
-        state.showAerodrome = true;
       }
       if (urbanResult) urbanResult.visible = state.showUrban !== false;
       if (urbanResult?.userData?.buildings) {

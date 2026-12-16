@@ -565,11 +565,12 @@ function buildStrictKmlWaterMesh(mask, dataset, surfaceY, sharedMaterial = null)
   const nearestStation = buildStationLocator(stations);
   // Neutral until real depth raster stamps aDepth (no fake depth classes).
   const SHEET_DEPTH = Number.isFinite(dataset?.minDepth) ? dataset.minDepth : 1.2;
-  // Pixels wet now but not in the original KML/observed mask = simulated (light tint).
+  // Simulated = wet in the live mask but NOT inside permanent_water.kml (frozen kmlMask).
   const kmlBits = mask.kmlMask;
   const isSimulatedPx = (px, py) => {
     const i = py * width + px;
     if (!bits[i]) return 0;
+    // No KML snapshot → treat everything as observed (never invent “simulation”).
     if (!kmlBits || kmlBits.length !== bits.length) return 0;
     return kmlBits[i] ? 0 : 1;
   };

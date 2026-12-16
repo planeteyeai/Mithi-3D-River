@@ -14,11 +14,11 @@ export const state = {
 
   riverMode: "flowing",
 
-  animateWater: true,
+  /** Layers → Simulated Water (predicted light-blue extent) — default off. */
+  animateWater: false,
 
-
-  /** Premium neon-glass Mithi sheet (clipped KML footprint only). */
-  waterAnimEnabled: true,
+  /** Predicted light-blue water beyond observed KML + surface motion — default off. */
+  waterAnimEnabled: false,
   waterPreset: "calmRealistic",
   waterQuality: "medium",
   waterOverallSpeed: 0.22,
@@ -116,6 +116,8 @@ export const state = {
   nallaFlowSpeed: 0.65,
   /** Jul 2026 depth-class polygons (1.5–2.0 m) — Layers → Depth zones (glassy). */
   showDepthZones: false,
+  /** DEM-calibrated Alert/Warning/Danger flood bank lines — Layers → Flood Lines (default off). */
+  showFloodLines: false,
   /** Raw Excel/CSV survey points — removed from Layers UI; kept off. */
   showRawSurveyPoints: false,
   /** Glassy depth-zone animation on when layer is visible. */

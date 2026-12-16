@@ -80,21 +80,21 @@ export function createWaterFill(
     pos[(n + i) * 3] = x;
     pos[(n + i) * 3 + 1] = bot;
     pos[(n + i) * 3 + 2] = z;
-    // Observed water: teal. Simulated (assumed) water: very light pale cyan.
+    // Observed (in permanent_water.kml): darker teal. Simulated (outside KML): light blue.
     const sim = simArr ? Number(simArr[i]) > 0.5 : false;
     if (sim) {
-      col[i * 3] = 0.78;
-      col[i * 3 + 1] = 0.92;
-      col[i * 3 + 2] = 0.97;
-      col[(n + i) * 3] = 0.62;
-      col[(n + i) * 3 + 1] = 0.84;
+      col[i * 3] = 0.55;
+      col[i * 3 + 1] = 0.90;
+      col[i * 3 + 2] = 0.98;
+      col[(n + i) * 3] = 0.40;
+      col[(n + i) * 3 + 1] = 0.78;
       col[(n + i) * 3 + 2] = 0.92;
     } else {
-      col[i * 3] = 0.14;
-      col[i * 3 + 1] = 0.44;
-      col[i * 3 + 2] = 0.65;
-      col[(n + i) * 3] = 0.08;
-      col[(n + i) * 3 + 1] = 0.28;
+      col[i * 3] = 0.08;
+      col[i * 3 + 1] = 0.40;
+      col[i * 3 + 2] = 0.64;
+      col[(n + i) * 3] = 0.04;
+      col[(n + i) * 3 + 1] = 0.26;
       col[(n + i) * 3 + 2] = 0.48;
     }
   }
@@ -125,21 +125,52 @@ export function createWaterFill(
     tris.push(a, b, b + n, a, b + n, a + n);
   }
 
+  const simFlags = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const s = simArr && Number(simArr[i]) > 0.5 ? 1 : 0;
+    simFlags[i] = s;
+    simFlags[n + i] = s;
+  }
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  geo.setAttribute("aSimulated", new THREE.BufferAttribute(simFlags, 1));
   geo.setIndex(tris);
   geo.computeVertexNormals();
 
-  const mat = new THREE.MeshBasicMaterial({
-    vertexColors: true,
+  // Light-blue simulated fill is gated by Layers → Water Animation (uShowSimulated).
+  const mat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0.78,
-    side: THREE.DoubleSide,
-    // Don't occlude bank trees that sit in/near shallow blue sheets.
     depthWrite: false,
     toneMapped: false,
     fog: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uOpacity: { value: 0.78 },
+      uShowSimulated: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 color;
+      attribute float aSimulated;
+      varying vec3 vColor;
+      varying float vSim;
+      void main() {
+        vColor = color;
+        vSim = aSimulated;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      uniform float uShowSimulated;
+      varying vec3 vColor;
+      varying float vSim;
+      void main() {
+        if (vSim > 0.5 && uShowSimulated < 0.5) discard;
+        gl_FragColor = vec4(vColor, uOpacity);
+      }
+    `,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = "riverWaterVolume";
@@ -156,6 +187,9 @@ export function createWaterFill(
       arr[i * 3 + 1] = baseTopY[i] + r;
     }
     posAttr.needsUpdate = true;
+  };
+  mesh.userData.setSimulatedVisible = (on) => {
+    if (mat.uniforms?.uShowSimulated) mat.uniforms.uShowSimulated.value = on ? 1 : 0;
   };
   console.info("[water-fill] column under water surface (DTM bed → surface)", {
     verts: n,
