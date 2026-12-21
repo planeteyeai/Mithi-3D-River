@@ -527,6 +527,8 @@ export async function analyzeSiltPolygon(points, opts = {}) {
       }
       inside[k] = 1;
       insideCells++;
+      const v = volAt(k);
+      if (v != null) volValues.push(v);
       const c = clsIdx[k];
       if (c < 0) {
         clip[i4 + 3] = 190; // inside polygon but unclassified: drawn on the bed, no sediment
@@ -534,8 +536,6 @@ export async function analyzeSiltPolygon(points, opts = {}) {
       }
       validCells++;
       classCells[c]++;
-      const v = volAt(k);
-      if (v != null) volValues.push(v);
       clip[i4 + 3] = 200 + c * 10;
     }
   }
@@ -570,6 +570,14 @@ export async function analyzeSiltPolygon(points, opts = {}) {
         classCells[c]++;
         validCells++;
         estimatedCells++;
+        if (volAt(k) == null) {
+          const bv = volAt(best);
+          if (bv != null) {
+            volVal[k] = bv;
+            volDone[k] = 1;
+            volValues.push(bv);
+          }
+        }
       }
     }
   }
